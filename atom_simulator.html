@@ -322,36 +322,39 @@ async function runCompareTable(zlo, zhi) {
 
 // Comparison table: exact total energy, the octet model and the basic model.
 function drawCompareTable(tx, ty) {
+  // Columns (2026-11-30): element, octet shell configuration, exact total, octet E and error, basic E and error,
+  // IE from the valence eigenvalue in both models, experimental IE (eV). Text size 9 so the 10 columns fit 450 px.
+  const X = { el: 0, cfg: 34, ref: 92, EO: 142, eO: 190, EB: 232, eB: 280, IO: 322, IB: 357, IX: 392 };
   textStyle(BOLD); textSize(12); fill(100, 200, 255);
-  text('octet model vs basic model, nothing fitted in either', tx, ty - 8);
-  textStyle(NORMAL); textSize(10); fill(150);
-  text('el  Z', tx, ty + 10); text('exact', tx + 45, ty + 10);
-  text('octet', tx + 100, ty + 10); text('diff', tx + 160, ty + 10);
-  text('basic', tx + 210, ty + 10); text('diff', tx + 265, ty + 10);
-  text('IE oct', tx + 320, ty + 10); text('IE bas', tx + 370, ty + 10); text('exp', tx + 420, ty + 10);
-  textSize(9);
-  text('octet: n cells per shell, partner walls Neumann, others sqrt(-2 eps); basic: 2+4+4 shells, Neumann; * not conv.', tx, ty + 24);
-  textSize(10);
+  text('octet model vs basic model, both parameter-free', tx, ty - 8);
+  textStyle(NORMAL); textSize(9); fill(150);
+  text('el  Z', tx + X.el, ty + 10); text('octet shells', tx + X.cfg, ty + 10); text('exact', tx + X.ref, ty + 10);
+  text('octet', tx + X.EO, ty + 10); text('diff', tx + X.eO, ty + 10);
+  text('basic', tx + X.EB, ty + 10); text('diff', tx + X.eB, ty + 10);
+  text('IE oct', tx + X.IO, ty + 10); text('IE bas', tx + X.IB, ty + 10); text('IE exp', tx + X.IX, ty + 10);
+  text('E in Ha, IE in eV (valence eigenvalue vs experiment). octet: n cells per shell, partner walls Neumann, others', tx, ty + 22);
+  text('sqrt(-2 eps); basic: 2+4+4 shells, Neumann walls. * not converged.', tx, ty + 31);
   let sO = 0, sB = 0, n = 0, iO = 0, iB = 0, ni = 0;
   for (let i = 0; i < cmpRows.length; i++) {
-    const r = cmpRows[i], y = ty + 38 + i * 11;
+    const r = cmpRows[i], y = ty + 44 + i * 11;
     if (y > 550) break;
-    fill(220); text(r.el + '  ' + r.Z, tx, y);
-    fill(140); text(r.ref == null ? '--' : r.ref.toFixed(2), tx + 45, y);
-    fill(210); text(r.EO == null ? '..' : r.EO.toFixed(2), tx + 100, y);
-    if (r.eO != null) { errCol(Math.abs(r.eO)); text((r.eO >= 0 ? '+' : '') + r.eO.toFixed(1) + '%' + (r.cO === false ? '*' : ''), tx + 160, y); }
-    fill(210); text(r.EB == null ? '..' : r.EB.toFixed(2), tx + 210, y);
-    if (r.eB != null) { errCol(Math.abs(r.eB)); text((r.eB >= 0 ? '+' : '') + r.eB.toFixed(1) + '%' + (r.cB === false ? '*' : ''), tx + 265, y); }
+    fill(220); text(r.el + ' ' + r.Z, tx + X.el, y);
+    fill(170); if (r.cfgO) text(r.cfgO, tx + X.cfg, y);
+    fill(140); text(r.ref == null ? '--' : r.ref.toFixed(2), tx + X.ref, y);
+    fill(210); text(r.EO == null ? '..' : r.EO.toFixed(2), tx + X.EO, y);
+    if (r.eO != null) { errCol(Math.abs(r.eO)); text((r.eO >= 0 ? '+' : '') + r.eO.toFixed(1) + '%' + (r.cO === false ? '*' : ''), tx + X.eO, y); }
+    fill(210); text(r.EB == null ? '..' : r.EB.toFixed(2), tx + X.EB, y);
+    if (r.eB != null) { errCol(Math.abs(r.eB)); text((r.eB >= 0 ? '+' : '') + r.eB.toFixed(1) + '%' + (r.cB === false ? '*' : ''), tx + X.eB, y); }
     const ieCol = function (v, x) { if (v == null || !isFinite(v) || !r.IEx) return; errCol(Math.abs(v - r.IEx) / r.IEx * 100); text(v.toFixed(1), x, y); };
-    ieCol(r.IEO, tx + 320); ieCol(r.IEB, tx + 370);
-    fill(140); if (r.IEx) text(r.IEx.toFixed(1), tx + 420, y);
+    ieCol(r.IEO, tx + X.IO); ieCol(r.IEB, tx + X.IB);
+    fill(200); if (r.IEx) text(r.IEx.toFixed(2), tx + X.IX, y);
     if (r.eO != null && r.eB != null) { sO += Math.abs(r.eO); sB += Math.abs(r.eB); n++; }
     if (r.IEx && isFinite(r.IEO) && isFinite(r.IEB)) { iO += Math.abs(r.IEO - r.IEx) / r.IEx * 100; iB += Math.abs(r.IEB - r.IEx) / r.IEx * 100; ni++; }
   }
   if (n) { fill(180); textSize(11);
-    text('mean |diff|  E: octet ' + (sO / n).toFixed(1) + '%   basic ' + (sB / n).toFixed(1) + '%' + (ni ? '     IE (eigenvalue): octet '
+    text('mean |diff|  E: octet ' + (sO / n).toFixed(1) + '%   basic ' + (sB / n).toFixed(1) + '%' + (ni ? '     IE: octet '
          + (iO / ni).toFixed(0) + '%   basic ' + (iB / ni).toFixed(0) + '%' : '') + '   (' + n + ' atoms)',
-         tx, Math.min(ty + 38 + cmpRows.length * 11, 561) + 12); }
+         tx, Math.min(ty + 44 + cmpRows.length * 11, 561) + 12); }
 }
 
 // Sweep Z=2..18 with inner-compact packing (buried octets = 8, valence octet = 4+4),
@@ -3132,7 +3135,7 @@ function drawLiveTable(tx, ty) {
   if (!fullRows.length) return;
   if (CELLS) { drawLiveTableWalls(tx, ty); return; }
   textStyle(BOLD); textSize(12); fill(100, 200, 255);
-  text('all-electron, nothing fitted', tx, ty - 8);
+  text('all-electron, parameter-free', tx, ty - 8);
   textStyle(NORMAL); textSize(9); fill(150);
   text('config from:  build-up (Z<=6)   balanced rule (<=20)   ionisation order (>20)', tx, ty + 24);
   textStyle(NORMAL); textSize(10); fill(150);
@@ -3166,7 +3169,7 @@ function drawLiveTable(tx, ty) {
 function errCol(a) { if (a < 2) fill(120, 255, 120); else if (a < 5) fill(255, 220, 100); else fill(255, 140, 140); }
 function drawLiveTableWalls(tx, ty) {
   textStyle(BOLD); textSize(12); fill(100, 200, 255);
-  text('octet model: nothing fitted', tx, ty - 8);
+  text('octet model: parameter-free; occupations from the periodic table', tx, ty - 8);
   textStyle(NORMAL); textSize(10); fill(150);
   text('el Z config', tx, ty + 10);
   text('E (Ha)', tx + 95, ty + 10); text('exact', tx + 150, ty + 10); text('diff', tx + 200, ty + 10);
@@ -3281,12 +3284,12 @@ function drawSetupPanels() {
     text('1.  Choose Z and the shell occupations below (up to 18 per shell), then Start.', tx, ty + 20);
     fill(140); textSize(10);
     text('Each shell of n is n one-electron cells at one radius; the octet is a cube of 8.', tx + 14, ty + 33);
-    text('Walls between partners are Neumann walls; other walls cost sqrt(-2 eps). Nothing fitted.', tx + 14, ty + 46);
+    text('Partner walls Neumann, others sqrt(-2 eps). Parameter-free.', tx + 14, ty + 46);
     fill(190); textSize(11);
     text('2.  "Periodic table 2..36" solves helium to krypton in turn.', tx, ty + 66);
     fill(140); textSize(10);
     text('Direct solver, N=' + DIRECT_N + ', seconds per atom; converged through Ne, not beyond.', tx + 14, ty + 79);
-    text('"N=16000" runs the converged mesh, about 4x slower. Energy vs exact, IE vs experiment.', tx + 14, ty + 92);
+    text('"N=16000" runs the converged mesh, about 4x slower.', tx + 14, ty + 92);
     fill(190); textSize(11);
     text('3.  "Octet vs basic" solves each atom in both models, side by side.', tx, ty + 112);
     fill(140); textSize(10);
@@ -3305,7 +3308,7 @@ function drawSetupPanels() {
     fill(190); textSize(11);
     text('2.  The two "Periodic table" buttons solve 2..18 and 19..36 in turn.', tx, ty + 66);
     fill(140); textSize(10);
-    text('All-electron, nothing fitted. N=400 through argon and N=800 beyond, because the', tx + 14, ty + 79);
+    text('All-electron, parameter-free. N=400 through argon and N=800 beyond, because the', tx + 14, ty + 79);
     text('innermost shell contracts as 1/Z; the second run is slower for that reason.', tx + 14, ty + 92);
     fill(190); textSize(11);
     text('3.  Watch what changes at scandium.', tx, ty + 112);
