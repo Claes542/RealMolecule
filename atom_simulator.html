@@ -57,7 +57,7 @@ const observed = {
   '36:2+4+4+4+4+4+4+4+4+4': { E: -2752, name: 'Kr', fix: 0, D: 12 },
 };
 
-let btnModel;
+let btnModel, btnCmp1, btnFull16;
 // Slider defaults (shells 2..6 after the fixed 2), both giving boron, Z=5: walls 2+3, basic 2+2+1.
 const DEF_BASIC = [2, 1, 0, 0, 0], DEF_WALLS = [3, 0, 0, 0, 0];
 let sliderZ, sliders = [], btnStart, btnReset, btnLog, btnSweep, btnFull, btnFull2, inpZmax;
@@ -139,12 +139,22 @@ function setup() {
   // The convergence sweep had no role here -- the mesh is chosen by Z, not explored -- so it
   // is no longer offered; ?auto=conv still reaches it.
   btnFull = createButton('Periodic table  2..18');  BY(btnFull, 20, 640);
-  btnFull.mousePressed(function () { runFullTable(2, CELLS ? 20 : 18); });
-  btnFull2 = createButton('Periodic table  19..36'); BY(btnFull2, 210, 640);
+  btnFull.mousePressed(function () { runFullTable(2, CELLS ? 36 : 18); });
+  btnFull2 = createButton('Periodic table  19..36'); BY(btnFull2, 345, 640);
   btnFull2.mousePressed(function () { runFullTable(19, 36); });
+  // MESH-CONVERGED RUN (2026-11-30): the same table at N=16000 (h=0.00075), 30000 iterations cap. N=4000 is converged
+  // through Ne (<=0.15 Ha) but not beyond: Zn moves 7.6 Ha and Kr 28 Ha between 4000 and 16000. About 4x slower.
+  btnFull16 = createButton('Periodic table  N=16000');  BY(btnFull16, 185, 640);
+  btnFull16.mousePressed(function () { runFullTable(2, 36, 16000); });
+  if (WANT_BASIC) btnFull16.hide();
+  // COMPARISON (2026-11-30): Z=2..36, octet model vs basic model, same direct solver, side by side (runCompareTable).
+  btnCmp1 = createButton('Octet vs basic  2..36');  BY(btnCmp1, 180, WANT_BASIC ? 640 : 595);   // in the Model button's place
+  btnCmp1.mousePressed(function () { runCompareTable(2, 36); });
   // MODEL SWITCH. Walls model (default) <-> the paper's basic model, each on its own solver.
-  btnModel = createButton('');  BY(btnModel, 180, 595);
-  btnModel.mousePressed(function () { if (!batchRunning) setModel(!CELLS); });
+  // The switch is shown only when the page is opened in the basic model (?model=basic), as the way back; the default
+  // page presents the octet model, and "Octet vs basic" gives the basic model's results beside it (2026-11-30).
+  if (WANT_BASIC) { btnModel = createButton('');  BY(btnModel, 180, 595);
+    btnModel.mousePressed(function () { if (!batchRunning) setModel(!CELLS); }); }
   setModel(CELLS);
 
 }
@@ -160,37 +170,48 @@ function setup() {
 // Switch between the two models. WALLS: octet as one shell of one-electron cells, partner / Pauli wall costs, solved by
 // the direct solver at N=DIRECT_N, D=12. BASIC: the paper's model (free walls, 4+4 packing), time stepping at N=400.
 function setModel(walls) {
-  running = false; fullRows = [];
+  running = false; fullRows = []; cmpRows = [];
   CELLS = walls;
   DIRECT = walls || /[?&]solver=direct(?:&|$)/.test(QS);
   N = DIRECT ? DIRECT_N : ITP_N;
   DS = null;
   const DEF = walls ? DEF_WALLS : DEF_BASIC;
-  for (let s = 0; s < sliders.length; s++) { sliders[s].elt.max = walls ? 8 : 4; sliders[s].value(DEF[s]); }
-  if (btnModel) btnModel.html(walls ? 'Model: walls  (switch to basic)' : 'Model: basic  (switch to walls)');
-  if (btnFull) btnFull.html(walls ? 'Periodic table  2..20' : 'Periodic table  2..18');
+  for (let s = 0; s < sliders.length; s++) { sliders[s].elt.max = walls ? 18 : 4; sliders[s].value(DEF[s]); }
+  if (btnModel) btnModel.html(walls ? 'Model: octet  (switch to basic)' : 'Model: basic  (switch to octet)');
+  if (btnFull) btnFull.html(walls ? 'Periodic table  2..36' : 'Periodic table  2..18');
   if (btnFull2) { if (walls) btnFull2.hide(); else btnFull2.show(); }
+  if (btnFull16) { if (walls) btnFull16.show(); else btnFull16.hide(); }
 }
 // Walls-model configurations: the octet is ONE shell of 8 cells (cube), so 2, 2+n, 2+8+n, 2+8+8+n. Cells are tabulated
-// for n <= 8, so the model stops at calcium; the d block would need a shell of 10.
+// for n <= 18 (2026-11-30: n = 9..18 Thomson cells). From Sc the d charges enter the third shell INSIDE the 4s
+// (ionisation order): 2+8+(8+d)+2, then 4s+4p one octet shell: Kr = 2+8+18+8.
+// d charges JOIN the third shell (default 2026-11-30): 3s3p3d one shell of up to 18, as 2s2p is one shell of 8; capacities
+// 2, 8, 18, periods still 2, 8, 8, 18 (the third shell holds 8 until 4s is filled). ?dshell=separate: own d shell inside 4s.
+const DSHELL_MERGE = !((typeof location !== 'undefined') && /[?&]dshell=separate(?:&|$)/.test(location.search || ''));
 function genConfigOctet(Z) {
   if (Z <= 2) return [Z];
   if (Z <= 10) return [2, Z - 2];
   if (Z <= 18) return [2, 8, Z - 10];
   if (Z <= 20) return [2, 8, 8, Z - 18];
-  throw new Error('walls model is tabulated through calcium (Z=20)');
+  if (DSHELL_MERGE) { if (Z <= 30) return [2, 8, Z - 12, 2]; if (Z <= 36) return [2, 8, 18, Z - 28]; }
+  if (Z <= 30) return [2, 8, 8, Z - 20, 2];
+  if (Z <= 36) return [2, 8, 8, 10, Z - 28];
+  throw new Error('walls model is tabulated through krypton (Z=36)');
 }
 
-async function runFullTable(zlo, zhi) {
+async function runFullTable(zlo, zhi, nMesh) {
   if (batchRunning) return;
   batchRunning = true; running = false; batchPlot = true;
+  const saveDN = DIRECT_N;                       // nMesh: one run on a finer direct mesh, restored at the end
+  if (nMesh) { if (!CELLS) setModel(true); DIRECT_N = nMesh; DS = null; }
+  const dOpts = nMesh ? { directMaxIt: 30000 } : undefined;
   zlo = zlo || 2; zhi = zhi || 36;
   PK_MODE = false;  const EL = {2:'He',3:'Li',4:'Be',5:'B',6:'C',7:'N',8:'O',9:'F',10:'Ne',11:'Na',12:'Mg',
     13:'Al',14:'Si',15:'P',16:'S',17:'Cl',18:'Ar',19:'K',20:'Ca',21:'Sc',22:'Ti',23:'V',
     24:'Cr',25:'Mn',26:'Fe',27:'Co',28:'Ni',29:'Cu',30:'Zn',31:'Ga',32:'Ge',33:'As',
     34:'Se',35:'Br',36:'Kr'};
   let rows = ['Z,el,config,config_source,quantity,value_Ha,ref_Ha,err_%,N'];
-  fullRows = [];
+  fullRows = []; cmpRows = [];
   try { localStorage.setItem('fulltable_status', 'started'); } catch (e) {}
   for (let Z = zlo; Z <= zhi; Z++) {
     try { localStorage.setItem('fulltable_status', 'Z=' + Z); } catch (e) {}
@@ -216,7 +237,7 @@ async function runFullTable(zlo, zhi) {
     try {
       PK_MODE = false;
       cfg = CELLS ? genConfigOctet(Z) : genConfigObserved(Z);
-      res = solveAtomPure(Z, cfg, steps);
+      res = solveAtomPure(Z, cfg, steps, dOpts);
       ref = REF_ETOT[Z];
       err = (ref != null && isFinite(res.etot)) ? (res.etot - ref) / ref * 100 : NaN;
       // the comparison is the point of the run, so print it every time -- and say plainly
@@ -244,10 +265,93 @@ async function runFullTable(zlo, zhi) {
   try { localStorage.setItem('fulltable_rows', JSON.stringify(rows));
         localStorage.setItem('fulltable_status', 'done'); } catch (e) {}
   PK_MODE = false;
-  saveStrings(rows, 'realqm_full_table.csv');
-  batchCaption = 'done: Z = ' + zlo + '..' + zhi + ' — CSV downloaded';
+  saveStrings(rows, nMesh ? 'realqm_full_table_N' + nMesh + '.csv' : 'realqm_full_table.csv');
+  batchCaption = 'done: Z = ' + zlo + '..' + zhi + (nMesh ? ', N=' + nMesh : '') + ' — CSV downloaded';
+  if (nMesh) { DIRECT_N = saveDN; N = DIRECT_N; DS = null; }
   await new Promise(r => setTimeout(r, 1500));
   batchPlot = false; batchRunning = false;
+}
+
+// COMPARISON SCAN (2026-11-30): the two models side by side, Z = 2..36, same direct solver (N=DIRECT_N, box D=12), nothing
+// fitted in either. OCTET: genConfigOctet, shell of n = n cells, partner walls Neumann, other walls (in a shell and between
+// shells) Pauli sqrt(-2 eps). BASIC: genConfigObserved (pair + 4+4 packing), every wall Neumann, no cell terms.
+// ?auto=cmp runs it headless and logs 'CMP' lines. (The 2026-11-29 Neumann-vs-Pauli scan on the basic shells is still
+// reachable by URL: ?pauli=1, ?pmode=outer|valence, USER_PAULI_SCALE; none beat Neumann, see runs_cc logs.)
+let cmpRows = [];
+async function runCompareTable(zlo, zhi) {
+  if (batchRunning) return;
+  batchRunning = true; running = false; batchPlot = true;
+  zlo = zlo || 2; zhi = zhi || 36;
+  const EL = {2:'He',3:'Li',4:'Be',5:'B',6:'C',7:'N',8:'O',9:'F',10:'Ne',11:'Na',12:'Mg',13:'Al',14:'Si',15:'P',16:'S',
+    17:'Cl',18:'Ar',19:'K',20:'Ca',21:'Sc',22:'Ti',23:'V',24:'Cr',25:'Mn',26:'Fe',27:'Co',28:'Ni',29:'Cu',30:'Zn',31:'Ga',
+    32:'Ge',33:'As',34:'Se',35:'Br',36:'Kr'};
+  const save = { CELLS: CELLS, DIRECT: DIRECT, N: N, PK: PK_MODE, D: window.USER_D_BOX, P: window.USER_PAULI_RADIAL };
+  DIRECT = true; N = DIRECT_N; PK_MODE = false; window.USER_D_BOX = 12; window.USER_PAULI_RADIAL = false;
+  fullRows = []; cmpRows = [];
+  const rows = ['Z,el,exact_Ha,cfg_octet,E_octet_Ha,err_octet_%,conv_octet,IE_octet_eV,cfg_basic,E_basic_Ha,err_basic_%,conv_basic,IE_basic_eV,IE_exp_eV,N,D'];
+  for (let Z = zlo; Z <= zhi; Z++) {
+    const ref = REF_ETOT[Z];
+    const row = { el: EL[Z] || ('Z' + Z), Z: Z, ref: ref == null ? null : ref, IEx: NIST_IE1[Z] };
+    cmpRows.push(row);
+    for (const oct of [true, false]) {
+      CELLS = oct; DS = null;
+      const cfg = oct ? genConfigOctet(Z) : genConfigObserved(Z);
+      batchCaption = row.el + '   ' + cfg.join('+') + '   ' + (oct ? 'octet model' : 'basic model') + '   direct solver N=' + N + ', D=12';
+      await new Promise(r => setTimeout(r, 30));
+      try {
+        const t0 = Date.now(), r = solveAtomPure(Z, cfg, 0), sec = (Date.now() - t0) / 1000;
+        const E = isFinite(r.etot) ? r.etot : null, err = (E != null && ref != null) ? (E - ref) / ref * 100 : null;
+        const k = oct ? 'O' : 'B';
+        row['cfg' + k] = cfg.join('+'); row['E' + k] = E; row['e' + k] = err; row['IE' + k] = r.IE_eV; row['c' + k] = r.converged;
+        console.log('CMP Z=' + Z + ' ' + row.el + ' ' + (oct ? 'octet' : 'basic') + ' ' + cfg.join('+') + ' E=' + (E == null ? 'NONFIN' : E.toFixed(4))
+          + ' ref=' + (ref == null ? '-' : ref.toFixed(4)) + ' err=' + (err == null ? '-' : err.toFixed(2)) + '% IE=' + (isFinite(r.IE_eV) ? r.IE_eV.toFixed(2) : '-')
+          + ' conv=' + r.converged + ' ' + sec.toFixed(1) + 's');
+      } catch (e) { console.log('CMP Z=' + Z + ' ' + (oct ? 'octet' : 'basic') + ' failed: ' + (e && e.message)); }
+    }
+    const f = (v, d) => v == null || !isFinite(v) ? '' : v.toFixed(d);
+    rows.push([Z, row.el, f(ref, 4), row.cfgO, f(row.EO, 4), f(row.eO, 2), row.cO ? 'yes' : 'NO', f(row.IEO, 2),
+               row.cfgB, f(row.EB, 4), f(row.eB, 2), row.cB ? 'yes' : 'NO', f(row.IEB, 2), f(row.IEx, 3), N, 12].join(','));
+  }
+  CELLS = save.CELLS; DIRECT = save.DIRECT; N = save.N; PK_MODE = save.PK; window.USER_D_BOX = save.D; window.USER_PAULI_RADIAL = save.P; DS = null;
+  console.log('CMPDONE');
+  if (!/[?&]auto=cmp(?:&|$)/.test(QS)) saveStrings(rows, 'realqm_octet_vs_basic.csv');
+  batchCaption = 'done: Z = ' + zlo + '..' + zhi + ' — octet vs basic model' + (/[?&]auto=cmp/.test(QS) ? '' : ', CSV downloaded');
+  await new Promise(r => setTimeout(r, 1500));
+  batchPlot = false; batchRunning = false;
+}
+
+// Comparison table: exact total energy, the octet model and the basic model.
+function drawCompareTable(tx, ty) {
+  textStyle(BOLD); textSize(12); fill(100, 200, 255);
+  text('octet model vs basic model, nothing fitted in either', tx, ty - 8);
+  textStyle(NORMAL); textSize(10); fill(150);
+  text('el  Z', tx, ty + 10); text('exact', tx + 45, ty + 10);
+  text('octet', tx + 100, ty + 10); text('diff', tx + 160, ty + 10);
+  text('basic', tx + 210, ty + 10); text('diff', tx + 265, ty + 10);
+  text('IE oct', tx + 320, ty + 10); text('IE bas', tx + 370, ty + 10); text('exp', tx + 420, ty + 10);
+  textSize(9);
+  text('octet: n cells per shell, partner walls Neumann, others sqrt(-2 eps); basic: 2+4+4 shells, Neumann; * not conv.', tx, ty + 24);
+  textSize(10);
+  let sO = 0, sB = 0, n = 0, iO = 0, iB = 0, ni = 0;
+  for (let i = 0; i < cmpRows.length; i++) {
+    const r = cmpRows[i], y = ty + 38 + i * 11;
+    if (y > 550) break;
+    fill(220); text(r.el + '  ' + r.Z, tx, y);
+    fill(140); text(r.ref == null ? '--' : r.ref.toFixed(2), tx + 45, y);
+    fill(210); text(r.EO == null ? '..' : r.EO.toFixed(2), tx + 100, y);
+    if (r.eO != null) { errCol(Math.abs(r.eO)); text((r.eO >= 0 ? '+' : '') + r.eO.toFixed(1) + '%' + (r.cO === false ? '*' : ''), tx + 160, y); }
+    fill(210); text(r.EB == null ? '..' : r.EB.toFixed(2), tx + 210, y);
+    if (r.eB != null) { errCol(Math.abs(r.eB)); text((r.eB >= 0 ? '+' : '') + r.eB.toFixed(1) + '%' + (r.cB === false ? '*' : ''), tx + 265, y); }
+    const ieCol = function (v, x) { if (v == null || !isFinite(v) || !r.IEx) return; errCol(Math.abs(v - r.IEx) / r.IEx * 100); text(v.toFixed(1), x, y); };
+    ieCol(r.IEO, tx + 320); ieCol(r.IEB, tx + 370);
+    fill(140); if (r.IEx) text(r.IEx.toFixed(1), tx + 420, y);
+    if (r.eO != null && r.eB != null) { sO += Math.abs(r.eO); sB += Math.abs(r.eB); n++; }
+    if (r.IEx && isFinite(r.IEO) && isFinite(r.IEB)) { iO += Math.abs(r.IEO - r.IEx) / r.IEx * 100; iB += Math.abs(r.IEB - r.IEx) / r.IEx * 100; ni++; }
+  }
+  if (n) { fill(180); textSize(11);
+    text('mean |diff|  E: octet ' + (sO / n).toFixed(1) + '%   basic ' + (sB / n).toFixed(1) + '%' + (ni ? '     IE (eigenvalue): octet '
+         + (iO / ni).toFixed(0) + '%   basic ' + (iB / ni).toFixed(0) + '%' : '') + '   (' + n + ' atoms)',
+         tx, Math.min(ty + 38 + cmpRows.length * 11, 561) + 12); }
 }
 
 // Sweep Z=2..18 with inner-compact packing (buried octets = 8, valence octet = 4+4),
@@ -795,28 +899,45 @@ const REF_ETOT = {
 
 // Computed total energies (balanced cap-4 packing) vs reference, Z=2..18.
 // [element, Z, config, E_RealQM (Ha), E_ref (Ha)]
-// Walls model, as this page computes it by default (direct solver, N=4000, D=12): [el, Z, config, E (Ha), exact (Ha),
-// valence-eigenvalue IE (eV)]. GENERATED from the page itself, 2026-11-28; cf. runs_cc/oct_shell_1d_*_damped.out.
+// Octet model, as this page computes it by default (direct solver, N=4000, D=12, partner walls Neumann, d charges in the
+// third shell): [el, Z, config, E (Ha), exact (Ha), valence-eigenvalue IE (eV)]. GENERATED from the page itself
+// (?auto=oct&bh2=0, Z<=20 and dshell=merge Z>=21, identical through Ca), 2026-11-30.
 const RESULTS_WALLS = [
-  ['He', 2, '2', -2.7663, -2.9037, 25.93],
-  ['Li', 3, '2+1', -7.2682, -7.4781, 4.91],
-  ['Be', 4, '2+2', -14.3992, -14.6674, 9.28],
-  ['B', 5, '2+3', -24.2159, -24.6539, 11.65],
-  ['C', 6, '2+4', -37.4633, -37.8450, 15.48],
-  ['N', 7, '2+5', -54.0566, -54.5892, 17.96],
-  ['O', 8, '2+6', -75.0496, -75.0673, 21.72],
-  ['F', 9, '2+7', -100.1429, -99.7339, 23.98],
-  ['Ne', 10, '2+8', -131.7641, -128.9376, 28.43],
-  ['Na', 11, '2+8+1', -162.2872, -162.2546, 3.92],
-  ['Mg', 12, '2+8+2', -198.8384, -200.0530, 6.47],
-  ['Al', 13, '2+8+3', -238.7182, -242.3460, 8.10],
-  ['Si', 14, '2+8+4', -283.2148, -289.3590, 10.45],
-  ['P', 15, '2+8+5', -331.7313, -341.2590, 12.15],
-  ['S', 16, '2+8+6', -387.4847, -398.1100, 14.51],
-  ['Cl', 17, '2+8+7', -445.9262, -460.1480, 16.09],
-  ['Ar', 18, '2+8+8', -512.8678, -527.5400, 18.48],
-  ['K', 19, '2+8+8+1', -577.1867, -599.2300, 3.07],
-  ['Ca', 20, '2+8+8+2', -646.5073, -676.7580, 4.69],
+  ['He', 2, '2', -3.0199, -2.9037, 28.82],
+  ['Li', 3, '2+1', -7.6796, -7.4781, 4.99],
+  ['Be', 4, '2+2', -15.0365, -14.6674, 10.13],
+  ['B', 5, '2+3', -24.9924, -24.6539, 11.97],
+  ['C', 6, '2+4', -38.4526, -37.8450, 15.92],
+  ['N', 7, '2+5', -55.2312, -54.5892, 18.33],
+  ['O', 8, '2+6', -76.5347, -75.0673, 22.28],
+  ['F', 9, '2+7', -101.7713, -99.7339, 24.47],
+  ['Ne', 10, '2+8', -133.6353, -128.9376, 29.41],
+  ['Na', 11, '2+8+1', -165.1976, -162.2546, 3.93],
+  ['Mg', 12, '2+8+2', -201.1959, -200.0530, 6.93],
+  ['Al', 13, '2+8+3', -241.2995, -242.3460, 8.28],
+  ['Si', 14, '2+8+4', -286.9281, -289.3590, 10.66],
+  ['P', 15, '2+8+5', -335.9037, -341.2590, 12.35],
+  ['S', 16, '2+8+6', -392.1039, -398.1100, 14.73],
+  ['Cl', 17, '2+8+7', -453.0482, -460.1480, 16.36],
+  ['Ar', 18, '2+8+8', -519.0939, -527.5400, 19.06],
+  ['K', 19, '2+8+8+1', -583.6634, -599.2300, 3.08],
+  ['Ca', 20, '2+8+8+2', -653.9157, -676.7580, 5.01],
+  ['Sc', 21, '2+8+9+2', -733.1632, -759.7400, 5.11],
+  ['Ti', 22, '2+8+10+2', -820.0287, -848.4100, 5.25],
+  ['V', 23, '2+8+11+2', -918.3364, -942.8800, 5.39],
+  ['Cr', 24, '2+8+12+2', -1009.7813, -1043.3600, 5.52],
+  ['Mn', 25, '2+8+13+2', -1123.5863, -1149.8700, 5.61],
+  ['Fe', 26, '2+8+14+2', -1235.7250, -1262.4400, 5.71],
+  ['Co', 27, '2+8+15+2', -1357.5679, -1381.4100, 5.79],
+  ['Ni', 28, '2+8+16+2', -1484.5549, -1506.8700, 5.89],
+  ['Cu', 29, '2+8+17+2', -1619.0254, -1638.9600, 5.94],
+  ['Zn', 30, '2+8+18+2', -1773.2083, -1777.8500, 6.03],
+  ['Ga', 31, '2+8+18+3', -1907.5883, -1923.2600, 7.04],
+  ['Ge', 32, '2+8+18+4', -2051.4926, -2075.3600, 8.91],
+  ['As', 33, '2+8+18+5', -2187.5190, -2234.2400, 10.19],
+  ['Se', 34, '2+8+18+6', -2322.7605, -2399.8700, 11.98],
+  ['Br', 35, '2+8+18+7', -2506.2947, -2572.4400, 13.22],
+  ['Kr', 36, '2+8+18+8', -2682.9897, -2752.0500, 15.15],
 ];
 const RESULTS = [
   // The whole table as this model computes it: Z = 2..36, periods of length 2, 8, 8, 18,
@@ -2445,18 +2566,76 @@ function relaxGraded(s, lo, hi, dtUse) {
 //  Mesh: ?dN=<N> (default 4000) when ?solver=direct is given.
 // ===========================================================================================
 // DEFAULTS (2026-11-28). The page opens on the WALLS MODEL (CELLS below) solved by this direct solver. The paper's basic
-// model -- free walls, 4+4 packing, time stepping at N=400 -- is one button away ("Model" in setup), or ?model=basic.
+// model -- Neumann walls, 4+4 packing -- is reached by ?model=basic (with a switch back), and beside the octet model by
+// the "Octet vs basic" button.
 //   ?model=basic (or ?cells=0)  basic model, time stepping, exactly as before
 //   ?solver=direct&cells=0      basic model on the direct solver (converged mesh)
 //   ?solver=itp                 time stepping (basic model)
 const QS = (typeof location !== 'undefined') ? (location.search || '') : '';
 const ITP_N = N;                                                     // time-stepping mesh (runFullTable sets its own)
-const DIRECT_N = parseInt((QS.match(/[?&]dN=(\d+)/) || [])[1] || '4000', 10);
+let DIRECT_N = parseInt((QS.match(/[?&]dN=(\d+)/) || [])[1] || '4000', 10);
 const WANT_BASIC = /[?&](?:model=basic|cells=0)(?:&|$)/.test(QS) || /[?&]solver=itp(?:&|$)/.test(QS);
 let DIRECT = !WANT_BASIC || /[?&]solver=direct(?:&|$)/.test(QS);
 if (DIRECT) N = DIRECT_N;
 let DS = null;
 const DIRECT_TOL = 1e-10;
+{ const m_ = QS.match(/[?&]bh2=([0-9.]+)/); if (m_) window.USER_BETA_H2 = parseFloat(m_[1]); }   // partner-wall constant (default 0 = Neumann)
+// ?auto=oct&bh2=<v> (2026-11-29): walls (octet) model Z=2..20 headless, partner-wall constant set to bh2 (0 = Neumann).
+if (/[?&]auto=oct(?:&|$)/.test(QS)) window.addEventListener('load', function () {
+  setTimeout(function () { const q = new URLSearchParams(location.search);
+    if (q.get('bh2') !== null) window.USER_BETA_H2 = parseFloat(q.get('bh2'));
+    if (q.get('radial') === '0') window.USER_RADIAL_NEUMANN = true;
+    setModel(true); N = DIRECT_N;
+    const zlo = parseInt(q.get('zlo') || '2', 10), zhi = parseInt(q.get('zhi') || '20', 10);
+    for (let Z = zlo; Z <= zhi; Z++) {
+      try { const cfg = genConfigOctet(Z), r = solveAtomPure(Z, cfg, 0, { directMaxIt: parseInt(q.get('maxit') || '5000', 10) }), ref = REF_ETOT[Z];
+        console.log('OCT Z=' + Z + ' cfg=' + cfg.join('+') + ' E=' + r.etot.toFixed(4) + ' ref=' + ref.toFixed(4) + ' err='
+          + ((r.etot - ref) / ref * 100).toFixed(2) + '% IE=' + r.IE_eV.toFixed(2) + ' exp=' + (NIST_IE1[Z] || 0).toFixed(2) + ' conv=' + r.converged);
+      } catch (e) { console.log('OCT Z=' + Z + ' failed ' + e.message); }
+    }
+    console.log('OCTDONE'); }, 1500); });
+// ?auto=start (2026-11-30): press Start after load (default sliders) and log the state after a few seconds; test hook.
+if (/[?&]auto=start(?:&|$)/.test(QS)) window.addEventListener('load', function () {
+  setTimeout(function () { console.log('START pressed Z=' + Z + ' cfg=' + Es.slice(0, NSHELLS).join('+') + ' CELLS=' + CELLS + ' DIRECT=' + DIRECT);
+    const bs = [...document.querySelectorAll('button')], st = bs.find(x => x.textContent.trim() === 'Start');
+    const rc = st.getBoundingClientRect(), top = document.elementFromPoint(rc.left + rc.width / 2, rc.top + rc.height / 2);
+    console.log('START buttons=' + bs.map(x => x.textContent.trim() + '@' + Math.round(x.getBoundingClientRect().left) + ',' + Math.round(x.getBoundingClientRect().top)).join(' | ')
+      + ' topAtStart=' + (top ? top.tagName + ':' + (top.textContent || '').trim().slice(0, 20) : 'none'));
+    st.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); st.dispatchEvent(new MouseEvent('mouseup', { bubbles: true })); st.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    setTimeout(function () { console.log('START after 6s running=' + running + ' it=' + (DS ? DS.it : 'noDS') + ' conv=' + (DS ? DS.conv : '-') + ' E=' + (DS ? DS.E : '-'));
+      console.log('STARTDONE'); }, 6000); }, 1500); });
+// ?auto=dscf (2026-11-30): IE as E(cation) - E(atom), octet model, Z=zlo..zhi; the cation removes one electron from
+// the outermost shell (dropping it when emptied). Logs 'DSCF Z= cfg= E= Ecat= IE= exp= epsIE='.
+if (/[?&]auto=dscf(?:&|$)/.test(QS)) window.addEventListener('load', function () {
+  setTimeout(function () { const q = new URLSearchParams(location.search);
+    setModel(true); N = DIRECT_N;
+    for (let Zd = parseInt(q.get('zlo') || '2', 10); Zd <= parseInt(q.get('zhi') || '36', 10); Zd++) {
+      try { const cfg = genConfigOctet(Zd), cat = cfg.slice(); cat[cat.length - 1]--; if (!cat[cat.length - 1]) cat.pop();
+        const r = solveAtomPure(Zd, cfg, 0, { directMaxIt: 30000 }), e0 = r.etot, epsIE = r.IE_eV;
+        const rc = solveAtomPure(Zd, cat, 0, { directMaxIt: 30000 });
+        console.log('DSCF Z=' + Zd + ' cfg=' + cfg.join('+') + ' E=' + e0.toFixed(4) + ' Ecat=' + rc.etot.toFixed(4) + ' IE='
+          + ((rc.etot - e0) * 27.2114).toFixed(3) + ' exp=' + (NIST_IE1[Zd] || 0).toFixed(3) + ' epsIE=' + epsIE.toFixed(3) + ' conv=' + r.converged + '/' + rc.converged);
+      } catch (e) { console.log('DSCF Z=' + Zd + ' failed ' + e.message); }
+    }
+    console.log('DSCFDONE'); }, 1500); });
+// ?auto=ion (2026-11-30): shell-stripping test, octet model, inner-shell ions of Ar, Zn, Kr; logs 'ION Z= cfg= E='.
+if (/[?&]auto=ion(?:&|$)/.test(QS)) window.addEventListener('load', function () {
+  setTimeout(function () { const q = new URLSearchParams(location.search);
+    if (q.get('bh2') !== null) window.USER_BETA_H2 = parseFloat(q.get('bh2'));
+    setModel(true); N = DIRECT_N;
+    if (q.get('radial') === '0') window.USER_RADIAL_NEUMANN = true;
+    const JOBS = q.get('cfgs') ? [[parseInt(q.get('z'), 10), q.get('cfgs').split(',').map(c => c.split('+').map(Number))]]
+      : [[18, [[2], [2, 8], [2, 8, 8]]], [30, [[2], [2, 8], [2, 8, 18], [2, 8, 18, 2]]], [36, [[2], [2, 8], [2, 8, 18], [2, 8, 18, 8]]]];
+    for (const [Zj, cfgs] of JOBS) for (const cfg of cfgs) {
+      try { const r = solveAtomPure(Zj, cfg, 0, { directMaxIt: 30000 });
+        console.log('ION Z=' + Zj + ' cfg=' + cfg.join('+') + ' E=' + r.etot.toFixed(4) + ' conv=' + r.converged + ' N=' + N);
+      } catch (e) { console.log('ION Z=' + Zj + ' cfg=' + cfg.join('+') + ' failed ' + e.message); }
+    }
+    console.log('IONDONE'); }, 1500); });
+// ?auto=cmp&zlo=&zhi= (2026-11-29): run the Neumann-vs-Pauli comparison headless once p5 setup() has run.
+if (/[?&]auto=cmp(?:&|$)/.test(QS)) window.addEventListener('load', function () {
+  setTimeout(function () { const q = new URLSearchParams(location.search);
+    runCompareTable(parseInt(q.get('zlo') || '2', 10), parseInt(q.get('zhi') || '36', 10)); }, 1500); });
 // ?pauli=1 (window.USER_PAULI_RADIAL, 2026-11-27, direct solver only): the radial walls between shells are walls between
 // DIFFERENT PAIRS (pair rule), so each side costs the Pauli value beta = sqrt(-2 eps_s), eps_s that shell's own eigenvalue
 // (previous iteration). Nothing fitted. runs_cc/angular_walls_1d.py variant 'rad': Li-Ne within -1.4..+2.1% at N 16000
@@ -2468,13 +2647,16 @@ let PAULI_RADIAL = (typeof location !== 'undefined') && /[?&]pauli=1(?:&|$)/.tes
 //   (a) SEPARATED CELLS: intra-shell repulsion = the (N-1)/N monopole MINUS 1/2 sum_{l=1..20} S_l F_l (multipoles of the
 //       cells; F_l the shell's radial Slater integral). He: 1D -3.020 vs 2D axisym 2split -3.026.
 //   (b) ANGULAR WALLS: Robin cell walls give the radial term lambda_n(beta r)/(2 r^2) (cap eigenvalue of the cell);
-//       pair rule: floor(n/2) partner walls at beta_H2 (H2 calibration), the rest Pauli sqrt(-2 eps_shell).
+//       pair rule: floor(n/2) partner walls NEUMANN (default since 2026-11-30; ?bh2= sets a constant, CELLDATA.beta_h2 =
+//       the H2 value 0.1548), the rest Pauli sqrt(-2 eps_shell).
 //   (c) RADIAL PAULI WALLS as ?pauli=1.  The Pauli eigenvalues are damped (0.3): undamped, beta(eps) oscillates.
 // Use with shells up to 8 (octet as ONE shell): runs_cc/oct_shell_1d.py, Li-Ar -2.2..+3.1% at N 4000, valence IE of the
 // right size and pattern (oct_shell_1d_4000_damped.out); He +4.7% fails. Sliders go to 8 when set.
 let CELLS = DIRECT && !WANT_BASIC;   // default ON (see DEFAULTS above); ?cells=1 still accepted
 // CELL DATA for ?cells=1 -- GENERATED by runs_cc/angular_walls_1d.py (cell_S.npy, cell_S8.npy), 2026-11-27. Do not edit by hand.
-const CELLDATA = {"beta_h2":0.1548,"kgrid":[0.0,0.0001,0.00011220185,0.00012589254,0.00014125375,0.00015848932,0.00017782794,0.00019952623,0.00022387211,0.00025118864,0.00028183829,0.00031622777,0.00035481339,0.00039810717,0.00044668359,0.00050118723,0.00056234133,0.00063095734,0.00070794578,0.00079432823,0.00089125094,0.001,0.0011220185,0.0012589254,0.0014125375,0.0015848932,0.0017782794,0.0019952623,0.0022387211,0.0025118864,0.0028183829,0.0031622777,0.0035481339,0.0039810717,0.0044668359,0.0050118723,0.0056234133,0.0063095734,0.0070794578,0.0079432823,0.0089125094,0.01,0.011220185,0.012589254,0.014125375,0.015848932,0.017782794,0.019952623,0.022387211,0.025118864,0.028183829,0.031622777,0.035481339,0.039810717,0.044668359,0.050118723,0.056234133,0.063095734,0.070794578,0.079432823,0.089125094,0.1,0.11220185,0.12589254,0.14125375,0.15848932,0.17782794,0.19952623,0.22387211,0.25118864,0.28183829,0.31622777,0.35481339,0.39810717,0.44668359,0.50118723,0.56234133,0.63095734,0.70794578,0.79432823,0.89125094,1.0,1.1220185,1.2589254,1.4125375,1.5848932,1.7782794,1.9952623,2.2387211,2.5118864,2.8183829,3.1622777,3.5481339,3.9810717,4.4668359,5.0118723,5.6234133,6.3095734,7.0794578,7.9432823,8.9125094,10.0,11.220185,12.589254,14.125375,15.848932,17.782794,19.952623,22.387211,25.118864,28.183829,31.622777,35.481339,39.810717,44.668359,50.118723,56.234133,63.095734,70.794578,79.432823,89.125094,100.0,112.20185,125.89254,141.25375,158.48932,177.82794,199.52623,223.87211,251.18864,281.83829,316.22777,354.81339,398.10717,446.68359,501.18723,562.34133,630.95734,707.94578,794.32823,891.25094,1000.0,1122.0185,1258.9254,1412.5375,1584.8932,1778.2794,1995.2623,2238.7211,2511.8864,2818.3829,3162.2777,3548.1339,3981.0717,4466.8359,5011.8723,5623.4133,6309.5734,7079.4578,7943.2823,8912.5094,10000.0],"cells":{"2":{"sc":1.0,"walls":1,"partners":1,"lam":[-2.1603475e-10,9.9996697e-05,0.00011219691,0.00012588697,0.00014124578,0.00015847972,0.00017781541,0.00019951052,0.0002238525,0.00025116461,0.0002818071,0.00031618909,0.00035476505,0.00039804552,0.00044660662,0.0005010901,0.0005622188,0.00063080386,0.00070775181,0.00079408492,0.00089094351,0.00099961345,0.0011215321,0.0012583134,0.0014117667,0.0015839236,0.0017770587,0.0019937246,0.0022367866,0.0025094509,0.0028153163,0.0031584181,0.003543276,0.0039749558,0.0044591378,0.0050021834,0.0056112172,0.0062942217,0.0070601358,0.0079189639,0.008881903,0.0099614801,0.011171708,0.01252825,0.014048609,0.015752336,0.017661254,0.019799708,0.022194837,0.024876867,0.027879438,0.031239946,0.034999913,0.039205383,0.043907341,0.049162143,0.055031961,0.061585239,0.068897132,0.077049932,0.08613345,0.09624534,0.10749132,0.11998529,0.1338492,0.14921281,0.16621304,0.18499301,0.20570065,0.22848671,0.25350221,0.28089518,0.31080656,0.34336536,0.3786829,0.41684634,0.45791157,0.50189565,0.54876927,0.59844968,0.65079466,0.70559826,0.76258911,0.82143188,0.88173232,0.9430463,1.0048924,1.0667674,1.1281642,1.1885896,1.2475819,1.3047255,1.3596629,1.4121023,1.4618209,1.5086643,1.5525432,1.5934268,1.6313355,1.6663318,1.6985122,1.7279989,1.7549322,1.7794641,1.8017532,1.8219598,1.8402425,1.856756,1.8716487,1.8850615,1.897127,1.9079692,1.917703,1.9264345,1.9342612,1.9412724,1.9475494,1.9531663,1.9581902,1.962682,1.9666966,1.9702836,1.9734876,1.9763489,1.9789035,1.9811838,1.9832191,1.9850352,1.9866556,1.9881013,1.9893908,1.990541,1.9915669,1.9924817,1.9932975,1.994025,1.9946736,1.9952519,1.9957675,1.9962272,1.996637,1.9970023,1.9973279,1.9976182,1.997877,1.9981077,1.9983133,1.9984966,1.99866,1.9988056,1.9989354,1.999051,1.9991541,1.999246,1.999328,1.999401,1.999466,1.999524,1.9995757,1.9996218,1.9996629,1.9996995],"S":[0.5,0.125,1.4271579e-09,0.0078125034,1.0726085e-09,0.0019531317,1.228977e-09,0.00076294376,1.1966429e-08,0.0003738431,6.9246176e-09,0.00021028871,5.0374101e-09,0.00012984391,4.2337535e-09,8.5714679e-05,5.473967e-09,5.9524153e-05,5.5096449e-09,4.3008321e-05,4.335705e-09]},"3":{"sc":1.060660172,"walls":3,"partners":1,"lam":[9.4318249e-10,0.00014141744,0.00015867269,0.0001780319,0.00019975541,0.00022412685,0.00025147259,0.00028215592,0.00031658094,0.00035520806,0.00039854434,0.00044717065,0.00050172809,0.00056293934,0.00063162036,0.00070867645,0.00079513337,0.00089213537,0.0010009686,0.0011230763,0.0012600751,0.0014137812,0.0015862288,0.0017797044,0.0019967666,0.0022402905,0.0025134993,0.0028200043,0.0031638621,0.0035496146,0.0039823596,0.0044678106,0.0050123748,0.0056232324,0.006308432,0.0070769977,0.0079390375,0.0089058773,0.0099902071,0.011206238,0.01256988,0.014098949,0.015813385,0.017735488,0.019890209,0.022305437,0.025012335,0.028045719,0.031444439,0.035251852,0.039516273,0.04429153,0.049637521,0.055620834,0.062315404,0.069803226,0.078175082,0.087531321,0.097982654,0.10965095,0.12267003,0.13718641,0.15335998,0.17136459,0.19138842,0.21363412,0.23831869,0.26567288,0.29594008,0.3293745,0.36623865,0.40679968,0.45132476,0.50007497,0.55329798,0.611219,0.67403034,0.74187952,0.81485621,0.89297849,0.9761791,1.0642926,1.1570449,1.2540454,1.3547856,1.4586417,1.564886,1.6727041,1.7812201,1.8895261,1.996715,2.1019147,2.2043187,2.3032128,2.3979939,2.4881822,2.5734244,2.6534909,2.7282665,2.7977374,2.8619764,2.9211261,2.9753837,3.0249863,3.0701978,3.111298,3.1485735,3.1823107,3.2127901,3.2402825,3.2650459,3.2873235,3.3073432,3.3253166,3.3414393,3.3558912,3.3688369,3.3804268,3.3907974,3.400073,3.4083659,3.4157775,3.4223994,3.4283142,3.4335961,3.4383118,3.4425211,3.4462778,3.44963,3.452621,3.4552893,3.4576694,3.4597923,3.4616857,3.4633742,3.4648798,3.4662224,3.4674195,3.4684868,3.4694384,3.4702867,3.471043,3.4717172,3.4723182,3.472854,3.4733316,3.4737573,3.4741367,3.474475,3.4747764,3.4750452,3.4752847,3.4754982,3.4756885,3.4758581,3.4760092,3.476144,3.476264,3.4763711,3.4764665,3.4765515,3.4766273],"S":[0.33333333,0.14062532,0.018996193,0.0032926449,0.0034851997,0.0015953024,0.00059771524,0.00070071396,0.00042014813,0.00020592123,0.00024613699,0.00016766469,9.4533823e-05,0.00011338544,8.2868718e-05,5.1008268e-05,6.1091697e-05,4.7075068e-05,3.0769688e-05,3.6567622e-05,2.922354e-05]},"4":{"sc":1.053387312,"walls":6,"partners":2,"lam":[-1.916068e-11,0.00017320126,0.00019433397,0.00021804653,0.00024465035,0.00027449977,0.00030799211,0.00034557033,0.00038773643,0.00043504343,0.0004881222,0.00054767876,0.00061449701,0.0006894709,0.00077358834,0.00086796878,0.00097386054,0.0010926703,0.0012259712,0.0013755324,0.0015433324,0.0017315994,0.0019428245,0.0021798051,0.0024456848,0.0027439804,0.0030786408,0.0034540955,0.0038753135,0.0043478627,0.0048779926,0.0054727073,0.0061398589,0.0068882582,0.0077277709,0.0086694706,0.009725752,0.010910521,0.012239348,0.013729679,0.015401059,0.017275371,0.019377118,0.021733724,0.024375877,0.027337899,0.030658173,0.034379592,0.038550079,0.043223142,0.048458479,0.054322668,0.060889882,0.068242697,0.07647295,0.085682661,0.095985015,0.10750541,0.12038256,0.13476958,0.15083521,0.16876487,0.18876182,0.21104814,0.23586564,0.26347648,0.29416355,0.3282304,0.36600063,0.40781659,0.45403713,0.50503434,0.56118889,0.62288383,0.6904966,0.76438901,0.84489508,0.93230663,1.0268567,1.1287013,1.2378996,1.3543938,1.4779903,1.6083426,1.7449393,1.8870978,2.0339672,2.1845405,2.3376772,2.4921368,2.6466202,2.799817,2.9504549,3.0973463,3.2394288,3.3757961,3.5057176,3.6286464,3.7442164,3.852231,3.9526446,4.0455413,4.1311109,4.2096257,4.2814192,4.3468664,4.4063675,4.4603342,4.5091791,4.553307,4.5931093,4.6289591,4.6612089,4.6901885,4.7162045,4.7395403,4.7604566,4.779192,4.7959642,4.8109714,4.8243933,4.8363926,4.8471164,4.8566972,4.8652547,4.8728961,4.8797183,4.8858077,4.8912422,4.8960916,4.9004182,4.904278,4.9077209,4.9107917,4.9135304,4.9159727,4.9181506,4.9200925,4.921824,4.9233678,4.9247441,4.9259711,4.927065,4.9280402,4.9289095,4.9296844,4.9303751,4.9309908,4.9315397,4.9320289,4.9324649,4.9328536,4.9332,4.9335088,4.933784,4.9340293,4.934248,4.9344428,4.9346165,4.9347713,4.9349093,4.9350323],"S":[0.25041684,0.13883482,0.033737623,0.0011695825,0.004028864,0.0028673943,0.00014803482,0.00090148928,0.00074679565,3.9634096e-05,0.00034239961,0.00028993148,1.6786412e-05,0.00016702307,0.00013821315,9.8072579e-06,9.4488222e-05,7.5027666e-05,7.0892068e-06,5.8698465e-05,4.4492964e-05]},"5":{"sc":1.073125,"walls":9,"partners":2,"lam":[-1.5643848e-10,0.00019999445,0.00022439931,0.00025177946,0.00028249783,0.00031696525,0.00035564053,0.00039903381,0.00044772028,0.00050234706,0.00056363998,0.00063241049,0.00070956931,0.00079614017,0.00089327346,0.0010022565,0.0011245377,0.0012617294,0.0014156602,0.0015883637,0.0017821338,0.0019995384,0.0022434536,0.0025171181,0.0028241511,0.0031686233,0.0035550954,0.0039886823,0.0044751226,0.0050208528,0.0056330904,0.0063199292,0.0070904458,0.0079548123,0.0089244435,0.010012128,0.011232203,0.012600738,0.014135742,0.015857395,0.017788303,0.019953786,0.022382201,0.025105295,0.028158605,0.031581891,0.035419632,0.039721561,0.044543265,0.049946848,0.056001642,0.062785017,0.070383254,0.07889249,0.088419742,0.099084049,0.11101765,0.12436725,0.13929543,0.155982,0.17462552,0.19544475,0.21868017,0.24459537,0.27347843,0.30564302,0.3414293,0.38120436,0.42536221,0.47432293,0.52853106,0.58845271,0.65457128,0.7273815,0.80738136,0.89506176,0.99089348,1.0953113,1.2086954,1.3313496,1.4634774,1.6051564,1.7563117,1.9166912,2.0858433,2.2631009,2.4475734,2.6381498,2.8335152,3.0321805,3.2325261,3.4328566,3.6314632,3.8266883,4.0169869,4.2009794,4.3774917,4.5455812,4.7045455,4.8539193,4.9934577,5.1231126,5.2430036,5.3533867,5.4546242,5.5471562,5.6314751,5.708105,5.7775834,5.8404479,5.897225,5.9484227,5.9945253,6.0359889,6.0732405,6.1066766,6.1366631,6.1635366,6.1876047,6.2091483,6.2284226,6.2456592,6.2610676,6.2748369,6.2871379,6.2981243,6.3079341,6.3166916,6.3245083,6.331484,6.3377083,6.3432615,6.3482154,6.3526341,6.3565752,6.36009,6.3632243,6.3660193,6.3685114,6.3707334,6.3727145,6.3744807,6.3760553,6.377459,6.3787104,6.3798259,6.3808203,6.3817066,6.3824967,6.383201,6.3838287,6.3843883,6.384887,6.3853315,6.3857278,6.3860809,6.3863957,6.3866762,6.3869263,6.3871492,6.3873478,6.3875248],"S":[-0.8,0.12512179,0.043545433,0.0064106008,0.0017958831,0.0028430371,0.0015064911,0.00060783875,0.0005423341,0.00045347741,0.00030755061,0.00020096956,0.00017076829,0.00015787873,0.00010265941,8.7835583e-05,9.2892047e-05,5.2167408e-05,4.5907634e-05,6.5470536e-05,3.559966e-05]},"6":{"sc":1.052349492,"walls":12,"partners":3,"lam":[1.9965879e-09,0.00022360095,0.00025088648,0.00028149737,0.00031584567,0.00035438085,0.000397619,0.00044613446,0.00050056816,0.00056164428,0.0006301744,0.00070706164,0.00079332984,0.00089011937,0.00099872042,0.0011205688,0.0012572836,0.0014106752,0.0015827788,0.0017758751,0.0019925236,0.0022356003,0.0025083182,0.0028142982,0.0031575938,0.0035427501,0.0039748693,0.0044596743,0.0050035785,0.0056137862,0.0062983674,0.0070663741,0.0079279574,0.0088945083,0.0099787833,0.011195099,0.012559496,0.014089958,0.015806636,0.017732121,0.019891719,0.022313784,0.025030067,0.028076127,0.031491783,0.035321587,0.039615403,0.044428988,0.049824704,0.055872231,0.062649416,0.07024317,0.078750451,0.088279392,0.098950437,0.11089767,0.12427019,0.1392336,0.1559716,0.17468769,0.1956069,0.21897762,0.24507342,0.2741949,0.30667143,0.34286272,0.38316024,0.42798816,0.47780386,0.53309773,0.59439205,0.66223865,0.73721517,0.81991942,0.91096161,1.010954,1.1204974,1.2401649,1.3704811,1.5118991,1.6647725,1.8293259,2.0056225,2.1935321,2.3926999,2.602521,2.8221215,3.0503514,3.285791,3.5267743,3.7714292,4.0177346,4.2635904,4.5068959,4.7456292,4.9779223,5.2021233,5.4168432,5.6209823,5.8137395,5.9946027,6.1633273,6.319904,6.4645221,6.5975313,6.7194038,6.8307001,6.9320392,7.024073,7.1074658,7.182878,7.2509541,7.3123133,7.3675443,7.4172005,7.4617986,7.5018175,7.537699,7.5698483,7.598636,7.6243997,7.647446,7.668053,7.6864721,7.7029301,7.7176317,7.7307609,7.7424832,7.7529474,7.7622867,7.7706209,7.778057,7.7846911,7.7906089,7.7958873,7.800595,7.8047933,7.8085371,7.8118754,7.8148521,7.817506,7.8198721,7.8219816,7.8238622,7.8255387,7.8270332,7.8283655,7.829553,7.8306116,7.8315552,7.8323963,7.833146,7.8338142,7.8344099,7.8349407,7.8354139,7.8358357,7.8362116,7.8365466,7.8368453,7.8371114,7.8373486],"S":[-0.83333333,0.11514625,0.050660982,0.0104915,9.4040045e-05,0.0021340633,0.0027182561,0.00090979163,7.3566145e-05,0.00044913379,0.00057013234,0.00023854348,7.3603525e-05,0.00015792289,0.00018581955,9.91158e-05,4.7457622e-05,7.0387332e-05,8.3430982e-05,5.1382614e-05,2.6127435e-05]},"7":{"sc":1.057363072,"walls":15,"partners":3,"lam":[-2.8454419e-10,0.00024494484,0.00027483113,0.00030836747,0.0003459899,0.00038820797,0.00043557039,0.000488719,0.0005483495,0.00061525561,0.0006903241,0.00077454955,0.00086905393,0.00097508168,0.0010940536,0.0012275327,0.0013772973,0.0015453366,0.0017338702,0.0019454014,0.0021827329,0.0024490149,0.0027477749,0.0030829717,0.0034590491,0.0038809897,0.0043543787,0.0048854876,0.0054813468,0.0061498493,0.0068998335,0.0077412258,0.0086851476,0.0097440827,0.010932009,0.012264624,0.013759502,0.015436368,0.017317309,0.01942709,0.021793467,0.024447527,0.027424103,0.030762197,0.034505499,0.038702901,0.04340913,0.048685408,0.054600219,0.061230111,0.068660633,0.076987321,0.086316828,0.096768133,0.10847386,0.12158172,0.1362561,0.15267973,0.1710555,0.19160839,0.21458749,0.24026811,0.26895393,0.30097923,0.33671101,0.37655099,0.4209375,0.47034695,0.52529484,0.58633614,0.65406474,0.7291117,0.81214204,0.90384962,1.0049498,1.116169,1.238232,1.371844,1.5176703,1.6763108,1.8482702,2.0339247,2.2334852,2.4469587,2.6741104,2.9144283,3.1670943,3.4309662,3.7045736,3.9861316,4.2735753,4.5646139,4.8568047,5.14764,5.4346424,5.7154587,5.9879452,6.2502362,6.5007921,6.7384245,6.9622986,7.1719172,7.3670893,7.5478902,7.714616,7.8677378,8.0078581,8.1356716,8.251931,8.3574193,8.4529263,8.5392319,8.6170926,8.6872322,8.7503354,8.8070447,8.857958,8.9036282,8.9445644,8.9812331,9.0140599,9.0434323,9.069702,9.0931873,9.114176,9.1329278,9.1496764,9.1646321,9.1779842,9.1899021,9.2005383,9.2100291,9.2184968,9.2260507,9.2327888,9.2387986,9.2441585,9.2489382,9.2532004,9.2570009,9.2603895,9.2634107,9.2661043,9.2685056,9.2706464,9.2725548,9.274256,9.2757725,9.2771243,9.2783292,9.2794033,9.2803607,9.281214,9.2819746,9.2826526,9.2832569,9.2837955,9.2842755,9.2847034,9.2850848,9.2854246,9.2857276],"S":[-0.85714286,0.10391125,0.051507932,0.015602453,0.0018787432,0.0011756107,0.0020814714,0.0013726308,0.0005404047,0.00044500441,0.00042984036,0.00023254612,0.00014842685,0.00021970047,0.00019466391,7.842237e-05,4.6437594e-05,9.7713198e-05,9.8826612e-05,4.6891093e-05,2.6793715e-05]},"8":{"sc":1.133184736,"walls":12,"partners":4,"lam":[2.283569e-10,0.00026457267,0.000296853,0.00033307326,0.00037371254,0.00041931196,0.00047047462,0.0005278769,0.00059228538,0.00066455115,0.00074563808,0.00083661145,0.00093868877,0.0010532171,0.0011817184,0.0013258949,0.0014876629,0.0016691644,0.0018728117,0.0021012936,0.002357648,0.0026452738,0.0029679812,0.0033300485,0.0037362722,0.0041920353,0.0047033745,0.0052770647,0.0059207042,0.0066428152,0.0074529461,0.0083618231,0.0093814689,0.010525355,0.011808609,0.013248176,0.014863054,0.016674558,0.018706561,0.020985833,0.023542377,0.026409797,0.029625756,0.033232433,0.037277068,0.041812558,0.0468981,0.052599949,0.058992204,0.066157755,0.074189222,0.083190102,0.093275954,0.10457576,0.11723334,0.13140898,0.14728115,0.16504834,0.18493116,0.20717438,0.23204928,0.25985602,0.29092609,0.32562489,0.36435419,0.4075546,0.45570786,0.50933878,0.56901685,0.63535709,0.70902009,0.79071087,0.88117625,0.98120027,1.0915973,1.2132021,1.346857,1.4933944,1.6536151,1.8282627,2.0179911,2.2233294,2.4446407,2.6820784,2.935542,3.2046329,3.4886166,3.7863937,4.0964845,4.4170324,4.7458299,5.0803672,5.4179058,5.7555706,6.090457,6.4197408,6.7407854,7.051233,7.3490754,7.6326981,7.9008984,8.1528788,8.3882194,8.6068373,8.8089361,8.994953,9.1655057,9.321344,9.4633068,9.592285,9.7091926,9.8149418,9.9104261,9.9965063,10.074002,10.143685,10.206277,10.262448,10.312816,10.357948,10.398363,10.434535,10.466893,10.495827,10.521689,10.544799,10.565443,10.583879,10.60034,10.615034,10.628149,10.639853,10.650295,10.659612,10.667922,10.675335,10.681946,10.687842,10.6931,10.697788,10.701968,10.705695,10.709018,10.711981,10.714622,10.716976,10.719075,10.720946,10.722614,10.7241,10.725425,10.726607,10.72766,10.728598,10.729434,10.73018,10.730845,10.731437,10.731965,10.732435,10.732855,10.733229],"S":[-0.875,0.09375004,0.050660651,0.017733016,0.0033774556,0.0014649026,0.002315978,0.0016978148,0.00056990212,0.00029862477,0.00051696638,0.00045847597,0.00019016374,0.00010909534,0.00019009798,0.00018377661,8.5761013e-05,5.2104352e-05,8.9713025e-05,9.102653e-05,4.5951619e-05]}}};
+// n = 9, 10 (d shells) ADDED 2026-11-29 by runs_cc/cell_tables_910.py: Voronoi cells of the Thomson points, same pipeline (checked: reproduces n=8).
+// n = 11..18 ADDED 2026-11-30 (same script, Thomson cells) for the ?dshell=merge variant (3s3p3d as ONE shell of up to 18).
+const CELLDATA = {"beta_h2":0.1548,"kgrid":[0.0,0.0001,0.00011220185,0.00012589254,0.00014125375,0.00015848932,0.00017782794,0.00019952623,0.00022387211,0.00025118864,0.00028183829,0.00031622777,0.00035481339,0.00039810717,0.00044668359,0.00050118723,0.00056234133,0.00063095734,0.00070794578,0.00079432823,0.00089125094,0.001,0.0011220185,0.0012589254,0.0014125375,0.0015848932,0.0017782794,0.0019952623,0.0022387211,0.0025118864,0.0028183829,0.0031622777,0.0035481339,0.0039810717,0.0044668359,0.0050118723,0.0056234133,0.0063095734,0.0070794578,0.0079432823,0.0089125094,0.01,0.011220185,0.012589254,0.014125375,0.015848932,0.017782794,0.019952623,0.022387211,0.025118864,0.028183829,0.031622777,0.035481339,0.039810717,0.044668359,0.050118723,0.056234133,0.063095734,0.070794578,0.079432823,0.089125094,0.1,0.11220185,0.12589254,0.14125375,0.15848932,0.17782794,0.19952623,0.22387211,0.25118864,0.28183829,0.31622777,0.35481339,0.39810717,0.44668359,0.50118723,0.56234133,0.63095734,0.70794578,0.79432823,0.89125094,1.0,1.1220185,1.2589254,1.4125375,1.5848932,1.7782794,1.9952623,2.2387211,2.5118864,2.8183829,3.1622777,3.5481339,3.9810717,4.4668359,5.0118723,5.6234133,6.3095734,7.0794578,7.9432823,8.9125094,10.0,11.220185,12.589254,14.125375,15.848932,17.782794,19.952623,22.387211,25.118864,28.183829,31.622777,35.481339,39.810717,44.668359,50.118723,56.234133,63.095734,70.794578,79.432823,89.125094,100.0,112.20185,125.89254,141.25375,158.48932,177.82794,199.52623,223.87211,251.18864,281.83829,316.22777,354.81339,398.10717,446.68359,501.18723,562.34133,630.95734,707.94578,794.32823,891.25094,1000.0,1122.0185,1258.9254,1412.5375,1584.8932,1778.2794,1995.2623,2238.7211,2511.8864,2818.3829,3162.2777,3548.1339,3981.0717,4466.8359,5011.8723,5623.4133,6309.5734,7079.4578,7943.2823,8912.5094,10000.0],"cells":{"2":{"sc":1.0,"walls":1,"partners":1,"lam":[-2.1603475e-10,9.9996697e-05,0.00011219691,0.00012588697,0.00014124578,0.00015847972,0.00017781541,0.00019951052,0.0002238525,0.00025116461,0.0002818071,0.00031618909,0.00035476505,0.00039804552,0.00044660662,0.0005010901,0.0005622188,0.00063080386,0.00070775181,0.00079408492,0.00089094351,0.00099961345,0.0011215321,0.0012583134,0.0014117667,0.0015839236,0.0017770587,0.0019937246,0.0022367866,0.0025094509,0.0028153163,0.0031584181,0.003543276,0.0039749558,0.0044591378,0.0050021834,0.0056112172,0.0062942217,0.0070601358,0.0079189639,0.008881903,0.0099614801,0.011171708,0.01252825,0.014048609,0.015752336,0.017661254,0.019799708,0.022194837,0.024876867,0.027879438,0.031239946,0.034999913,0.039205383,0.043907341,0.049162143,0.055031961,0.061585239,0.068897132,0.077049932,0.08613345,0.09624534,0.10749132,0.11998529,0.1338492,0.14921281,0.16621304,0.18499301,0.20570065,0.22848671,0.25350221,0.28089518,0.31080656,0.34336536,0.3786829,0.41684634,0.45791157,0.50189565,0.54876927,0.59844968,0.65079466,0.70559826,0.76258911,0.82143188,0.88173232,0.9430463,1.0048924,1.0667674,1.1281642,1.1885896,1.2475819,1.3047255,1.3596629,1.4121023,1.4618209,1.5086643,1.5525432,1.5934268,1.6313355,1.6663318,1.6985122,1.7279989,1.7549322,1.7794641,1.8017532,1.8219598,1.8402425,1.856756,1.8716487,1.8850615,1.897127,1.9079692,1.917703,1.9264345,1.9342612,1.9412724,1.9475494,1.9531663,1.9581902,1.962682,1.9666966,1.9702836,1.9734876,1.9763489,1.9789035,1.9811838,1.9832191,1.9850352,1.9866556,1.9881013,1.9893908,1.990541,1.9915669,1.9924817,1.9932975,1.994025,1.9946736,1.9952519,1.9957675,1.9962272,1.996637,1.9970023,1.9973279,1.9976182,1.997877,1.9981077,1.9983133,1.9984966,1.99866,1.9988056,1.9989354,1.999051,1.9991541,1.999246,1.999328,1.999401,1.999466,1.999524,1.9995757,1.9996218,1.9996629,1.9996995],"S":[0.5,0.125,1.4271579e-09,0.0078125034,1.0726085e-09,0.0019531317,1.228977e-09,0.00076294376,1.1966429e-08,0.0003738431,6.9246176e-09,0.00021028871,5.0374101e-09,0.00012984391,4.2337535e-09,8.5714679e-05,5.473967e-09,5.9524153e-05,5.5096449e-09,4.3008321e-05,4.335705e-09]},"3":{"sc":1.060660172,"walls":3,"partners":1,"lam":[9.4318249e-10,0.00014141744,0.00015867269,0.0001780319,0.00019975541,0.00022412685,0.00025147259,0.00028215592,0.00031658094,0.00035520806,0.00039854434,0.00044717065,0.00050172809,0.00056293934,0.00063162036,0.00070867645,0.00079513337,0.00089213537,0.0010009686,0.0011230763,0.0012600751,0.0014137812,0.0015862288,0.0017797044,0.0019967666,0.0022402905,0.0025134993,0.0028200043,0.0031638621,0.0035496146,0.0039823596,0.0044678106,0.0050123748,0.0056232324,0.006308432,0.0070769977,0.0079390375,0.0089058773,0.0099902071,0.011206238,0.01256988,0.014098949,0.015813385,0.017735488,0.019890209,0.022305437,0.025012335,0.028045719,0.031444439,0.035251852,0.039516273,0.04429153,0.049637521,0.055620834,0.062315404,0.069803226,0.078175082,0.087531321,0.097982654,0.10965095,0.12267003,0.13718641,0.15335998,0.17136459,0.19138842,0.21363412,0.23831869,0.26567288,0.29594008,0.3293745,0.36623865,0.40679968,0.45132476,0.50007497,0.55329798,0.611219,0.67403034,0.74187952,0.81485621,0.89297849,0.9761791,1.0642926,1.1570449,1.2540454,1.3547856,1.4586417,1.564886,1.6727041,1.7812201,1.8895261,1.996715,2.1019147,2.2043187,2.3032128,2.3979939,2.4881822,2.5734244,2.6534909,2.7282665,2.7977374,2.8619764,2.9211261,2.9753837,3.0249863,3.0701978,3.111298,3.1485735,3.1823107,3.2127901,3.2402825,3.2650459,3.2873235,3.3073432,3.3253166,3.3414393,3.3558912,3.3688369,3.3804268,3.3907974,3.400073,3.4083659,3.4157775,3.4223994,3.4283142,3.4335961,3.4383118,3.4425211,3.4462778,3.44963,3.452621,3.4552893,3.4576694,3.4597923,3.4616857,3.4633742,3.4648798,3.4662224,3.4674195,3.4684868,3.4694384,3.4702867,3.471043,3.4717172,3.4723182,3.472854,3.4733316,3.4737573,3.4741367,3.474475,3.4747764,3.4750452,3.4752847,3.4754982,3.4756885,3.4758581,3.4760092,3.476144,3.476264,3.4763711,3.4764665,3.4765515,3.4766273],"S":[0.33333333,0.14062532,0.018996193,0.0032926449,0.0034851997,0.0015953024,0.00059771524,0.00070071396,0.00042014813,0.00020592123,0.00024613699,0.00016766469,9.4533823e-05,0.00011338544,8.2868718e-05,5.1008268e-05,6.1091697e-05,4.7075068e-05,3.0769688e-05,3.6567622e-05,2.922354e-05]},"4":{"sc":1.053387312,"walls":6,"partners":2,"lam":[-1.916068e-11,0.00017320126,0.00019433397,0.00021804653,0.00024465035,0.00027449977,0.00030799211,0.00034557033,0.00038773643,0.00043504343,0.0004881222,0.00054767876,0.00061449701,0.0006894709,0.00077358834,0.00086796878,0.00097386054,0.0010926703,0.0012259712,0.0013755324,0.0015433324,0.0017315994,0.0019428245,0.0021798051,0.0024456848,0.0027439804,0.0030786408,0.0034540955,0.0038753135,0.0043478627,0.0048779926,0.0054727073,0.0061398589,0.0068882582,0.0077277709,0.0086694706,0.009725752,0.010910521,0.012239348,0.013729679,0.015401059,0.017275371,0.019377118,0.021733724,0.024375877,0.027337899,0.030658173,0.034379592,0.038550079,0.043223142,0.048458479,0.054322668,0.060889882,0.068242697,0.07647295,0.085682661,0.095985015,0.10750541,0.12038256,0.13476958,0.15083521,0.16876487,0.18876182,0.21104814,0.23586564,0.26347648,0.29416355,0.3282304,0.36600063,0.40781659,0.45403713,0.50503434,0.56118889,0.62288383,0.6904966,0.76438901,0.84489508,0.93230663,1.0268567,1.1287013,1.2378996,1.3543938,1.4779903,1.6083426,1.7449393,1.8870978,2.0339672,2.1845405,2.3376772,2.4921368,2.6466202,2.799817,2.9504549,3.0973463,3.2394288,3.3757961,3.5057176,3.6286464,3.7442164,3.852231,3.9526446,4.0455413,4.1311109,4.2096257,4.2814192,4.3468664,4.4063675,4.4603342,4.5091791,4.553307,4.5931093,4.6289591,4.6612089,4.6901885,4.7162045,4.7395403,4.7604566,4.779192,4.7959642,4.8109714,4.8243933,4.8363926,4.8471164,4.8566972,4.8652547,4.8728961,4.8797183,4.8858077,4.8912422,4.8960916,4.9004182,4.904278,4.9077209,4.9107917,4.9135304,4.9159727,4.9181506,4.9200925,4.921824,4.9233678,4.9247441,4.9259711,4.927065,4.9280402,4.9289095,4.9296844,4.9303751,4.9309908,4.9315397,4.9320289,4.9324649,4.9328536,4.9332,4.9335088,4.933784,4.9340293,4.934248,4.9344428,4.9346165,4.9347713,4.9349093,4.9350323],"S":[0.25041684,0.13883482,0.033737623,0.0011695825,0.004028864,0.0028673943,0.00014803482,0.00090148928,0.00074679565,3.9634096e-05,0.00034239961,0.00028993148,1.6786412e-05,0.00016702307,0.00013821315,9.8072579e-06,9.4488222e-05,7.5027666e-05,7.0892068e-06,5.8698465e-05,4.4492964e-05]},"5":{"sc":1.073125,"walls":9,"partners":2,"lam":[-1.5643848e-10,0.00019999445,0.00022439931,0.00025177946,0.00028249783,0.00031696525,0.00035564053,0.00039903381,0.00044772028,0.00050234706,0.00056363998,0.00063241049,0.00070956931,0.00079614017,0.00089327346,0.0010022565,0.0011245377,0.0012617294,0.0014156602,0.0015883637,0.0017821338,0.0019995384,0.0022434536,0.0025171181,0.0028241511,0.0031686233,0.0035550954,0.0039886823,0.0044751226,0.0050208528,0.0056330904,0.0063199292,0.0070904458,0.0079548123,0.0089244435,0.010012128,0.011232203,0.012600738,0.014135742,0.015857395,0.017788303,0.019953786,0.022382201,0.025105295,0.028158605,0.031581891,0.035419632,0.039721561,0.044543265,0.049946848,0.056001642,0.062785017,0.070383254,0.07889249,0.088419742,0.099084049,0.11101765,0.12436725,0.13929543,0.155982,0.17462552,0.19544475,0.21868017,0.24459537,0.27347843,0.30564302,0.3414293,0.38120436,0.42536221,0.47432293,0.52853106,0.58845271,0.65457128,0.7273815,0.80738136,0.89506176,0.99089348,1.0953113,1.2086954,1.3313496,1.4634774,1.6051564,1.7563117,1.9166912,2.0858433,2.2631009,2.4475734,2.6381498,2.8335152,3.0321805,3.2325261,3.4328566,3.6314632,3.8266883,4.0169869,4.2009794,4.3774917,4.5455812,4.7045455,4.8539193,4.9934577,5.1231126,5.2430036,5.3533867,5.4546242,5.5471562,5.6314751,5.708105,5.7775834,5.8404479,5.897225,5.9484227,5.9945253,6.0359889,6.0732405,6.1066766,6.1366631,6.1635366,6.1876047,6.2091483,6.2284226,6.2456592,6.2610676,6.2748369,6.2871379,6.2981243,6.3079341,6.3166916,6.3245083,6.331484,6.3377083,6.3432615,6.3482154,6.3526341,6.3565752,6.36009,6.3632243,6.3660193,6.3685114,6.3707334,6.3727145,6.3744807,6.3760553,6.377459,6.3787104,6.3798259,6.3808203,6.3817066,6.3824967,6.383201,6.3838287,6.3843883,6.384887,6.3853315,6.3857278,6.3860809,6.3863957,6.3866762,6.3869263,6.3871492,6.3873478,6.3875248],"S":[-0.8,0.12512179,0.043545433,0.0064106008,0.0017958831,0.0028430371,0.0015064911,0.00060783875,0.0005423341,0.00045347741,0.00030755061,0.00020096956,0.00017076829,0.00015787873,0.00010265941,8.7835583e-05,9.2892047e-05,5.2167408e-05,4.5907634e-05,6.5470536e-05,3.559966e-05]},"6":{"sc":1.052349492,"walls":12,"partners":3,"lam":[1.9965879e-09,0.00022360095,0.00025088648,0.00028149737,0.00031584567,0.00035438085,0.000397619,0.00044613446,0.00050056816,0.00056164428,0.0006301744,0.00070706164,0.00079332984,0.00089011937,0.00099872042,0.0011205688,0.0012572836,0.0014106752,0.0015827788,0.0017758751,0.0019925236,0.0022356003,0.0025083182,0.0028142982,0.0031575938,0.0035427501,0.0039748693,0.0044596743,0.0050035785,0.0056137862,0.0062983674,0.0070663741,0.0079279574,0.0088945083,0.0099787833,0.011195099,0.012559496,0.014089958,0.015806636,0.017732121,0.019891719,0.022313784,0.025030067,0.028076127,0.031491783,0.035321587,0.039615403,0.044428988,0.049824704,0.055872231,0.062649416,0.07024317,0.078750451,0.088279392,0.098950437,0.11089767,0.12427019,0.1392336,0.1559716,0.17468769,0.1956069,0.21897762,0.24507342,0.2741949,0.30667143,0.34286272,0.38316024,0.42798816,0.47780386,0.53309773,0.59439205,0.66223865,0.73721517,0.81991942,0.91096161,1.010954,1.1204974,1.2401649,1.3704811,1.5118991,1.6647725,1.8293259,2.0056225,2.1935321,2.3926999,2.602521,2.8221215,3.0503514,3.285791,3.5267743,3.7714292,4.0177346,4.2635904,4.5068959,4.7456292,4.9779223,5.2021233,5.4168432,5.6209823,5.8137395,5.9946027,6.1633273,6.319904,6.4645221,6.5975313,6.7194038,6.8307001,6.9320392,7.024073,7.1074658,7.182878,7.2509541,7.3123133,7.3675443,7.4172005,7.4617986,7.5018175,7.537699,7.5698483,7.598636,7.6243997,7.647446,7.668053,7.6864721,7.7029301,7.7176317,7.7307609,7.7424832,7.7529474,7.7622867,7.7706209,7.778057,7.7846911,7.7906089,7.7958873,7.800595,7.8047933,7.8085371,7.8118754,7.8148521,7.817506,7.8198721,7.8219816,7.8238622,7.8255387,7.8270332,7.8283655,7.829553,7.8306116,7.8315552,7.8323963,7.833146,7.8338142,7.8344099,7.8349407,7.8354139,7.8358357,7.8362116,7.8365466,7.8368453,7.8371114,7.8373486],"S":[-0.83333333,0.11514625,0.050660982,0.0104915,9.4040045e-05,0.0021340633,0.0027182561,0.00090979163,7.3566145e-05,0.00044913379,0.00057013234,0.00023854348,7.3603525e-05,0.00015792289,0.00018581955,9.91158e-05,4.7457622e-05,7.0387332e-05,8.3430982e-05,5.1382614e-05,2.6127435e-05]},"7":{"sc":1.057363072,"walls":15,"partners":3,"lam":[-2.8454419e-10,0.00024494484,0.00027483113,0.00030836747,0.0003459899,0.00038820797,0.00043557039,0.000488719,0.0005483495,0.00061525561,0.0006903241,0.00077454955,0.00086905393,0.00097508168,0.0010940536,0.0012275327,0.0013772973,0.0015453366,0.0017338702,0.0019454014,0.0021827329,0.0024490149,0.0027477749,0.0030829717,0.0034590491,0.0038809897,0.0043543787,0.0048854876,0.0054813468,0.0061498493,0.0068998335,0.0077412258,0.0086851476,0.0097440827,0.010932009,0.012264624,0.013759502,0.015436368,0.017317309,0.01942709,0.021793467,0.024447527,0.027424103,0.030762197,0.034505499,0.038702901,0.04340913,0.048685408,0.054600219,0.061230111,0.068660633,0.076987321,0.086316828,0.096768133,0.10847386,0.12158172,0.1362561,0.15267973,0.1710555,0.19160839,0.21458749,0.24026811,0.26895393,0.30097923,0.33671101,0.37655099,0.4209375,0.47034695,0.52529484,0.58633614,0.65406474,0.7291117,0.81214204,0.90384962,1.0049498,1.116169,1.238232,1.371844,1.5176703,1.6763108,1.8482702,2.0339247,2.2334852,2.4469587,2.6741104,2.9144283,3.1670943,3.4309662,3.7045736,3.9861316,4.2735753,4.5646139,4.8568047,5.14764,5.4346424,5.7154587,5.9879452,6.2502362,6.5007921,6.7384245,6.9622986,7.1719172,7.3670893,7.5478902,7.714616,7.8677378,8.0078581,8.1356716,8.251931,8.3574193,8.4529263,8.5392319,8.6170926,8.6872322,8.7503354,8.8070447,8.857958,8.9036282,8.9445644,8.9812331,9.0140599,9.0434323,9.069702,9.0931873,9.114176,9.1329278,9.1496764,9.1646321,9.1779842,9.1899021,9.2005383,9.2100291,9.2184968,9.2260507,9.2327888,9.2387986,9.2441585,9.2489382,9.2532004,9.2570009,9.2603895,9.2634107,9.2661043,9.2685056,9.2706464,9.2725548,9.274256,9.2757725,9.2771243,9.2783292,9.2794033,9.2803607,9.281214,9.2819746,9.2826526,9.2832569,9.2837955,9.2842755,9.2847034,9.2850848,9.2854246,9.2857276],"S":[-0.85714286,0.10391125,0.051507932,0.015602453,0.0018787432,0.0011756107,0.0020814714,0.0013726308,0.0005404047,0.00044500441,0.00042984036,0.00023254612,0.00014842685,0.00021970047,0.00019466391,7.842237e-05,4.6437594e-05,9.7713198e-05,9.8826612e-05,4.6891093e-05,2.6793715e-05]},"8":{"sc":1.133184736,"walls":12,"partners":4,"lam":[2.283569e-10,0.00026457267,0.000296853,0.00033307326,0.00037371254,0.00041931196,0.00047047462,0.0005278769,0.00059228538,0.00066455115,0.00074563808,0.00083661145,0.00093868877,0.0010532171,0.0011817184,0.0013258949,0.0014876629,0.0016691644,0.0018728117,0.0021012936,0.002357648,0.0026452738,0.0029679812,0.0033300485,0.0037362722,0.0041920353,0.0047033745,0.0052770647,0.0059207042,0.0066428152,0.0074529461,0.0083618231,0.0093814689,0.010525355,0.011808609,0.013248176,0.014863054,0.016674558,0.018706561,0.020985833,0.023542377,0.026409797,0.029625756,0.033232433,0.037277068,0.041812558,0.0468981,0.052599949,0.058992204,0.066157755,0.074189222,0.083190102,0.093275954,0.10457576,0.11723334,0.13140898,0.14728115,0.16504834,0.18493116,0.20717438,0.23204928,0.25985602,0.29092609,0.32562489,0.36435419,0.4075546,0.45570786,0.50933878,0.56901685,0.63535709,0.70902009,0.79071087,0.88117625,0.98120027,1.0915973,1.2132021,1.346857,1.4933944,1.6536151,1.8282627,2.0179911,2.2233294,2.4446407,2.6820784,2.935542,3.2046329,3.4886166,3.7863937,4.0964845,4.4170324,4.7458299,5.0803672,5.4179058,5.7555706,6.090457,6.4197408,6.7407854,7.051233,7.3490754,7.6326981,7.9008984,8.1528788,8.3882194,8.6068373,8.8089361,8.994953,9.1655057,9.321344,9.4633068,9.592285,9.7091926,9.8149418,9.9104261,9.9965063,10.074002,10.143685,10.206277,10.262448,10.312816,10.357948,10.398363,10.434535,10.466893,10.495827,10.521689,10.544799,10.565443,10.583879,10.60034,10.615034,10.628149,10.639853,10.650295,10.659612,10.667922,10.675335,10.681946,10.687842,10.6931,10.697788,10.701968,10.705695,10.709018,10.711981,10.714622,10.716976,10.719075,10.720946,10.722614,10.7241,10.725425,10.726607,10.72766,10.728598,10.729434,10.73018,10.730845,10.731437,10.731965,10.732435,10.732855,10.733229],"S":[-0.875,0.09375004,0.050660651,0.017733016,0.0033774556,0.0014649026,0.002315978,0.0016978148,0.00056990212,0.00029862477,0.00051696638,0.00045847597,0.00019016374,0.00010909534,0.00019009798,0.00018377661,8.5761013e-05,5.2104352e-05,8.9713025e-05,9.102653e-05,4.5951619e-05]},"9":{"sc":1.05491493,"walls":21,"partners":4,"lam":[-5.9568081e-10,0.000282839,0.00031735106,0.00035606958,0.00039951718,0.00044826109,0.00050295777,0.00056432742,0.00063317947,0.00071043806,0.00079712293,0.0008943813,0.0010035006,0.0011259404,0.001263313,0.0014174542,0.0015903905,0.0017844293,0.0020021325,0.0022463938,0.0025204572,0.0028279492,0.0031729424,0.0035600192,0.003994304,0.0044815519,0.0050282128,0.0056415396,0.0063296522,0.0071016581,0.0079677739,0.0089394717,0.010029594,0.011252558,0.012624538,0.014163655,0.015890233,0.017827058,0.019999674,0.02243671,0.025170263,0.028236292,0.031675076,0.035531766,0.039856902,0.044707106,0.050145736,0.05624374,0.063080456,0.070744658,0.079335568,0.08896409,0.099754091,0.11184385,0.12538764,0.14055747,0.15754489,0.17656315,0.19784931,0.22166665,0.24830713,0.2780941,0.31138503,0.34857433,0.39009632,0.43642793,0.48809152,0.54565725,0.60974517,0.68102666,0.76022497,0.84811474,0.94551989,1.0533097,1.1723924,1.3037057,1.4482043,1.6068423,1.7805518,1.9702158,2.1766353,2.400491,2.6423001,2.9023677,3.1807363,3.4771354,3.7909341,4.1211016,4.4661815,4.8242839,5.1931007,5.5699479,5.9518344,6.3355572,6.7178153,7.0953345,7.4649932,7.8239358,8.1696673,8.5001187,8.8136831,9.109222,9.3860451,9.6438707,9.8827735,10.103124,10.30553,10.490773,10.659763,10.813489,10.95298,11.079277,11.193409,11.296375,11.38913,11.472581,11.547575,11.614904,11.675299,11.729434,11.777924,11.821333,11.860173,11.894911,11.925966,11.95372,11.978515,12.000661,12.020437,12.038092,12.05385,12.067914,12.080463,12.091659,12.101647,12.110556,12.118503,12.125589,12.131909,12.137545,12.14257,12.14705,12.151045,12.154606,12.157781,12.160611,12.163135,12.165384,12.167389,12.169176,12.170769,12.172189,12.173455,12.174584,12.175589,12.176486,12.177285,12.177997,12.178631,12.179197,12.179701,12.180151],"S":[-0.88888889,0.087228331,0.052085121,0.021814591,0.0051240519,0.00040775584,0.0010664838,0.00181104,0.0012865376,0.00046526362,0.00015626812,0.00025787675,0.00034272314,0.00026378576,0.0001424198,8.7900113e-05,9.5400019e-05,0.00010644232,9.2161863e-05,6.468655e-05,4.6187081e-05]},"10":{"sc":1.05854167,"walls":24,"partners":5,"lam":[-4.3581629e-09,0.00029999195,0.00033660183,0.00037766975,0.00042375029,0.00047545491,0.00053346619,0.00059855912,0.00067159403,0.00075353789,0.00084547855,0.00094863183,0.0010643771,0.001194243,0.0013399573,0.0015034398,0.0016868732,0.001892682,0.0021235966,0.0023826814,0.0026733706,0.0029995178,0.0033654461,0.0037760115,0.0042366533,0.0047534649,0.0053333146,0.0059838671,0.006713747,0.0075326168,0.0084513195,0.0094820133,0.010638328,0.011935572,0.013390888,0.015023502,0.016854991,0.018909525,0.021214213,0.023799437,0.026699247,0.029951811,0.033599894,0.037691407,0.042280014,0.047425818,0.053196117,0.059666219,0.06692043,0.075053023,0.084169439,0.094387544,0.105839,0.11867084,0.13304715,0.14915093,0.1671861,0.18737973,0.20998438,0.23528072,0.26358018,0.29522791,0.33060584,0.37013574,0.41428253,0.46355741,0.51852101,0.57978628,0.64802101,0.72394983,0.80835528,0.9020779,1.0060148,1.1211162,1.2483797,1.3888413,1.5435633,1.713617,1.900061,2.1039141,2.3261208,2.5675124,2.8287597,3.1103221,3.4123914,3.7348347,4.0771392,4.4383632,4.817099,5.2114544,5.6190565,6.0370855,6.4623377,6.8913191,7.3203647,7.7457743,8.1639542,8.5715534,8.9655797,9.3434893,9.7032422,10.043325,10.36274,10.660969,10.937925,11.193881,11.429406,11.645296,11.842513,12.022131,12.185287,12.333146,12.46687,12.587594,12.696413,12.794368,12.882437,12.961536,13.032514,13.096153,13.153172,13.204229,13.249922,13.290796,13.327342,13.360008,13.389195,13.415267,13.43855,13.459338,13.477895,13.494457,13.509236,13.522422,13.534187,13.54468,13.55404,13.562388,13.569833,13.576472,13.582391,13.587669,13.592375,13.596571,13.600312,13.603646,13.606619,13.609269,13.611631,13.613737,13.615614,13.617287,13.618779,13.620108,13.621293,13.622349,13.623291,13.62413,13.624877,13.625544,13.626138,13.626668],"S":[-0.9,0.080534002,0.050832836,0.023797593,0.0069247933,0.00081240102,0.00067001703,0.0015969193,0.0014676216,0.00067682085,0.00016787949,0.00017867329,0.00033267283,0.00032013308,0.00017973805,8.6944998e-05,9.0058656e-05,0.00011277024,9.7269186e-05,6.344195e-05,4.9139548e-05]},"11":{"sc":1.0611418,"walls":27,"partners":5,"lam":[4.1362773e-09,0.00031622012,0.00035481041,0.00039810091,0.00044667226,0.00050117575,0.00056232544,0.00063093738,0.00070792179,0.00079429877,0.00089121392,0.00099995411,0.0011219553,0.0012588496,0.0014124418,0.001584772,0.0017781237,0.0019950705,0.0022384765,0.0025115825,0.0028179979,0.0031617952,0.0035475255,0.0039803049,0.0044658693,0.0050106531,0.0056218832,0.0063076495,0.0070770307,0.0079402276,0.0089086651,0.0099951568,0.011214094,0.012581585,0.014115718,0.015836776,0.017767491,0.019933366,0.022362969,0.02508834,0.028145408,0.031574412,0.035420463,0.039734086,0.044571902,0.049997315,0.05608132,0.062903398,0.070552507,0.07912816,0.088741663,0.099517464,0.11159461,0.12512842,0.14029228,0.15727957,0.17630592,0.19761149,0.22146352,0.24815912,0.27802819,0.31143654,0.34878923,0.39053398,0.43716471,0.48922511,0.54731214,0.61207936,0.6842399,0.76456896,0.8539055,0.95315281,1.0632777,1.1853077,1.3203259,1.4694624,1.6338828,1.8147714,2.0133092,2.2306467,2.4678691,2.7259554,3.0057296,3.3078063,3.6325301,3.9799127,4.3495704,4.7406657,5.1518603,5.581285,6.0265325,6.4846807,6.9523487,7.4257867,7.9009971,8.373879,8.8403843,9.2966727,9.7392512,10.165087,10.571685,10.957128,11.320078,11.65975,11.975859,12.268552,12.538336,12.785998,13.012536,13.219096,13.406915,13.577275,13.731466,13.870762,13.996395,14.109542,14.211316,14.302759,14.384841,14.458458,14.524435,14.583526,14.636419,14.683742,14.726061,14.763892,14.797698,14.827899,14.854872,14.878957,14.900458,14.919649,14.936775,14.952056,14.96569,14.977852,14.9887,14.998376,15.007004,15.014699,15.021561,15.027679,15.033134,15.037997,15.042333,15.046199,15.049645,15.052717,15.055456,15.057897,15.060073,15.062012,15.063741,15.065282,15.066656,15.06788,15.068972,15.069944,15.070811,15.071584,15.072273,15.072887],"S":[-0.90909091,0.07464271,0.049252143,0.025024795,0.0087983414,0.0016366646,0.0004185925,0.0011154777,0.0013867313,0.00094187587,0.00040410846,0.00018282636,0.00021675532,0.0002705606,0.00023367581,0.00015166299,9.7803995e-05,8.5296141e-05,8.7270969e-05,8.1249926e-05,6.6731118e-05]},"12":{"sc":1.05528971,"walls":30,"partners":6,"lam":[-1.7094757e-09,0.00033165426,0.00037212419,0.00041752947,0.00046847952,0.00052563524,0.00058977771,0.00066173092,0.00074247336,0.00083306934,0.00093471194,0.0010487573,0.0011767247,0.0013202963,0.0014813864,0.001662132,0.0018649194,0.0020924522,0.0023477518,0.0026341827,0.002955556,0.0033161375,0.0037206994,0.0041746149,0.0046838922,0.0052552777,0.0058963505,0.006615608,0.0074225689,0.0083279193,0.0093436672,0.010483237,0.011761717,0.013196026,0.014805133,0.016610306,0.018635408,0.020907174,0.023455586,0.026314282,0.029520916,0.033117744,0.037152085,0.041676983,0.046751835,0.052443202,0.058825597,0.065982465,0.074007192,0.083004279,0.093090612,0.1043969,0.11706922,0.13127077,0.14718376,0.16501151,0.18498075,0.2073441,0.23238278,0.26040957,0.29177192,0.32685533,0.36608689,0.40993904,0.45893334,0.51364444,0.57470392,0.64280408,0.71870131,0.80321913,0.89725035,1.0017583,1.1177765,1.2464065,1.3888133,1.5462178,1.7198849,1.9111078,2.1211862,2.3513987,2.6029679,2.8770179,3.1745244,3.4962572,3.8427159,4.2140616,4.6100476,5.0299528,5.4725249,5.9359384,6.4177774,6.9150468,7.4242202,7.9413242,8.4620592,8.9819495,9.4965116,10.001426,10.492701,10.966805,11.420771,11.852252,12.259545,12.641566,12.997803,13.328251,13.633326,13.913786,14.170651,14.405123,14.61853,14.812263,14.987741,15.14637,15.28952,15.418507,15.534579,15.638907,15.732587,15.816629,15.891968,15.959458,16.019882,16.073951,16.12231,16.165546,16.204187,16.238711,16.269547,16.297084,16.321668,16.343612,16.363196,16.380671,16.396263,16.410173,16.42258,16.433646,16.443516,16.452317,16.460165,16.467164,16.473403,16.478967,16.483927,16.488349,16.492291,16.495805,16.498938,16.50173,16.504219,16.506438,16.508416,16.510179,16.51175,16.513151,16.5144,16.515512,16.516504,16.517388,16.518176,16.518878],"S":[-0.91666667,0.0699025,0.048377865,0.026477484,0.01035279,0.0021098158,9.5720445e-06,0.00065869108,0.0013680166,0.0012114024,0.00058773416,0.00015349527,0.00011832884,0.00025542873,0.00029411875,0.00018944005,7.2083853e-05,4.7273678e-05,9.2192685e-05,0.00012004842,9.1066651e-05]},"13":{"sc":1.06503082,"walls":33,"partners":6,"lam":[-3.5821727e-09,0.00034640034,0.0003886745,0.00043609313,0.00048930861,0.00054901061,0.00061600061,0.00069116399,0.00077548863,0.00087011155,0.00097628157,0.0010953966,0.0012290505,0.0013790044,0.0015472623,0.0017360421,0.0019478509,0.0021855033,0.0024521492,0.0027513302,0.0030869978,0.0034636162,0.0038861714,0.0043602739,0.0048922051,0.0054890107,0.0061586031,0.0069098548,0.0077527191,0.0086983611,0.0097592971,0.010949591,0.012284973,0.013783124,0.015463867,0.017349419,0.019464693,0.021837637,0.024499586,0.027485655,0.030835211,0.034592392,0.038806658,0.043533414,0.048834766,0.05478025,0.061447769,0.068924535,0.077308183,0.086707967,0.097246115,0.10905931,0.12230035,0.13713997,0.15376883,0.17239971,0.19326998,0.21664417,0.24281686,0.27211582,0.30490526,0.34158954,0.38261682,0.42848316,0.4797366,0.53698141,0.60088233,0.67216872,0.75163844,0.84016131,0.93868182,1.0482208,1.169876,1.30482,1.4542968,1.6196145,1.802134,2.003254,2.2243893,2.466943,2.7322717,3.0216424,3.3361805,3.6768103,4.0441872,4.4386253,4.860021,5.3077789,5.7807458,6.277158,6.7946123,7.3300666,7.8798769,8.4398761,9.0054914,9.5718982,10.134198,10.687605,11.227632,11.750245,12.251991,12.730078,13.182409,13.607573,14.004808,14.373926,14.715232,15.029434,15.317553,15.580838,15.820695,16.03862,16.236153,16.414831,16.576162,16.721601,16.852532,16.970259,17.076003,17.170895,17.255981,17.332219,17.400487,17.461585,17.516239,17.565109,17.60879,17.647821,17.682686,17.713823,17.741622,17.766438,17.788587,17.808351,17.825986,17.841718,17.855752,17.86827,17.879434,17.88939,17.898268,17.906185,17.913244,17.919538,17.925149,17.930151,17.934611,17.938587,17.942131,17.94529,17.948106,17.950616,17.952854,17.954849,17.956627,17.958211,17.959624,17.960883,17.962005,17.963005,17.963896,17.964691],"S":[-0.92307692,0.065265165,0.046260697,0.026515438,0.011544491,0.0031644476,0.00039617288,0.00053079092,0.0011540615,0.0011856061,0.00073049434,0.00028135598,0.00012529545,0.0001860472,0.00025389891,0.00022283441,0.00013593274,7.5540212e-05,7.0708278e-05,8.83771e-05,8.91738e-05]},"14":{"sc":1.05618384,"walls":36,"partners":7,"lam":[-1.5391434e-09,0.00036055087,0.00040454643,0.00045390191,0.00050929106,0.00057142788,0.00064115707,0.00071938369,0.00080715357,0.00090564329,0.00101614,0.001140122,0.0012792385,0.0014353197,0.0016104471,0.0018069338,0.0020273943,0.0022747549,0.002552294,0.002863682,0.0032130621,0.00360506,0.0040448849,0.0045383491,0.0050919993,0.0057131864,0.0064101364,0.0071920808,0.0080693774,0.0090536612,0.010157955,0.01139688,0.012786838,0.014346231,0.016095676,0.01805832,0.020260089,0.022730086,0.025500921,0.02860917,0.03209581,0.036006789,0.040393624,0.045313997,0.050832589,0.057021824,0.063962815,0.071746419,0.080474333,0.090260374,0.10123188,0.1135313,0.12731786,0.14276951,0.16008503,0.1794863,0.20122086,0.22556469,0.25282518,0.28334449,0.31750295,0.35572295,0.39847295,0.44627165,0.49969252,0.55936826,0.6259955,0.70033921,0.78323711,0.87560353,0.97843266,1.0928008,1.2198673,1.3608735,1.5171395,1.6900576,1.8810817,2.0917127,2.3234769,2.5778991,2.8564668,3.1605868,3.4915324,3.8503812,4.2379451,4.6546929,5.1006686,5.5754104,6.0778747,6.6063746,7.1585381,7.7312981,8.3209191,8.923067,9.5329229,10.145338,10.75502,11.356733,11.945498,12.516781,13.066632,13.591796,14.089763,14.558773,14.997784,15.406403,15.7848,16.133613,16.453847,16.746785,17.013899,17.256784,17.477095,17.676499,17.856641,18.019112,18.165436,18.29705,18.415304,18.521451,18.61665,18.701968,18.778381,18.846779,18.907972,18.962695,19.011613,19.055327,19.094379,19.129257,19.1604,19.188201,19.213016,19.23516,19.254919,19.272547,19.288273,19.3023,19.31481,19.325967,19.335917,19.344789,19.352699,19.359753,19.366041,19.371647,19.376645,19.381101,19.385073,19.388614,19.39177,19.394584,19.397092,19.399327,19.40132,19.403096,19.404679,19.40609,19.407348,19.408469,19.409468,19.410358],"S":[-0.92857143,0.061394327,0.044609906,0.027064921,0.012671424,0.0040593575,0.00060859918,0.00028419569,0.00087919431,0.0011406153,0.0008520894,0.0004070728,0.00015209854,0.00014551888,0.00022665813,0.00024566518,0.00017545253,9.1156915e-05,5.5382921e-05,6.8041216e-05,8.6194231e-05]},"15":{"sc":1.05768636,"walls":39,"partners":7,"lam":[2.8821177e-09,0.00037416682,0.00041981895,0.00047103998,0.00052850985,0.00059299483,0.0006653583,0.00074653922,0.00083762761,0.00093983225,0.0010545022,0.0011831699,0.0013275299,0.0014895032,0.0016712375,0.0018751504,0.0021039398,0.0023606278,0.0026486463,0.0029717942,0.0033343671,0.0037411674,0.0041975915,0.004709694,0.0052842524,0.0059288971,0.0066521648,0.0074636394,0.0083740809,0.0093955337,0.010541542,0.011827281,0.013269759,0.014888067,0.016703629,0.018740448,0.02102545,0.023588822,0.026464442,0.029690245,0.033308785,0.037367766,0.041920643,0.047027335,0.052754971,0.059178732,0.066382885,0.074461746,0.08352093,0.093678646,0.10506717,0.11783445,0.13214595,0.14818655,0.16616283,0.18630543,0.20887171,0.23414863,0.26245596,0.29414966,0.32962559,0.36932356,0.41373147,0.46338992,0.51889683,0.58091231,0.65016368,0.72745026,0.8136482,0.90971472,1.016692,1.1357098,1.2679871,1.4148315,1.5776368,1.7578768,1.9570957,2.1768932,2.4189046,2.6847728,2.9761135,3.2944708,3.6412634,4.0177213,4.4248122,4.8631612,5.3329632,5.8338956,6.365034,6.92478,7.5108092,8.1200494,8.7486957,9.3922719,10.045739,10.703648,11.360333,12.010122,12.647559,13.267605,13.865812,14.438447,14.982568,15.496044,15.977531,16.426406,16.842684,17.226912,17.580063,17.903438,18.198569,18.467139,18.710914,18.931686,19.131235,19.311292,19.473517,19.619484,19.750674,19.868463,19.974128,20.068844,20.153689,20.229646,20.297611,20.358398,20.412742,20.46131,20.504701,20.543457,20.578064,20.608961,20.636539,20.661151,20.683112,20.702706,20.720186,20.735778,20.749684,20.762087,20.773147,20.783009,20.791804,20.799645,20.806635,20.812868,20.818425,20.823378,20.827794,20.831731,20.83524,20.838368,20.841156,20.843641,20.845857,20.847831,20.849591,20.85116,20.852558,20.853804,20.854915,20.855905],"S":[-0.93333333,0.057870845,0.043123556,0.026941349,0.013540131,0.0048691447,0.00095420413,0.00019945845,0.00067663955,0.0010672287,0.00096313147,0.00056568984,0.00022369398,0.00010375513,0.00014745409,0.00021090433,0.00020690848,0.00014454706,8.0757335e-05,5.4611986e-05,6.228862e-05]},"16":{"sc":1.05248322,"walls":42,"partners":8,"lam":[-3.3455255e-09,0.00038729409,0.00043455051,0.00048757131,0.00054705976,0.00061381133,0.00068871373,0.00077274692,0.00086702919,0.00097281716,0.0010915174,0.0012246977,0.0013741221,0.0015417849,0.0017298998,0.0019409685,0.0021777809,0.002443496,0.0027416184,0.0030761141,0.0034514101,0.0038724983,0.0043449472,0.0048750169,0.005469763,0.0061370366,0.0068857033,0.0077256663,0.0086680739,0.0097254118,0.010911664,0.012242557,0.013735705,0.01541087,0.01729022,0.019398613,0.021763924,0.024417409,0.027394114,0.030733352,0.034479164,0.03868095,0.043394049,0.04868052,0.054609846,0.061259927,0.06871798,0.077081732,0.086460558,0.096976904,0.10876781,0.12198656,0.13680457,0.15341346,0.17202734,0.19288529,0.21625412,0.24243145,0.27174892,0.30457589,0.34132318,0.38244738,0.42845524,0.47990843,0.53742851,0.60170208,0.67348608,0.75361305,0.8429962,0.94263433,1.0536159,1.1771225,1.3144307,1.4669125,1.6360329,1.8233448,2.0304799,2.2591345,2.5110495,2.7879834,3.091677,3.4238092,3.7859422,4.1794562,4.6054747,5.0647794,5.5577189,6.0841144,6.6431678,7.2333799,7.8524879,8.4974313,9.1643566,9.8486682,10.54513,11.248017,11.95131,12.648918,13.334916,14.003766,14.650516,15.270946,15.861669,16.420162,16.944756,17.434578,17.889465,18.309854,18.696671,19.051222,19.375086,19.670026,19.937914,20.180665,20.400191,20.598361,20.776974,20.937741,21.082274,21.212077,21.328545,21.432966,21.526519,21.610286,21.685248,21.752301,21.812253,21.865837,21.913714,21.956479,21.99467,22.028766,22.059203,22.086366,22.110606,22.132233,22.151527,22.168737,22.184088,22.197779,22.209988,22.220875,22.230583,22.239239,22.246957,22.253838,22.259972,22.265441,22.270316,22.274662,22.278536,22.281989,22.285067,22.287811,22.290257,22.292437,22.29438,22.296112,22.297656,22.299031,22.300258,22.301351],"S":[-0.9375,0.054773367,0.041705724,0.026866687,0.014277087,0.00567094,0.0013454908,0.00017541946,0.00047714472,0.00093389374,0.00097841198,0.00066987606,0.00030717664,0.00011634474,0.00011326937,0.00018077583,0.00020839813,0.00016886575,0.00010281266,6.0801146e-05,5.6914483e-05]},"17":{"sc":1.07359375,"walls":45,"partners":8,"lam":[8.8193476e-10,0.00039998855,0.00044880343,0.00050356686,0.00056500247,0.00063394429,0.00071129993,0.00079808739,0.00089545959,0.0010047289,0.001127318,0.0012648582,0.0014191893,0.0015923472,0.0017866378,0.0020046245,0.002249214,0.0025236321,0.0028315338,0.0031770034,0.0035646156,0.0039995096,0.0044874621,0.0050349247,0.0056491705,0.0063383434,0.0071115686,0.0079790998,0.0089524293,0.01004446,0.01126964,0.012644208,0.014186366,0.015916522,0.017857576,0.020035186,0.022478162,0.025218799,0.02829329,0.031742233,0.035611156,0.039951044,0.044819126,0.050279451,0.056403867,0.063272832,0.070976482,0.079615784,0.089303772,0.100167,0.11234708,0.12600248,0.14131041,0.15846898,0.17769956,0.19924941,0.22339451,0.25044275,0.28073731,0.31466044,0.3526375,0.39514129,0.4426968,0.49588609,0.55535361,0.6218116,0.6960457,0.77892054,0.87138533,0.97447904,1.0893351,1.2171852,1.3593619,1.5172995,1.6925323,1.8866901,2.1014896,2.3387209,2.6002283,2.8878828,3.2035481,3.5490351,3.9260471,4.3361134,4.7805118,5.2601813,5.7756256,6.3268136,6.9130795,7.5330323,8.1844828,8.8643977,9.5688928,10.293274,11.03213,11.779481,12.528976,13.274122,14.008536,14.726187,15.421616,16.090112,16.727823,17.331821,17.900093,18.431495,18.925663,19.382909,19.804094,20.190515,20.543788,20.865749,21.158369,21.423681,21.663729,21.880517,22.075984,22.25198,22.410249,22.552423,22.680019,22.794438,22.896967,22.988783,23.07096,23.144474,23.21021,23.268968,23.321473,23.368375,23.410262,23.447661,23.481046,23.510843,23.537433,23.561159,23.582325,23.601207,23.618048,23.633068,23.646464,23.658409,23.66906,23.678558,23.687025,23.694575,23.701306,23.707306,23.712655,23.717424,23.721675,23.725464,23.728841,23.731852,23.734536,23.736928,23.73906,23.74096,23.742654,23.744164,23.74551,23.746709],"S":[-0.94117647,0.051914042,0.040129762,0.026694999,0.014749845,0.006290887,0.0017328296,0.00021538483,0.00032232905,0.00080845101,0.0010015295,0.00080494961,0.00044116765,0.00015892125,6.3652274e-05,0.0001086486,0.00018320799,0.00020604061,0.00016472359,9.7203908e-05,4.7824944e-05]},"18":{"sc":1.06154811,"walls":48,"partners":9,"lam":[-3.5029746e-09,0.00041230676,0.00046260879,0.00051906044,0.00058238977,0.00065345489,0.00073319186,0.00082264082,0.00092302386,0.0010356411,0.0011620138,0.001303793,0.0014628769,0.0016413587,0.0018416308,0.0020663193,0.0023184405,0.0026013098,0.0029186846,0.0032747902,0.0036743332,0.004122618,0.0046255864,0.0051899078,0.0058230582,0.0065334493,0.007330481,0.0082247235,0.0092280209,0.010353674,0.011616594,0.013033502,0.014623158,0.016406611,0.018407459,0.02065216,0.023170421,0.025995526,0.029164788,0.032720059,0.036708286,0.041182046,0.046200315,0.051829163,0.05814266,0.065223779,0.073165455,0.082071827,0.092059453,0.10325888,0.11581618,0.12989481,0.14567758,0.16336891,0.18319723,0.2054177,0.23031522,0.2582076,0.28944922,0.32443486,0.36360391,0.40744496,0.45650061,0.51137277,0.57272806,0.64130355,0.71791275,0.80345146,0.89890376,1.0053477,1.1239602,1.2560218,1.4029193,1.5661476,1.7473084,1.9481063,2.1703409,2.4158937,2.6867097,2.9847703,3.3120592,3.6705169,4.0619858,4.4881424,4.950418,5.4499083,5.9872738,6.5626336,7.1754596,7.8244765,8.5075791,9.2217746,9.963165,10.726976,11.507643,12.298951,13.094238,13.886624,14.669281,15.435692,16.179893,16.896672,17.581708,18.231647,18.844114,19.417674,19.951748,20.4465,20.902713,21.321659,21.704983,22.054583,22.372525,22.660956,22.922046,23.157937,23.370707,23.562343,23.734725,23.889615,24.028653,24.153356,24.265118,24.365216,24.454817,24.534981,24.606671,24.670756,24.728025,24.779187,24.82488,24.86568,24.902103,24.934612,24.963624,24.989511,25.012606,25.033209,25.051586,25.067976,25.082593,25.095629,25.107252,25.117616,25.126857,25.135096,25.142441,25.148989,25.154827,25.160031,25.16467,25.168805,25.172491,25.175777,25.178706,25.181316,25.183643,25.185717,25.187566,25.189214,25.190682,25.191991],"S":[-0.94444444,0.049407573,0.038809885,0.026507353,0.015199975,0.0069528934,0.0021825296,0.00034395354,0.0002338158,0.00067783284,0.00094331599,0.00083597297,0.00051160384,0.00021342859,7.7499975e-05,9.1603475e-05,0.00015890768,0.00019198114,0.0001653113,0.00010784477,6.0186021e-05]}}};
 function cellLam(n, kappa) {   // np.interp on the tabulated cap eigenvalue, clamped at the ends
   const c = CELLDATA.cells[n], kg = CELLDATA.kgrid, x = kappa * c.sc;
   if (x <= kg[0]) return c.lam[0];
@@ -2567,10 +2749,20 @@ function directIter() {
   if (!DS.epsP) { DS.epsP = []; for (let s = 0; s < n; s++) DS.epsP[s] = -0.5 * (Z / (s + 1)) * (Z / (s + 1)); }
   const bP = [], blo = [], bhi = [];
   for (let s = 0; s < n; s++) {
-    bP[s] = DS.epsP[s] < 0 ? Math.sqrt(-2 * DS.epsP[s]) : 0;
+    bP[s] = DS.epsP[s] < 0 ? (window.USER_PAULI_SCALE !== undefined ? window.USER_PAULI_SCALE : 1) * Math.sqrt(-2 * DS.epsP[s]) : 0;   // scale: comparison factor (2026-11-29), 1 = the rule
     blo[s] = s > 0 ? (pauli ? bP[s] : bW) : 0;
     bhi[s] = s < n - 1 ? (pauli ? bP[s] : bW) : 0;
   }
+  // window.USER_PAULI_MODE (2026-11-29, comparison rules for a cost falling off with depth, fixed in advance):
+  //   'own' (default)  each side of a wall costs sqrt(-2 eps) of its OWN shell
+  //   'outer'          both sides cost sqrt(-2 eps) of the SHALLOWER shell, the one outside the wall
+  //   'valence'        Pauli only on the core|valence wall (both sides own eps); walls inside the core Neumann
+  const pm = window.USER_PAULI_MODE || 'own';
+  // window.USER_RADIAL_NEUMANN (?radial=0, 2026-11-30, TEST): walls BETWEEN shells Neumann, Pauli only inside shells (cells)
+  if (window.USER_RADIAL_NEUMANN) for (let s = 0; s < n; s++) { blo[s] = 0; bhi[s] = 0; }
+  if (pauli && !cells && pm === 'outer') for (let s = 0; s < n; s++) { blo[s] = s > 0 ? bP[s] : 0; bhi[s] = s < n - 1 ? bP[s + 1] : 0; }
+  if (pauli && !cells && pm === 'valence') for (let s = 0; s < n; s++) {
+    blo[s] = (s === n - 1 && s > 0) ? bP[s] : 0; bhi[s] = (s === n - 2) ? bP[s] : 0; }
   // Hartree potential of each shell (shell theorem), unit-weight sums as in hardwall_1d.py
   const Phi = [], Ptot = new Float64Array(NG + 1);
   for (let s = 0; s < n; s++) {
@@ -2587,7 +2779,9 @@ function directIter() {
     const va = new Float64Array(NG + 1), vs = new Float64Array(NG + 1), ns = Es[s];
     if (cells && ns >= 2 && CELLDATA.cells[ns]) {
       const c = CELLDATA.cells[ns];
-      const be = (c.partners * CELLDATA.beta_h2 + (c.walls - c.partners) * bP[s]) / c.walls;
+      // partner walls are NEUMANN walls (2026-11-30 default, nothing fitted); ?bh2=0.1548 restores the H2 constant
+      const bh2 = window.USER_BETA_H2 !== undefined ? window.USER_BETA_H2 : 0;
+      const be = (c.partners * bh2 + (c.walls - c.partners) * bP[s]) / c.walls;
       for (let i = 1; i <= NG; i++) { const r = i * h; va[i] = cellLam(ns, be * r) / (2 * r * r); }
       const a_ = W[s], b_ = W[s + 1], i0_ = Math.max(a_, 1), len = b_ - i0_ + 1, q_ = rho[s];
       const inner = new Float64Array(len), outer = new Float64Array(len);
@@ -2599,7 +2793,7 @@ function directIter() {
         for (let k = len - 1; k >= 0; k--) { const r = (i0_ + k) * h; acc += q_[i0_ + k] / Math.pow(r, l + 1) * h; outer[k] = acc; }
         for (let k = 0; k < len; k++) { const r = (i0_ + k) * h; vs[i0_ + k] -= Sl * (inner[k] / Math.pow(r, l + 1) + outer[k] * Math.pow(r, l)); }
       }
-    } else if (cells && ns > 8) throw new Error('?cells=1: a shell holds at most 8 cells');
+    } else if (cells && ns > 18) throw new Error('?cells=1: a shell holds at most 18 cells');
     Vang.push(va); Vsep.push(vs);
   }
   const newrho = [], us = [], newEps = [];
@@ -2934,6 +3128,7 @@ function draw() {
 // results accumulate into a table drawn beside the densities: every element solved so far, with
 // its configuration, energy, reference and difference, filling in as the run proceeds.
 function drawLiveTable(tx, ty) {
+  if (cmpRows.length) { drawCompareTable(tx, ty); return; }
   if (!fullRows.length) return;
   if (CELLS) { drawLiveTableWalls(tx, ty); return; }
   textStyle(BOLD); textSize(12); fill(100, 200, 255);
@@ -2971,13 +3166,13 @@ function drawLiveTable(tx, ty) {
 function errCol(a) { if (a < 2) fill(120, 255, 120); else if (a < 5) fill(255, 220, 100); else fill(255, 140, 140); }
 function drawLiveTableWalls(tx, ty) {
   textStyle(BOLD); textSize(12); fill(100, 200, 255);
-  text('walls model: nothing fitted beyond H and H2', tx, ty - 8);
+  text('octet model: nothing fitted', tx, ty - 8);
   textStyle(NORMAL); textSize(10); fill(150);
   text('el Z config', tx, ty + 10);
   text('E (Ha)', tx + 95, ty + 10); text('exact', tx + 150, ty + 10); text('diff', tx + 200, ty + 10);
   text('IE eV', tx + 245, ty + 10); text('exp', tx + 285, ty + 10);
   textSize(9); fill(150);
-  text('octet = one shell of 8 cells; partner wall beta(H2), others sqrt(-2 eps); diff<0 under-bound', tx, ty + 24);
+  text('shell of n = n cells (octet a cube); partner walls Neumann, others sqrt(-2 eps); diff<0 under-bound', tx, ty + 24);
   textSize(10);
   let sum = 0, n = 0;
   for (let i = 0; i < fullRows.length; i++) {
@@ -3027,13 +3222,13 @@ function drawSetupScreen() {
   textStyle(NORMAL);
   textSize(13);
   fill(200);
-  text(CELLS ? 'Walls model, direct solver: octet as one shell' : 'Basic model (paper): up to 6 shells, spherical symmetry', 50, 50);
-  text('Shell 1: 2 electrons (fixed). Shells 2-6: 0-' + (CELLS ? 8 : 4) + ' electrons each.', 50, 75);
+  text(CELLS ? 'Octet model, direct solver: shell of n = n cells' : 'Basic model (paper): up to 6 shells, spherical symmetry', 50, 50);
+  text('Shell 1: 2 electrons (fixed). Shells 2-6: 0-' + (CELLS ? 18 : 4) + ' electrons each.', 50, 75);
   text('Choose Z and shell occupations, press Start', 50, 100);
 
   // One table, not two: once a scan has run its results replace the stored ones rather than
   // being drawn on top of them.
-  if (fullRows.length) drawLiveTable(430, 60);
+  if (fullRows.length || cmpRows.length) drawLiveTable(430, 60);
   else drawStoredTable();
   drawSetupPanels();
 }
@@ -3083,20 +3278,20 @@ function drawSetupPanels() {
     fill(100, 200, 255); textSize(12); textStyle(BOLD);
     text('What to try', tx, ty); textStyle(NORMAL);
     fill(190); textSize(11);
-    text('1.  Choose Z and the shell occupations below (up to 8 per shell), then Start.', tx, ty + 20);
+    text('1.  Choose Z and the shell occupations below (up to 18 per shell), then Start.', tx, ty + 20);
     fill(140); textSize(10);
     text('Each shell of n is n one-electron cells at one radius; the octet is a cube of 8.', tx + 14, ty + 33);
-    text('Each electron has one partner (wall cost from H2); other walls cost sqrt(-2 eps).', tx + 14, ty + 46);
+    text('Walls between partners are Neumann walls; other walls cost sqrt(-2 eps). Nothing fitted.', tx + 14, ty + 46);
     fill(190); textSize(11);
-    text('2.  "Periodic table 2..20" solves helium to calcium in turn.', tx, ty + 66);
+    text('2.  "Periodic table 2..36" solves helium to krypton in turn.', tx, ty + 66);
     fill(140); textSize(10);
-    text('Direct solver on a converged mesh (N=' + DIRECT_N + '), seconds per atom. The table', tx + 14, ty + 79);
-    text('gives total energy vs exact and the valence-eigenvalue IE vs experiment.', tx + 14, ty + 92);
+    text('Direct solver, N=' + DIRECT_N + ', seconds per atom; converged through Ne, not beyond.', tx + 14, ty + 79);
+    text('"N=16000" runs the converged mesh, about 4x slower. Energy vs exact, IE vs experiment.', tx + 14, ty + 92);
     fill(190); textSize(11);
-    text('3.  "Model" switches to the basic model of the paper (free walls, 4+4).', tx, ty + 112);
+    text('3.  "Octet vs basic" solves each atom in both models, side by side.', tx, ty + 112);
     fill(140); textSize(10);
-    text('On a converged mesh (?solver=direct&cells=0) it over-binds, more so as Z grows.', tx + 14, ty + 125);
-    text('He is the one miss with walls: +4.7%.', tx + 14, ty + 138);
+    text('Octet: He-Kr within 4% (mean 2.0%), shells of up to 2, 8, 18.', tx + 14, ty + 125);
+    text('Basic (Neumann walls, 4+4): +8% at F, -9% at Kr.', tx + 14, ty + 138);
   }
   else if (!ptPanel || !ptPanel.length) {
     let tx = 20, ty = 336;
