@@ -1,0 +1,336 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\title{Quantum Chemistry with AI, and RealQM}
+\author{Claes Johnson}
+\date{November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Standard quantum mechanics describes $N$ electrons by a linear Schr\"odinger equation in $3N$-dimensional
+configuration space. Beyond a few electrons it cannot be computed as it stands, and chemistry has always used
+reduced forms: Hartree--Fock, density functional theory with fitted functionals, coupled-cluster theory. Machine
+learning now offers a further reduction. Exchange--correlation functionals, interatomic potentials and protein
+structures are learned from large sets of computed or observed data, and neural networks are used as trial wave
+functions in configuration space. This note surveys these four uses and the main criticism of each, and sets
+beside them a different route, RealQM. RealQM extends the hydrogen model to many electrons not in configuration
+space but in ordinary three-dimensional space: one-electron densities on non-overlapping domains, coupled through
+their Coulomb potentials and the free boundaries between them. That model is computable as it stands and has no
+fitted parameters in its basic form. Its accuracy is stated beside that of the learned methods. The two routes
+answer different questions: AI makes the reduced forms of standard quantum mechanics cheaper to evaluate, while
+RealQM asks whether a computable three-dimensional model can reach chemistry, with experiment as the test. No other
+restart of the many-electron model in three dimensions was found: since 1927 the configuration-space model has
+been the only one computed, and the alternatives that survived kept its equation. The closest current contact is
+orbital-free density functional theory, where AI learns from data the Pauli kinetic term that RealQM supplies by
+a rule.
+\end{abstract}
+
+\section{The computational problem}
+
+The Schr\"odinger equation for hydrogen is a model fitted to the observed hydrogen spectrum. Standard quantum
+mechanics extends it to $N$ electrons as a linear eigenvalue problem for a wave function
+$\Psi(x_1,\dots,x_N)$ with $x_i\in\mathbb{R}^3$, a function of $3N$ variables. A mesh of $M$ points per
+coordinate then has $M^{3N}$ points, and the equation cannot be solved directly beyond a few electrons. Every
+practical method replaces it by a reduced form:
+\begin{itemize}
+\item Hartree--Fock restricts $\Psi$ to a single antisymmetrised product of orbitals;
+\item density functional theory replaces $\Psi$ by the density and an exchange--correlation functional that
+must be approximated, in practice by forms with parameters fitted to data;
+\item coupled-cluster and configuration-interaction methods expand $\Psi$ in a basis and truncate the
+expansion, at a cost growing as a high power of the size.
+\end{itemize}
+Each reduction is a model in its own right, judged by how well it reproduces experiment and by its cost.
+A recent position paper states the consequence directly: exact solution of the many-body problem is
+intractable, and the field has always worked with approximations, which its authors describe as
+``hand-crafted machine learning''~\cite{position}.
+
+\section{Four uses of AI}
+
+\subsection*{Learned exchange--correlation functionals}
+The functional of density functional theory is the part that must be approximated. DeepMind's DM21 learned it
+from a training set that included systems with fractional charge and spin~\cite{dm21}. Microsoft's Skala
+learns a non-local functional from the density, trained on a set of wave-function reference energies described
+as two orders of magnitude larger than those used before. It reports chemical accuracy for atomisation energies of
+small molecules, at the cost of semi-local functionals, and an error of 2.8~kcal/mol on the GMTKN55 main-group
+benchmark; its scope so far is main-group molecular chemistry~\cite{skala}.
+
+The criticism concerns what such accuracy shows. A comment on DM21 separated two meanings of a test: in physics
+it measures agreement with reality, in machine learning it measures generalisation from training to test data,
+and the two need not coincide; the comment also disputed some of the reference values~\cite{dm21comment}.
+Reviews of the field note that learned functionals have often been accurate mainly on the kind of system they
+were trained on, and rarely transfer across elements in the way the classical approximations do~\cite{burke22,burke25}.
+
+\subsection*{Neural-network wave functions}
+FermiNet~\cite{ferminet} and PauliNet~\cite{paulinet} keep the configuration-space model and represent $\Psi$
+itself by a deep neural network, optimised by variational Monte Carlo with no basis set. A review reports
+essentially exact energies for small systems, and results competitive with the best conventional methods up to a
+few dozen electrons~\cite{nnwfreview}. This is the one use of AI here that solves the equation instead of
+learning from its solutions. It does not change the model: it is a new trial function for the $3N$-dimensional
+problem, and its cost still grows steeply with $N$.
+
+\subsection*{Machine-learned interatomic potentials}
+The largest practical use is the learned force field: a network trained on DFT energies and forces, then run
+at a small fraction of the cost. ``Universal'' or foundation potentials, trained across the periodic table,
+have been benchmarked widely in 2024--2025. Reported limitations include lower accuracy than potentials fitted to
+one system, catastrophic failures for magnetic materials in catalysis, declining accuracy under pressure traced to
+the training data, a frequent need for fine-tuning to each task, and the difficulty of combining data computed
+with different settings~\cite{mlipcat,mlippress,mlipfine,mlipsurf}.
+
+\subsection*{Protein structure}
+AlphaFold predicts protein structures from sequence with an accuracy that changed structural
+biology~\cite{alphafold}. Whether it has learned the physics of folding is disputed. A comparison with
+experimental folding data found that current structure predictors do no better than a trivial classifier based on
+chain length~\cite{notfolding}; a 2026 study reported that such tools often disregard physical rules of folding
+and overrate their own accuracy, and recommended checking their output by physics-based methods~\cite{makhatadze};
+an analysis of AlphaFold~3 reported reliance on memorised templates and confidence scores that select the best
+structure at most 35\% of the time~\cite{af3icml}. Against this, it has been argued that AlphaFold has captured
+something of the local energy landscape~\cite{cwaf}.
+
+\subsection*{The position for AI}
+The case for AI as the main route is made in decision-theoretic form~\cite{position}: if the many-body problem
+is truly hard, only learned approximations can make progress; if it merely lacks closed forms, learning finds
+them. Either way learning pays. Traditional methods stay in use as everyday tools. The argument is about
+priorities, and it takes the configuration-space model as given.
+
+\section{What the learned methods inherit}
+
+Three of the four uses are trained on the output of standard quantum mechanics in reduced form: coupled-cluster
+or DFT energies for functionals and potentials, and for proteins the structures of the Protein Data Bank, which
+are observed. The fourth, neural wave functions, solves the configuration-space equation. In all four the
+underlying model is unchanged. What AI changes is the cost of evaluating it, and the place where the
+approximation sits: in a learned function instead of a hand-made one.
+
+This has two consequences.
+\begin{enumerate}
+\item \emph{The learned methods cannot be more accurate than their data}, except by chance. A functional trained on
+coupled-cluster energies reproduces coupled-cluster theory, and a potential trained on DFT reproduces DFT,
+including its errors. Where the data are observed, as for protein structures, the method reproduces what was
+observed and is uncertain outside it.
+\item \emph{A good test score does not show what was learned}. The DM21 comment~\cite{dm21comment} and the
+folding studies~\cite{notfolding,makhatadze} make the same point from two sides: agreement on a test set can come
+from generalisation or from memorised patterns, and the score alone does not tell which.
+\end{enumerate}
+Neither point is a fault of machine learning. Both follow from its role, which is to make a given model
+cheaper to use.
+
+\section{RealQM}
+
+RealQM~\cite{realqm} takes the other branch at the first step. It extends the hydrogen model to $N$ electrons
+not in configuration space but in ordinary three-dimensional space. Each electron is a charge density
+$u_k^2$ on its own domain $\Omega_k$; the domains do not overlap and together fill space. The energy is
+\begin{equation}
+E=\sum_k\Big(\tfrac12\!\int_{\Omega_k}\!|\nabla u_k|^2-\!\int_{\Omega_k}\!K u_k^2\Big)+\sum_{k<l}U_{kl}+V_{KK},
+\end{equation}
+kinetic energy, attraction to the kernels, and the Coulomb repulsion between electron densities and between
+kernels. Each $u_k$ satisfies the hydrogen Schr\"odinger equation on its domain, in the potential of the kernels
+and of the other electrons. At a wall the homogeneous Neumann condition $\partial_n u_k=0$ holds, as the natural
+condition of the minimisation; the position of a wall is a free boundary, fixed by continuity of the density
+across it. The ground state is a minimum over the amplitudes and a balance at the walls. Electrons of different
+pairs are kept apart in a modified form by a wall cost $\beta=\sqrt{-2\varepsilon}$, the decay rate of the tail
+the wall cuts off, set by the domain's own eigenvalue and fitted to nothing.
+
+The model is non-linear, because the domains depend on the densities, but it lives in three dimensions: the cost
+of a computation grows with the number of electrons times the mesh, not exponentially. It is computed as it
+stands, without a reduced form, and in its basic form it has no parameters beyond those of the hydrogen
+model. The one optional input is a core radius per heavy atom, which may be taken from the observed ionisation
+energy of the atom to improve precision.
+
+\paragraph{What it reaches.} The accuracy reached so far, all with nothing fitted to the system computed:
+\begin{itemize}
+\item atoms from helium to krypton, total energies within about $4\%$, mean about $2\%$, with ionisation
+energies of the right size read off the valence eigenvalue~\cite{atomsrealqm};
+\item twelve X--H bond lengths, from LiH to H$_2$O and the C$_2$ hydrocarbons, short by $2$--$6\%$, where
+Hartree--Fock and DFT are within $2\%$~\cite{forces};
+\item binding energies of the hydrides $40$--$65\%$ too strong with Neumann walls only~\cite{forces};
+\item polarity of the right sign wherever lone pairs are domains of their own~\cite{forces}.
+\end{itemize}
+\paragraph{What it does not yet reach.} Molecular shape is not produced by the model and is imposed. H$_3$ is
+bound where it should be a barrier. Carbon--carbon bonds are off by about ten per cent depending on the wall
+rule~\cite{forces}. These are the open problems, and they are stated as results of the model, not repaired by
+fitted terms.
+
+\section{Why there is no restart}
+
+RealQM is a restart: a new many-electron model built from the hydrogen model, in three dimensions. A search for
+other restarts finds almost none, and the history explains why.
+
+\paragraph{The shoot-out, 1926--1927.} Schr\"odinger's first reading of his equation was physical: $|\psi|^2$ is a
+real charge density in space, and for $N$ electrons the density is the sum of $N$ three-dimensional contributions,
+although $\psi$ itself is a function on configuration space~\cite{histdebate,schrcharge}. The objection came at
+once. Einstein raised it with Lorentz on 1 May 1926, and Lorentz put it to Schr\"odinger on 27 May: for more than
+one particle the wave lives in a space of $3N$ dimensions and cannot be a real wave in ours. Schr\"odinger replied
+on 6 June~\cite{histdebate,letters}. That objection is precisely the point where RealQM begins.
+
+In October 1926 Schr\"odinger visited Bohr in Copenhagen. In Heisenberg's recollection the two argued for days,
+Bohr continuing at Schr\"odinger's bedside when he fell ill, until Schr\"odinger exclaimed that if this damned
+quantum jumping were really to stay, he was sorry he had ever become involved with quantum theory; neither side
+gave ground~\cite{heisenberg}. Born had meanwhile given $|\psi|^2$ a probability meaning, which needs no space of
+three dimensions and removes the objection by giving up the picture.
+
+The decisive meeting was the fifth Solvay conference, Brussels, October 1927. Born and Heisenberg closed their
+report on quantum mechanics with the declaration: ``we consider quantum mechanics to be a closed theory, whose
+fundamental physical and mathematical assumptions are no longer susceptible of any modification'' (also translated
+``complete'')~\cite{solvay,aipsolvay}. De Broglie's pilot wave, the other realist proposal, met an objection from
+Pauli on inelastic scattering. Bacciagaluppi and Valentini argue that de Broglie's reply contained what was needed
+and that the theory was set aside without being refuted, a reading the standard account disputes~\cite{solvay}. De
+Broglie gave it up soon afterwards, largely, in Valentini's account, because he had misgivings about a physics
+grounded in configuration space~\cite{valentini24}. Schr\"odinger in 1928 publicly gave up the view that the
+configuration-space wave function is physically real~\cite{histdebate}, but not his opposition: he remained a
+critic for the rest of his life, from the cat of 1935 to \emph{Are there quantum jumps?} of
+1952~\cite{cat,jumps}. If Solvay was a shoot-out, both realist readings fell there, and both for the same reason,
+the $3N$ dimensions. From then on one model was taught and computed: the linear equation in configuration space
+with its probability meaning, declared closed.
+
+\paragraph{After 1927.} The alternatives that survived kept that equation. Bohmian mechanics adds trajectories to
+the same configuration-space wave function; Stoica's multi-layered fields re-represent many-particle states on
+three-dimensional space, equivalent to the standard form and no cheaper~\cite{stoica}. They are readings of the
+standard model, not new models. Density functional theory moved the working variable to a three-dimensional
+density, but defines its functional through the configuration-space theory and fits it in practice. Hartree's
+method of 1928, with one-electron functions in three dimensions each in the field of the others, came closest to
+a three-dimensional model; it was absorbed into Hartree--Fock as the first step of a reduction. All
+computational effort since has gone into reducing the configuration-space model, and AI is the latest form of that
+effort: none of the AI work found here proposes a different model, and work on discovering theory with machine
+learning recovers the textbook one~\cite{aidiscover}. The field has in this sense been held to one model for a
+century. Whether a restart could reach chemistry has not been asked, because the question has had no place to
+be asked.
+
+\paragraph{Where AI and a three-dimensional model meet.} One line of current work comes close to RealQM from the
+other side: orbital-free density functional theory, which works with one density in three dimensions and no
+orbitals. Its kinetic energy is the von Weizs\"acker term $\tfrac12\int|\nabla\sqrt\rho|^2$ plus a Pauli term
+that keeps groups of electrons apart, and the Pauli term is its bottleneck: the known forms lack accuracy and
+transferability~\cite{npjofdft}. Several groups now learn it from Kohn--Sham data, reaching chemical accuracy on
+small organic molecules~\cite{remme,kineticnet,manzhos}.
+
+RealQM's basic form is the same starting point. Its domains do not overlap and the density is continuous across
+every wall, so $\sqrt\rho=u_k$ on $\Omega_k$ and
+\begin{equation}
+\sum_k\tfrac12\int_{\Omega_k}|\nabla u_k|^2=\tfrac12\int|\nabla\sqrt\rho|^2:
+\end{equation}
+the kinetic energy of RealQM with Neumann walls is exactly the von Weizs\"acker functional of the total density,
+with the electron repulsion taken between distinct domains only. The binding RealQM over-estimates with Neumann
+walls alone is about the missing Pauli kinetic energy. The two programmes therefore address one missing term. The
+learned functionals take it from standard-QM data; RealQM supplies it by a rule fixed in advance, the wall cost
+$\sqrt{-2\varepsilon}$ between electrons of different pairs, and tests the rule against experiment.
+
+\section{The two routes side by side}
+
+\begin{center}
+\small
+\renewcommand{\arraystretch}{1.25}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+& Quantum chemistry with AI & RealQM \\
+\midrule
+model & standard QM, linear, in $3N$-dimensional configuration space & non-linear, in three-dimensional space \\
+what is computed & a learned stand-in for a reduced form (functional, potential, structure), or a neural trial wave function & the model itself, as it stands \\
+input & large sets of reference calculations or observed structures & the hydrogen model; optionally one observed ionisation energy per heavy atom \\
+parameters & millions of network weights, fitted & none in the basic form \\
+accuracy & that of its data where trained, often to chemical accuracy; uncertain outside & a few per cent for atoms and bond lengths; binding and shape not yet \\
+cost & cheap to evaluate, expensive to train; neural wave functions steep in $N$ & grows with electrons times mesh \\
+failure & silent outside the training data & visible, as a failure of the model \\
+test & agreement with the reference data & agreement with experiment \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The table is not a ranking. Where the reference data are good and the system lies within them, a learned method
+gives the reference accuracy at low cost, which RealQM does not offer today. RealQM offers something else: a
+model whose every result follows from its equations, so that a disagreement with experiment says something about
+the model, and the next step is a change of the model, stated in advance and the same for all systems. A learned
+method in the same position has no such step; the remedy is more data.
+
+\section{Can the two meet?}
+
+Learning can serve RealQM in the ordinary way it serves any computation: faster solvers, better initial
+domains, automatic search over configurations. It should not supply the model. A wall law learned from reference
+energies would turn RealQM into one more reduced form of standard quantum mechanics, with the reference as its
+yardstick. The rule kept in the RealQM work is the opposite: every change to the model comes from a principle
+fixed before the computation, is the same for every system, and is judged against experiment.
+
+\section{Conclusion}
+
+AI is making the reduced forms of standard quantum mechanics much cheaper to use, and in protein structure it
+has gone beyond what physics-based methods achieved. It does so by learning from the outputs of the
+configuration-space model, or from observation, without changing the model. Its critics ask, in each area,
+whether what was learned is physics or pattern. RealQM changes the model instead: three dimensions in place of
+$3N$, computable as it stands, with no fitted parameters in its basic form. It is less accurate than the best
+learned methods where those have data, and it is open about where it fails. It is, as far as could be found, the only
+restart of the many-electron model in three dimensions since 1927; the closest contact with AI is the Pauli
+kinetic term of orbital-free density functional theory, which AI learns from data and RealQM supplies by a rule. The aim is to find how far such a
+model reaches in chemistry, with proteins as a possible main area of application, and what it needs to reach
+further.
+
+\begin{thebibliography}{99}
+\bibitem{position} K.\ Sargsyan and C.-P.\ Hsu, Position: The inevitable transition to machine learning in
+quantum chemistry, ICML 2026, \url{https://arxiv.org/abs/2607.18281}.
+\bibitem{dm21} J.\ Kirkpatrick et al., Pushing the frontiers of density functionals by solving the fractional
+electron problem, Science 374, 1385 (2021).
+\bibitem{skala} Microsoft Research AI for Science, Accurate and scalable exchange-correlation with deep learning
+(Skala), \url{https://arxiv.org/abs/2506.14665} (2025).
+\bibitem{dm21comment} Gerasimov et al., Comment on ``Pushing the frontiers of density functionals by
+solving the fractional electron problem'', Science (2022); see
+\url{https://skoltech.ru/en/archived-news/scientists-doubt-that-deepminds-ai-is-as-good-for-fractional-charge-systems-as-it-seems}.
+\bibitem{burke22} R.\ Pederson, B.\ Kalita and K.\ Burke, Machine learning and density functional theory,
+\url{https://arxiv.org/abs/2205.01591} (2022).
+\bibitem{burke25} R.\ Akashi, M.\ Sogal and K.\ Burke, \url{https://arxiv.org/abs/2503.01709} (2025).
+\bibitem{ferminet} D.\ Pfau, J.\ S.\ Spencer, A.\ G.\ D.\ G.\ Matthews and W.\ M.\ C.\ Foulkes, Ab initio solution of
+the many-electron Schr\"odinger equation with deep neural networks, Phys.\ Rev.\ Research 2, 033429 (2020).
+\bibitem{paulinet} J.\ Hermann, Z.\ Sch\"atzle and F.\ No\'e, Deep-neural-network solution of the electronic
+Schr\"odinger equation, Nature Chemistry 12, 891 (2020).
+\bibitem{nnwfreview} J.\ Hermann et al., Ab initio quantum chemistry with neural-network wavefunctions,
+\url{https://arxiv.org/abs/2208.12590}.
+\bibitem{mlipcat} Benchmark of universal machine-learned interatomic potentials for catalysis,
+\url{https://arxiv.org/abs/2512.16702} (2025).
+\bibitem{mlippress} Universal machine-learned interatomic potentials under pressure,
+\url{https://arxiv.org/abs/2508.17792} (2025).
+\bibitem{mlipfine} A study on the fine-tuning performance of universal machine-learned interatomic potentials,
+\url{https://arxiv.org/abs/2506.07401} (2025).
+\bibitem{mlipsurf} Performance assessment of universal machine learning interatomic potentials: challenges and
+directions for materials' surfaces, \url{https://arxiv.org/abs/2403.04217} (2024).
+\bibitem{alphafold} J.\ Jumper et al., Highly accurate protein structure prediction with AlphaFold, Nature 596,
+583 (2021).
+\bibitem{notfolding} Current structure predictors are not learning the physics of protein folding,
+\url{https://core.ac.uk/works/130065390}.
+\bibitem{makhatadze} G.\ Makhatadze, PNAS (2026); reported in
+\url{https://news.rpi.edu/2026/07/24/ai-growing-pains-reach-scientific-labs-new-rpi-study-finds}.
+\bibitem{af3icml} ICML 2026, \url{https://icml.cc/virtual/2026/78902}.
+\bibitem{cwaf} Exploring AlphaFold's knowledge of energy landscapes, Chemistry World,
+\url{https://www.chemistryworld.com/opinion/exploring-alphafolds-knowledge-of-energy-landscapes/4016697.article}.
+\bibitem{histdebate} Historical debates over the physical reality of the wave function,
+\url{https://arxiv.org/abs/2602.09397} (2026).
+\bibitem{schrcharge} The Schr\"odinger charge-density interpretation, PhilSci Archive,
+\url{https://philsci-archive.pitt.edu/24650/1/paper.pdf}.
+\bibitem{solvay} G.\ Bacciagaluppi and A.\ Valentini, \emph{Quantum Theory at the Crossroads: Reconsidering the 1927
+Solvay Conference}, Cambridge University Press (2009), \url{https://arxiv.org/abs/quant-ph/0609184}.
+\bibitem{aipsolvay} American Institute of Physics, Heisenberg exhibit,
+\url{https://history.aip.org/exhibits/heisenberg/triumph.html}.
+\bibitem{valentini24} A.\ Valentini, The trouble with pilot-wave theory: a critical evaluation,
+\url{https://arxiv.org/abs/2408.05403} (2024).
+\bibitem{letters} K.\ Przibram (ed.), \emph{Letters on Wave Mechanics: Schr\"odinger, Planck, Einstein, Lorentz},
+Philosophical Library, New York (1967).
+\bibitem{heisenberg} W.\ Heisenberg, \emph{Physics and Beyond} (Der Teil und das Ganze), Harper \& Row (1971).
+\bibitem{cat} E.\ Schr\"odinger, Die gegenw\"artige Situation in der Quantenmechanik, Naturwissenschaften 23 (1935).
+\bibitem{jumps} E.\ Schr\"odinger, Are there quantum jumps?, Brit.\ J.\ Phil.\ Sci.\ 3 (1952).
+\bibitem{stoica} O.\ C.\ Stoica, many-particle states as multi-layered fields on three-dimensional space,
+\url{https://arxiv.org/abs/1906.12229}.
+\bibitem{aidiscover} Discover physical concepts and equations with machine learning,
+\url{https://arxiv.org/abs/2412.12161} (2024).
+\bibitem{npjofdft} npj Computational Materials (2025), doi:10.1038/s41524-025-01643-0.
+\bibitem{remme} R.\ Remme et al., \url{https://arxiv.org/abs/2503.00443} (2025).
+\bibitem{kineticnet} R.\ Remme, KineticNet, dissertation, Heidelberg (2025),
+\url{https://archiv.ub.uni-heidelberg.de/volltextserver/36155/1/dissertation_roman_remme.pdf}.
+\bibitem{manzhos} S.\ Manzhos, J.\ L\"uder and M.\ Ihara, \url{https://arxiv.org/abs/2502.05411} (2025).
+\bibitem{realqm} C.\ Johnson, Quantum Mechanics as Multiphase 3D Continuum Mechanics (RealQM), submitted;
+A 3D Multiphase Continuum Computational Model for Atoms, submitted.
+\bibitem{atomsrealqm} C.\ Johnson, RealQM Atom Simulator: shells of one-electron cells, He--Kr (2026).
+\bibitem{forces} C.\ Johnson, RealQM: molecular forces and geometry, report on work in progress (2026).
+\end{thebibliography}
+\end{document}
