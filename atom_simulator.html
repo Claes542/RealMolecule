@@ -2597,6 +2597,45 @@ if (/[?&]auto=oct(?:&|$)/.test(QS)) window.addEventListener('load', function () 
       } catch (e) { console.log('OCT Z=' + Z + ' failed ' + e.message); }
     }
     console.log('OCTDONE'); }, 1500); });
+// ?auto=geom&zlo=&zhi=&dN= (2026-11-30): SHELL GEOMETRY of the octet model, default configurations. Per shell: walls a, b
+// (bohr), thickness d = b - a, mid-radius r = (a + b)/2, linear count 2r/d (= n in the idealised geometry r_n = n^2 c/2,
+// d_n = n c, where shell n subdivides into n x n cells per hemisphere, 2n^2 in all); for the outermost shell, whose outer
+// wall is the box edge, also r99 (radius enclosing 99% of its charge) and 2r/d with b = r99. Logs 'GEOM Z= s= ...'.
+if (/[?&]auto=geom(?:&|$)/.test(QS)) window.addEventListener('load', function () {
+  setTimeout(function () { const q = new URLSearchParams(location.search);
+    setModel(true); N = DIRECT_N;
+    const zlo = parseInt(q.get('zlo') || '2', 10), zhi = parseInt(q.get('zhi') || '36', 10);
+    for (let Z = zlo; Z <= zhi; Z++) {
+      try { const cfg = genConfigOctet(Z), r = solveAtomPure(Z, cfg, 0, { directMaxIt: 30000 }), W = DS.W, n = cfg.length;
+        for (let s = 0; s < n; s++) {
+          const a = W[s] * h, b = W[s + 1] * h, rho = DS.rho[s];
+          let tot = 0; for (let i = W[s]; i <= W[s + 1]; i++) tot += rho[i];
+          let acc = 0, r99 = b; for (let i = W[s]; i <= W[s + 1]; i++) { acc += rho[i]; if (acc >= 0.99 * tot) { r99 = i * h; break; } }
+          const outer = s === n - 1, bb = outer ? r99 : b, d = bb - a, rm = (a + bb) / 2;
+          // density-based size (2026-11-30): mean radius <r>, interdecile width w80 = r90 - r10 (80% of the shell's charge),
+          // uniform-equivalent thickness wU = sqrt(12) sigma_r; counts 2<r>/w80 and 2<r>/wU
+          let m1 = 0, m2 = 0, c = 0, r10 = a, r90 = b; for (let i = W[s]; i <= W[s + 1]; i++) { const ri = i * h; m1 += ri * rho[i]; m2 += ri * ri * rho[i]; }
+          m1 /= tot; m2 /= tot; const sig = Math.sqrt(Math.max(m2 - m1 * m1, 0)), wU = Math.sqrt(12) * sig;
+          for (let i = W[s]; i <= W[s + 1]; i++) { c += rho[i]; if (c >= 0.10 * tot) { r10 = i * h; break; } }
+          c = 0; for (let i = W[s]; i <= W[s + 1]; i++) { c += rho[i]; if (c >= 0.90 * tot) { r90 = i * h; break; } }
+          const w80 = r90 - r10;
+          // psi ~ 1/r test (2026-11-30, as RealQM_atoms sec:psiscale): over the interior of the wall interval (inner and outer
+          // tenth excluded) the charge per unit radius P = rho (solver radial density) against Z/2, its CV, and the log-log
+          // slope of psi = sqrt(P)/r against r (least squares; -1 if P is constant)
+          let ia = W[s] + Math.round(0.1 * (W[s + 1] - W[s])), ib = W[s + 1] - Math.round(0.1 * (W[s + 1] - W[s]));
+          if (outer) { ia = W[s] + Math.round(0.1 * (Math.round(r99 / h) - W[s])); ib = Math.round(r99 / h) - Math.round(0.1 * (Math.round(r99 / h) - W[s])); }
+          let sp = 0, sp2 = 0, np_ = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+          for (let i = Math.max(ia, 1); i <= ib; i++) { const P = rho[i]; if (!(P > 0)) continue; sp += P; sp2 += P * P; np_++;
+            const x = Math.log(i * h), y = Math.log(Math.sqrt(P) / (i * h)); sx += x; sy += y; sxx += x * x; sxy += x * y; }
+          const Pm = sp / np_, Pcv = Math.sqrt(Math.max(sp2 / np_ - Pm * Pm, 0)) / Pm, slope = (np_ * sxy - sx * sy) / (np_ * sxx - sx * sx);
+          console.log('GEOM Z=' + Z + ' s=' + (s + 1) + ' occ=' + cfg[s] + ' a=' + a.toFixed(4) + ' b=' + b.toFixed(4) + (outer ? ' r99=' + r99.toFixed(4) : '') +
+            ' d=' + d.toFixed(4) + ' r=' + rm.toFixed(4) + ' count=' + (2 * rm / d).toFixed(3) + ' rmean=' + m1.toFixed(4) + ' w80=' + w80.toFixed(4) +
+            ' wU=' + wU.toFixed(4) + ' cnt80=' + (2 * m1 / w80).toFixed(3) + ' cntU=' + (2 * m1 / wU).toFixed(3) +
+            ' PoverZ2=' + (Pm / (Z / 2)).toFixed(3) + ' Pcv=' + Pcv.toFixed(3) + ' slope=' + slope.toFixed(3) + (outer ? ' OUTER' : '') + ' conv=' + r.converged);
+        }
+      } catch (e) { console.log('GEOM Z=' + Z + ' failed ' + e.message); }
+    }
+    console.log('GEOMDONE'); }, 1500); });
 // ?auto=start (2026-11-30): press Start after load (default sliders) and log the state after a few seconds; test hook.
 if (/[?&]auto=start(?:&|$)/.test(QS)) window.addEventListener('load', function () {
   setTimeout(function () { console.log('START pressed Z=' + Z + ' cfg=' + Es.slice(0, NSHELLS).join('+') + ' CELLS=' + CELLS + ' DIRECT=' + DIRECT);
