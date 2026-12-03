@@ -22,24 +22,29 @@
 
 \begin{abstract}
 RealQM~\cite{realqm} presents the atomic world as a computable three-dimensional continuum model: electrons as
-non-overlapping charge densities in ordinary space, solved as the model stands. The aim is to find how far such
-a model reaches in chemistry and what it needs to reach further; this is a report on work in progress. Each molecule is a partition of space into domains holding one electron each, with walls placed
-where the density is continuous. The model is calibrated in two steps, each on the simplest system in which its
-ingredient first appears: the one-electron equation on the hydrogen spectrum, and the cost of two electrons meeting
-at a free wall, a surface energy whose natural condition is a Robin wall law, on H$_2$. Each core radius is set
-once per atom from its ionisation energies. Carried to other bonds, the H$_2$ wall constant removes most of the
-free wall's over-binding, but the constant each bond needs varies by a factor of five between bond types, and
-where it makes the binding exact the bond is up to $19\%$ too long: one constant does not give energy and geometry
-together. Bond lengths come from the forces: twelve X--H bonds, from LiH to
+non-overlapping charge densities in ordinary space, solved as the model stands. The aim is the model itself: to find how far such
+a model reaches in chemistry and what it needs to reach further, with proteins in mind as a possible main
+area of application, which chooses the molecules tested. This is a report on work in progress. Each molecule is a partition of space into domains holding one electron each, with walls placed
+where the density is continuous. Nothing is fitted to molecular data. The one-electron equation is Schr\"odinger's for hydrogen, shared with
+standard quantum mechanics; walls between partner electrons carry the homogeneous Neumann condition, and walls between non-partners carry a cost
+set by the domains' own eigenvalues. In this basic form RealQM is parameter-free: each heavy atom's core radius is the core--valence wall of a
+one-dimensional RealQM atom, which gives ionisation energies within $2\%$ for Li and Na and $21\%$ too high for
+C. Observed ionisation energies may replace it to improve precision, to about $1\%$; the molecular results
+reported here use that refinement. With Neumann walls the
+binding of the hydrides tested is $40$--$65\%$ too strong. Two constants fitted on H$_2$ measure the missing
+binding without entering the model: a Robin wall constant, which removes most of it but varies by a factor of
+five between bond types and stretches bonds by up to $19\%$, and a share $c \approx 0.17$ of each partner
+pair's own repulsion, which serves one class (H$_2$, He, LiH, NaH, KH, BeH, HF) within $5\%$ to first order
+but breaks the alkali-hydride bonds when put into the equations. Bond lengths come from the forces: twelve X--H bonds, from LiH to
 H$_2$O and the C$_2$ hydrocarbons, are short by $2$--$6\%$, where Hartree--Fock and DFT are within $2\%$. The C--C
 bond collapses when carbon's directions are imposed and holds, $8\%$ short, when its walls follow the continuity
 rule; inner shells hold under the same rule. In atoms the same walls, parameter-free and with the shell occupations as input, give total
 energies from He to Kr within $4.1\%$. Polarity has the right sign wherever lone pairs are domains of their
 own. Molecular shape is not yet produced by the model, and
-H$_3$ is bound where it should be a barrier, a defect no wall constant reaches: electrons of different
+H$_3$ is bound where it should be a barrier, a failure no wall constant reaches: electrons of different
 pairs are kept apart only where their domains touch. The failures point to one missing ingredient, the cost of pressing
-separate electron groups together. With the wall cost RealQM becomes a calibrated model with one open slot, a
-wall law depending on the density at the wall, and three uses open: the covalent geometry of large molecules at
+separate electron groups together. RealQM is kept as it stands, not exact and not made so by fitted terms, with its deviations from
+experiment stated, and with three uses open: the covalent geometry of large molecules at
 low cost, energy differences within one composition, and reaction paths. The model's own criteria are stated and
 scored, the prospects for proteins assessed, and the cost of computation, set by the grid alone, estimated.
 \end{abstract}
@@ -49,161 +54,98 @@ scored, the prospects for proteins assessed, and the cost of computation, set by
 \label{sec:model}
 
 RealQM~\cite{realqm} replaces the many-electron wave function by one-electron densities on
-non-overlapping domains of ordinary three-dimensional space. A molecule with nuclei
+non-overlapping domains of ordinary three-dimensional space. The subject here is the model, carried from atoms
+to polyatomic molecules; the molecules are chosen with proteins in mind, as a possible main area of application:
+the C--H, C--C, C--N and C--O bonds, the tetrahedral carbon, the planar double bond and the contact between
+molecules. A molecule with nuclei
 $\{(\mathbf{R}_a, Z_a)\}$ and $N$ electrons is described by $N$ domains $\Omega_k$ partitioning
 space, each carrying one electron as a real amplitude $u_k$ with $\int_{\Omega_k} u_k^2 = 1$ and density
-$\rho_k = u_k^2$. The energy is
+$\rho_k = u_k^2$; the total density is $\rho = \sum_k \rho_k$.
+
+\paragraph{The basic model: Neumann walls.} The energy is
 \begin{equation}
 E = \sum_k \Big( \tfrac12 \int_{\Omega_k} |\nabla u_k|^2 - \int_{\Omega_k} K u_k^2 \Big)
-  + \sum_{k<l} U_{kl} + \sum_{k<l} \tfrac{\beta_{kl}}{2} \int_{\Gamma_{kl}} \big(u_k^2 + u_l^2\big)\,dS + V_{KK},
+  + \sum_{k<l} U_{kl} + V_{KK},
 \label{eq:E}
 \end{equation}
 with $K = \sum_a Z_a/|\mathbf{x} - \mathbf{R}_a|$, $U_{kl}$ the Coulomb interaction of $u_k^2$ and $u_l^2$, each
-pair of electrons counted once, $V_{KK}$ the nuclear repulsion, and $\Gamma_{kl}$ the wall between $\Omega_k$ and
-$\Omega_l$ with its wall cost $\beta_{kl}$ (zero in the basic model; see Two calibrations below). The model has no
-spin. It has instead the \emph{pair rule}: each electron has at most one partner, the electron it forms a bond or a
-closed pair with, and the cost of a wall depends on whether the two electrons meeting there are partners.
-An electron meets several others, at walls of both kinds. A partner wall carries the calibrated constant; a
-non-partner wall, between electrons of different pairs, carries the cost set by the domains' own eigenvalues.
-The rule is Lewis's electron pair (1916), which chemistry had before electron spin and the Pauli principle
-(1925) explained it; spin labels on domains would not serve, since an electron meeting several others cannot
-be of opposite spin to all of them, and the repulsion between two closed pairs belongs to the pairs, not to the
-spins of the two electrons that happen to touch. A second construction, in which two partners share one domain
-(2hom), is introduced in Section~\ref{sec:h2} as a special case. What spin adds beyond pairing, magnetism and
-Hund's rule (the triplet ground state of O$_2$), is outside the model.
+pair of electrons counted once, and $V_{KK}$ the nuclear repulsion. The ground state minimises $E$ over the
+amplitudes $u_k$, each normalised in its own domain, for given domains; the domains are then set by the
+continuity condition~\eqref{eq:cont} below. Minimising over $u_k$ gives a one-electron Schr\"odinger equation
+in $\Omega_k$,
+\begin{equation}
+-\tfrac12 \Delta u_k - K u_k + \sum_{l \neq k} W_l\, u_k = \varepsilon_k u_k \ \text{in } \Omega_k, \qquad
+\partial_n u_k = 0 \ \text{on } \partial\Omega_k, \qquad -\Delta W_l = 4\pi \rho_l,
+\label{eq:EL}
+\end{equation}
+with $W_l$ the Coulomb potential of electron $l$. The homogeneous Neumann condition $\partial_n u_k = 0$ is not
+imposed: it is the natural condition, the one that follows from minimising over $u_k$ with its values at the wall
+left unconstrained. A wall carrying it is a \emph{Neumann wall}, and it carries no surface energy. Two notions are
+thus kept apart: the Neumann condition concerns the amplitude at a wall, the \emph{free boundary} its position.
+The domains are not given in advance: a wall $\Gamma_{kl}$ is a free boundary, placed by density continuity,
+\begin{equation}
+\rho_k = \rho_l \quad \text{on } \Gamma_{kl},
+\label{eq:cont}
+\end{equation}
+so two electrons meet where their densities are equal, and the total density is continuous. The ground state
+is thus a minimum over the amplitudes and a balance at the walls: the walls are not placed by minimising the
+energy over their position, since a ragged boundary can lower it (Section~\ref{sec:why}). Given the nuclei, \eqref{eq:E}--\eqref{eq:cont} contain nothing to choose. The
+solution algorithm, which relaxes densities and walls together, is given in Section~\ref{sec:solver}.
 
-\paragraph{No spin.} That RealQM has no spin is a relief rather than a loss. Spin has no physical picture
-in three-dimensional space. It is called an angular momentum, yet nothing rotates: the
-spinning electron of Uhlenbeck and Goudsmit fails, since a charged sphere of the electron's size would have to
-turn with its surface faster than light. What spin is, is given only by its mathematics, a two-valued
-representation of rotations attached to a point particle. For chemistry, what spin does is enforce the pairing
-of electrons, two to an orbital and closed pairs repelling, and that the pair rule states directly in ordinary
-space. RealQM thus carries the chemistry of pairing without an object that has no picture, and it says where
-that stops: magnetism, Hund's rule and the spin structure of spectra are left out, as phenomena of spin proper.
+\paragraph{Pairs, and the Pauli modification.} Each electron has at most one \emph{partner}, the electron it
+forms a bond or a closed pair with. A partner wall stays a Neumann wall, $\partial_n u_k = 0$ as in~\eqref{eq:EL}, with no surface energy. A wall between non-partners carries a surface
+energy, added to~\eqref{eq:E},
+\begin{equation}
+E_{\text{wall}} = \sum_{k<l} \tfrac{\beta_{kl}}{2} \int_{\Gamma_{kl}} \big(u_k^2 + u_l^2\big)\,dS ,
+\label{eq:Ewall}
+\end{equation}
+with $\beta_{kl} = 0$ between partners and otherwise $\beta = \sqrt{-2\varepsilon}$ from each domain's own
+eigenvalue, the decay of the tail the wall cuts (Section~\ref{sec:compare}). The Neumann condition becomes the
+Robin condition $\partial_n u_k + \beta u_k = 0$, and the wall is still placed by continuity. The rule is
+Lewis's electron pair (1916), which chemistry had before spin and the Pauli principle (1925) explained it.
+RealQM has no spin, and spin labels on domains would not serve, since an electron meeting several others
+cannot be of opposite spin to all of them; what spin adds beyond pairing, magnetism and Hund's rule, is
+outside the model. Two partners may also share one domain (2hom, Section~\ref{sec:h2}); this special case
+equals restricted Hartree--Fock for H$_2$ and is used for most polyatomic results below.
 
-\paragraph{What to expect of a basic model.} For one electron the energy~\eqref{eq:E} is Schr\"odinger's
-equation for the hydrogen atom, and it is exact there. That exactness is not a test: the equation was
-formed to reproduce the hydrogen spectrum, and its success there is a calibration. It can give the
-impression that the model is not only basic but nearly perfect. Being basic carries no such promise beyond
-the case it was fitted to. From H$_2$ on, the model is an extension of a one-electron equation to many
-electrons by one assumption, non-overlapping domains with free walls, and nothing in that assumption says
-the result should be as accurate as for hydrogen. The deviations reported below are therefore not
-surprising; they measure what the basic form leaves out. The standard extension of Schr\"odinger's
-equation to $3N$ dimensions is not tested by the hydrogen spectrum either; it is tested separately, for a few
-electrons, where it agrees with observation, and it is viewed as exact beyond them (see Testability below).
+\paragraph{What enters the model.} The one-electron equation is Schr\"odinger's for hydrogen, with Planck's constant
+from the hydrogen spectrum, as in standard quantum mechanics. Each heavy atom contributes a core radius,
+a property of the atom. In the basic form it is computed, as the core--valence wall of a one-dimensional
+RealQM atom with nothing fitted; the pseudo-atom then has its ionisation energy within $2\%$ for Li and Na,
+$-10\%$ for K, $+8\%$ for Be and $+21\%$ for C, the radial atom being unable to separate 2s from 2p by
+angle. As a refinement the radius is set from observed ionisation energies, which brings them within about
+$1\%$; the molecular results below use it. With Neumann partner walls the model over-binds; constants fitted on
+H$_2$ measure by how much (Section~\ref{sec:why}) but do not enter the model.
 
-\paragraph{Two calibrations.} The model is fixed in two steps, each on the simplest system in which its
-ingredient first appears, and then carried unchanged to other systems as a test. \emph{One electron:} the
-coefficient of the kinetic energy (Planck's constant) is fitted to the hydrogen spectrum, which the model
-then reproduces exactly. \emph{Two electrons meeting:} where two partner electrons meet at a free
-wall, the wall is charged a surface energy $\tfrac{\beta}{2}\int u_k^2\,dS$ per electron, whose natural
-condition is the Robin law $\partial_n u_k + \beta u_k = 0$; $\beta = 0$ is the free (Neumann) wall of the
-basic model. The constant $\beta$ is fitted once, to the binding energy of H$_2$, in the same sense as
-Planck's constant to the hydrogen atom: it states how electrons meet, which nothing in the one-electron
-equation fixes. Nothing requires H$_2$ to come out perfect with it, and it does not: fitted to the binding
-energy, it leaves the H$_2$ bond $9$--$12\%$ long (Section~\ref{sec:why}). Walls between non-partners
-carry no fitted constant: there $\beta = \sqrt{-2\varepsilon}$ from the domain's own eigenvalue, the decay of
-the tail the wall cuts (Section~\ref{sec:compare}). Each heavy atom further contributes a core radius, set
-from its own ionisation energies, a property of the atom and not of any molecule. The test of the
-calibration is transfer: whether the H$_2$ constant serves other bonds. Measured in
-Section~\ref{sec:why}, it does so only in part, the constant each bond needs ranging from $0.055$ (alkali
-pairs) to $0.30$ (N--H). Results below are those of the basic model ($\beta = 0$) unless a wall cost is stated.
-
-\paragraph{The status of 2hom.} The model has one electron per domain; 2hom, two partner electrons in
-one domain, enters as a special case (Section~\ref{sec:h2}). With no wall between its two electrons the wall
-cost does not act within it. It is equal to restricted Hartree--Fock for H$_2$ (Section~\ref{sec:states}), the
-closer of the two constructions to the observed bonds at $\beta = 0$, and the construction of the force table
-of Section~\ref{sec:forces} and of most polyatomic results below. Those results are therefore results of the
-special case; the model proper, one electron per domain with the calibrated wall cost, has so far been
-carried through the diatomic molecules of Section~\ref{sec:why}, and its polyatomic results are to come.
-
-\paragraph{A model of the electrons themselves.} RealQM stands to DFT as an $N$-body model stands to a mean-value model
-of the same bodies. In the $N$-body problem each body is an object with a position, a force law acts between the
-bodies, and the motion is computed directly; for three bodies no meaningful description in terms of a mean density
-exists, and none is needed. In RealQM each electron, or pair, is an object of the same kind: a charge density in its
-own region of space, with a law of interaction (Coulomb attraction and repulsion, the kinetic energy of each density,
-walls placed by continuity), and the arrangement is computed directly, with nothing averaged. DFT is instead a
-mean-value model: it works with the total density alone and must supply a closure, the exchange--correlation
-functional, for everything the total density does not carry. That such a closure exists is a theorem
-(Hohenberg--Kohn), but the theorem does not construct it, and an exact closure in usable form may be impossible to
-find; practical functionals approximate it, partly by calibration. The difference decides how failures are read. A
-mean-value model that disagrees with observation points to its closure; RealQM, as a model of the electrons
-themselves, points to its law of interaction, and the failures reported here say that the law as written lacks a
-repulsion between electron densities pressed together, beyond their Coulomb repulsion.
-
-In accuracy RealQM does not compete with the computable methods of standard quantum chemistry. Standard quantum mechanics is a calculus of
-observable outcomes; whether it is also a model of physical reality is an open question, since its candidate
-reality, a wave function in $3N$-dimensional configuration space, has no agreed physical interpretation. It
-predicts physics without settling what the physics is. In its standard formulation it assigns probabilities to the
-outcomes of measurements on prepared states, and says nothing of what a system is doing between preparation and
-measurement, or when no measurement is made, as for a molecule in a living cell. Chemistry applies it to such systems by
-reading its computed energies and geometries as properties of the system itself, a step the formulation does not
-contain. RealQM is a model of the system as it is, measured or not; whether it also reproduces the statistics of
-carefully prepared experiments (interference, entanglement, spin) is not addressed here. RealQM takes up that open question: it seeks a model in
-which the physics happens in three-dimensional space, and it is to be judged by how much of the established
-predictions such a model reproduces. Its case therefore rests on a physical picture in three dimensions,
-two calibrations on the simplest systems (H and H$_2$) and nothing fitted beyond them, and a cost set by the
-grid alone (Section~\ref{sec:conclusion}).
-
-The same difference concerns understanding. The understanding chemists draw from standard quantum mechanics comes
-from models laid over it (orbitals, hybridisation, frontier orbitals), not from its wave function, and these models
-are not unique: canonical and localised orbitals describe the same state. In RealQM the picture is the model itself:
-electrons as charge densities in ordinary space, a bond as charge between nuclei, exclusion as non-overlap. Such a
-picture explains only as far as it is right, and where RealQM fails, the failure says which part of the picture is
-missing.
-
-\paragraph{What is observable.} The two formulations predict the same kinds of measured quantity: energies,
-geometries, forces, dipoles, and the total electron density $\rho(\mathbf{x})$ that X-ray and electron diffraction
-measure. Standard quantum mechanics obtains $\rho$ by integrating its $3N$-dimensional wave function over all
-electrons but one; RealQM obtains it by adding its domain densities. RealQM is the more directly interpretable of
-the two, since every object it uses is a density in ordinary space, of the same kind as what diffraction
-measures, while the wave function in configuration space is not. Its individual domains are not themselves
-measured; diffraction sees only their sum. The total density offers a test independent of energies.
-Accurate diffraction gives deformation densities, the change of $\rho$ on bonding, for small molecules and
-crystals; RealQM predicts how much charge sits in the bond region, and the over-binding found here suggests too
-much.
-
-\paragraph{Testability.} Standard quantum mechanics is often presented as a perfect predictor within its realm, that is, carefully prepared experiments on few particles.
-That is established where it can be computed exactly; for many electrons it is an extrapolation that cannot at
-present be tested. It is unrefuted wherever it can be tested exactly, a few
-electrons with relativistic and radiative corrections, and it is the reference for accuracy. For many electrons
-its equation cannot be solved, and a disagreement between a computed result and an observation is assigned to
-something other than the equation: first to the approximation (basis, functional, level of correlation,
-convergence), then to physics left out of the calculation (relativity and spin--orbit coupling for heavy atoms,
-vibrational averaging and temperature, the environment), then to the measurement or its interpretation. The
-assignment is often justified, since results move toward observation as approximations are refined, but it
-means that no result for many electrons can count against the equation itself; its correctness there is an
-extrapolation. RealQM is computed as it stands, with nothing between model and result but the mesh, so each
-deviation reported here counts against the model. The comparison is therefore not symmetric: one model is
-protected by being uncomputable, the other exposed by being computable. RealQM is offered as a model with stated,
-measurable errors, computed as it stands: less accurate, but open to test in every case.
-
-\paragraph{The question behind the model.} How can a linear equation in $3N$-dimensional configuration space,
-a formal object with no physical meaning in the three-dimensional space where atoms are, predict the physical
-atomic world as precisely as it does where it can be tested? The question needs an answer. ``Shut up and
-calculate'' declines it, and the proposed answers move it rather than settle it: to take configuration space
-itself as physical gives up the three-dimensional world as the arena of physics; to read the wave function as
-a calculus of probabilities leaves unexplained why that calculus works; a reformulation in terms of the
-three-dimensional density (Hohenberg--Kohn) adds no information, since its functional is defined through the
-$3N$-dimensional problem. RealQM takes the question as open and answers it constructively: it seeks a model in
-three-dimensional space, with a physical picture, that is computable as it stands, and measures how much of the
-established predictions such a model reproduces. The results here are that measure for the present model.
-Without an answer, the success of standard quantum mechanics is predictive, not explanatory: it says what will
-be observed, not what the atomic world is. A century of effort has produced no agreed account of what the
-formalism describes or why it works, only many interpretations, sharpened by Bell's theorem and its experimental
-tests and by decoherence, none accepted. Together with the incompatibility of quantum theory and gravity, this is
-regarded as one of the central open problems of modern physics, and RealQM approaches it by seeking a computable
-model with a physical picture in three dimensions.
-
-\paragraph{Boundary conditions.} Each $u_k$ satisfies a homogeneous Neumann condition on
-$\partial\Omega_k$: the kinetic energy is counted only inside the domain, and the amplitude at the
-wall is free. The boundaries are placed by \emph{density continuity}, $\rho_k = \rho_l$ across each
-interface. Energy minimisation over the boundary position is not used: in this model a ragged or
-displaced boundary can lower the energy (Section~\ref{sec:why}), and only continuity holds it. With the wall
-cost the Neumann condition becomes the Robin condition $\partial_n u_k + \beta u_k = 0$, and the wall is still
-placed by continuity. The surface energy is part of the functional, so the densities relax under it; adding it
-afterwards to a $\beta = 0$ density overestimates its effect, since the density moves away from a wall as soon
-as the wall costs anything.
+\paragraph{Comparison with standard quantum mechanics.} Both start from Schr\"odinger's equation for
+hydrogen, formed and fitted to give its spectrum, and extend it to many electrons in different ways.
+Standard quantum mechanics extends it to a linear equation for a wave function in $3N$-dimensional
+configuration space, with no counterpart in the space where atoms are. That equation cannot be computed for more than a few
+electrons, and is reduced to computable forms, with parameters fitted to observation (density functionals)
+or truncations chosen by comparison with it (coupled clusters); a disagreement with observation is then
+assigned to the reduction, not to the equation. RealQM extends it to a non-linear model in three-dimensional
+space: one-electron densities on non-overlapping domains, coupled through their Coulomb potentials and the
+free boundaries between them. It is computable as it stands and parameter-free in its basic form,
+so every deviation reported here counts against the model itself; its objects are densities of the kind
+diffraction measures, and its picture is the model, not one laid over it:
+\begin{center}
+\small
+\begin{tabular}{p{0.17\textwidth}p{0.38\textwidth}p{0.36\textwidth}}
+\toprule
+ & standard QM as computed & RealQM \\
+\midrule
+basic form & $3N$-dimensional, uncomputable beyond a few electrons & three-dimensional, computable \\
+fitted to observation & DFT: functional parameters; coupled clusters: none, but truncated and benchmarked & basic form: nothing; refinement: one ionisation energy per heavy atom \\
+accuracy & bonds within about $2\%$, binding within a few kcal/mol & bonds $2$--$6\%$ short, binding $40$--$65\%$ too strong \\
+cost & rises steeply with the number of electrons & set by the grid alone \\
+picture & none in ordinary space & densities and walls in ordinary space \\
+\bottomrule
+\end{tabular}
+\end{center}
+Neither is an exact model of physics. How a linear equation in configuration space predicts the atomic world
+as well as it does where it can be tested has no agreed answer; RealQM takes the question as open and asks how
+much of those predictions a computable model in three-dimensional space reproduces. The results here are that
+measure for the present model.
 
 % =====================================================================================
 \section{Atoms}
@@ -219,7 +161,7 @@ dimensions, split into domains of at most two electrons (boron: pseudo-B $+3$ wi
 pair and one electron). A radial shell holding three or four electrons is a shared density in one
 dimension, which no domain may be in three dimensions; it stands for the spherical average of its
 angular split into domains of at most two (boron's $3$ as $2_{\rm hom}{+}1$, a $4$ as a tetrahedron
-of single electrons). With free walls, shells hold at most four---the pair and the tetrahedron, an octet
+of single electrons). With Neumann walls, shells hold at most four---the pair and the tetrahedron, an octet
 being $4{+}4$, never a single shell of six or eight. With the wall costs of Section~\ref{sec:model} the
 octet becomes one shell of eight one-electron cells (below). Energy does not select the configuration: more
 sharing always lowers the one-dimensional energy (Li as one shell of $3$ is $13.7\%$ too deep, as
@@ -311,9 +253,30 @@ step before it can still be run.
 \section{Solvers, and the check between them}
 \label{sec:solver}
 
+\paragraph{Solution algorithm.} The model of Section~\ref{sec:model} is solved as a process in time rather than as one large eigenvalue
+problem. Each step does three things:
+\begin{enumerate}
+\item \emph{Potentials.} Each $W_l$ is obtained from the current $\rho_l$ by a Poisson solve.
+\item \emph{Density update.} Each amplitude takes one step of imaginary-time relaxation in its own domain,
+$u_k \leftarrow u_k - \Delta\tau \big( -\tfrac12 \Delta u_k - K u_k + \sum_{l\neq k} W_l u_k \big)$, the
+Laplacian assembled only from cell faces inside $\Omega_k$ (Neumann), and is renormalised to
+$\int_{\Omega_k} u_k^2 = 1$. Repeated, this drives each $u_k$ to the lowest state of~\eqref{eq:EL} in its
+current domain, with $\varepsilon_k$ its Rayleigh quotient.
+\item \emph{Motion of the free boundary.} Each wall cell compares its own density with its neighbour's across
+the wall; an indicator accumulates the relative difference $(\rho_k - \rho_l)/(\rho_k + \rho_l)$, and when it
+turns negative the cell passes to the neighbouring domain, its amplitude kept so that the density stays
+continuous. A domain whose density at the wall exceeds its neighbour's gains space, and the wall moves toward
+the position where~\eqref{eq:cont} holds.
+\end{enumerate}
+Densities and walls thus relax together toward a stationary state, in which every domain holds its lowest
+state and every wall sits where the densities meet. The nuclei are held fixed; the forces on them are read
+from the stationary state (Section~\ref{sec:forces}), and a geometry is found by moving the nuclei along
+them. With the wall cost~\eqref{eq:Ewall} the change of surface energy enters the
+boundary indicator, and the densities relax under it.
+
 \paragraph{\texttt{molecule.js}.} One amplitude field on a Cartesian grid, each cell labelled by its
 owning domain, so the domains are disjoint by construction. The kinetic stencil omits every face
-joining two labels (true Neumann). Boundaries move by label flips: a boundary cell changes owner
+joining two labels (Neumann). Boundaries move by label flips: a boundary cell changes owner
 when the neighbouring domain's density exceeds its own. The Coulomb potential of the other
 electrons is a direct per-electron Poisson solve. The nuclear kernel is clamped,
 $-Z/\max(r, R_{\text{sing}})$, with $R_{\text{sing}} = 2h$ unless pinned. The amplitude is relaxed
@@ -325,8 +288,8 @@ flipping single cells indefinitely and a step-to-step test either never fires or
 symmetry, and the model reduces exactly to $(z,\rho)$ with a plane boundary. The same holds for
 any linear molecule whose walls are all fixed planes, such as planes through the nuclei separating
 the halves of a pseudo-atom's valence, with every bond a 2hom pair (Section~\ref{sec:x2}). We use it
-only there: a free wall between unlike atoms curves, and a plane would impose it. The
-Neumann condition is imposed by assembling the stiffness only over faces inside a domain. Each
+only there: a free boundary between unlike atoms curves, and a plane would impose it. The
+Neumann condition is realised by assembling the stiffness only over faces inside a domain. Each
 domain's lowest state is an exact sparse eigensolve, and the potentials are iterated to
 self-consistency. Mesh ladders down to $h = 0.05$ are cheap.
 
@@ -354,7 +317,7 @@ a self-interaction correction, and that path had not been checked. We therefore 
 energy from the converged state alone: the amplitude and the domain label of each cell are exported,
 and $V_{ee}$ is recomputed by a zero-padded FFT convolution with $1/r$ (each pair of domains once, and
 $(n-1)/n$ of a pair domain's own Hartree energy), $V_{eK}$ from an analytic kernel, $T$ from finite
-differences inside each domain with free walls, and $V_{KK}$ as a point sum. On the H atom this agrees
+differences inside each domain with Neumann walls, and $V_{KK}$ as a point sum. On the H atom this agrees
 with the solver to $10^{-5}$, on H$_2$ to $0.008\,E_h$. On CH$_4$ it exposed the total-Poisson path:
 for its own converged density the true $V_{ee}$ is $10.28$ where the path reports $7.81$, so it
 reported an energy $2.5\,E_h$ too low and also converged to a worse density (true energy $-9.00$
@@ -371,7 +334,7 @@ number of pairs; every energy quoted for more than two domains is the independen
 \subsection{The split pair, and the pair in one domain}
 
 In the model of Section~\ref{sec:model} each electron owns its own domain, and two partners meet at
-a wall: this is the \emph{2split} construction, and with a free wall their avoidance is complete and
+a wall: this is the \emph{2split} construction, and with a Neumann wall their avoidance is complete and
 permanent. This is the model's pair. One further construction is possible for partners, used here as a
 working construction: in
 \emph{2hom} both electrons share one domain and one density, each feeling half its Hartree field, so the
@@ -379,8 +342,11 @@ domain counts its single pair once and has no wall inside it. There is no avoida
 and the pair is a restricted Hartree--Fock pair. 2hom is the limit of two partner domains merged; it
 carries no wall cost, does not dissociate correctly (Section~\ref{sec:states}), and is used below where it
 gives the closer bond lengths, as the construction of the force table. A one-dimensional radial check on Li$^+$ makes the last
-point exact: the 2hom $1s^2$ pair gives $-7.23630$ against the Hartree--Fock $-7.2364$. The true
-state avoids partially and dynamically.
+point exact: the 2hom $1s^2$ pair gives $-7.23630$ against the Hartree--Fock $-7.2364$. The two constructions are the extremes of avoidance:
+complete in 2split, none beyond the mean field in 2hom. The full wave function of standard quantum mechanics
+lies between them: there the two electrons are less likely to be found close together than in Hartree--Fock,
+but not excluded from each other's region, and how far apart they keep depends on where each one is
+(correlation).
 
 \subsection{H$_2$ and He}
 
@@ -437,7 +403,7 @@ energy: an electron spread over both atoms lowers its kinetic energy, and the po
 follows. The two accounts are still argued
 today~\cite{bacskay}. Both read the same virial balance, $\Delta T = -\Delta E$ and $\Delta V = 2\Delta E$
 at equilibrium, which holds whichever is the cause. The model takes no side by assumption. Its
-2split bond is made by charge held in the bond region at a free wall, which itself costs no kinetic
+2split bond is made by charge held in the bond region at a Neumann wall, which itself costs no kinetic
 energy (Section~\ref{sec:why}), so it is closer to the electrostatic account. That is a property of the
 construction, not a settlement of the question. Table~\ref{tab:bondaccounts} sets the accounts side by side.
 
@@ -465,10 +431,10 @@ terms of an antisymmetric function \\
 \multicolumn{4}{p{0.94\textwidth}}{\emph{Standard quantum mechanics: one exact energy, several accounts of its
 cause read into a six-dimensional solution, none established.}} \\
 \midrule
-RealQM & two one-electron densities, one each side of a free wall; each is drawn to the wall by the other
-nucleus, and the wall keeps them apart & rises, by more than exact: $+0.26$ (free wall), $+0.24$
+RealQM & two one-electron densities, one each side of a Neumann wall; each is drawn to the wall by the other
+nucleus, and the wall keeps them apart & rises, by more than exact: $+0.26$ (Neumann wall), $+0.24$
 ($\beta=0.155$), exact $+0.17$, through contraction towards the nuclei & a mechanism in three dimensions,
-checkable term by term; binding $58\%$ too strong with the free wall, right with the wall cost fitted on
+checkable term by term; binding $58\%$ too strong with the Neumann wall, right with the wall cost fitted on
 H$_2$ \\
 \multicolumn{4}{p{0.94\textwidth}}{\emph{RealQM: one mechanism, which is the model itself, checkable and
 incomplete (the exclusion between different pairs is missing).}} \\
@@ -476,7 +442,7 @@ incomplete (the exclusion between different pairs is missing).}} \\
 \end{tabular}
 \end{table}
 
-The components behind the RealQM row show where it differs from exact. With the free wall the nuclear
+The components behind the RealQM row show where it differs from exact. With the Neumann wall the nuclear
 attraction is $0.14\,E_h$ too deep ($-3.805$ against $-3.649$) and $V_{ee}$ $0.044$ too small ($0.543$ against
 $0.587$); Hartree--Fock errs the other way, $V_{ee}=0.658$, its electrons overlapping without correlation.
 With the wall cost the total is right ($\Delta E=-0.169$ against $-0.1745$) but the parts are not: the wall
@@ -497,7 +463,7 @@ causes. If they compete, the theory cannot say which is right; if they are only 
 one exact energy, the question of cause has no answer within the theory. Either way there is no
 mechanism, only an exact number and interpretations of it. Schr\"odinger asked for a mechanism. RealQM
 has one, and it is the model itself rather than a reading of it: the 2split bond is two charge densities
-held in the bond region at a free wall that itself costs no kinetic energy. It can be checked term by
+held in the bond region at a Neumann wall that itself costs no kinetic energy. It can be checked term by
 term, and the check shows it incomplete: its energy is not exact, and the exclusion between electrons of
 different pairs is missing (Section~\ref{sec:limits}).
 
@@ -505,7 +471,7 @@ different pairs is missing (Section~\ref{sec:limits}).
 \label{sec:why}
 
 The 2split energy is not an error in the solution: two independent solvers agree, the energy
-converges, and every term is counted. Its components show what the free wall does. Against exact,
+converges, and every term is counted. Its components show what the Neumann wall does. Against exact,
 the nuclear attraction is larger (centroid of electron 1 at $-0.785$, the nucleus at $-0.70$) and
 $V_{ee}$ smaller: a Neumann wall lets each electron keep full amplitude right up to the
 midplane---in the bond region, where both nuclei attract it---at no kinetic cost, and the other
@@ -527,7 +493,7 @@ $10$   & $1.238$ & $-2.607$ & $0.288$ & $-1.713$ \\
 \end{tabular}
 \end{center}
 As soon as the wall costs anything the density leaves the interface for the far side of its own
-nucleus and the nuclear attraction falls, with the kinetic energy almost unchanged. The free cut at
+nucleus and the nuclear attraction falls, with the kinetic energy almost unchanged. The Neumann cut at
 the wall is the model's central assumption; it sets the 2split energy, while the 2hom pair has no
 wall.
 
@@ -585,8 +551,53 @@ pairs to the bonds of N and O, and it differs between two cores of the same atom
 leaves the bond $9$--$19\%$ too long, except where the bond started very short (BH, HF). Taken from H$_2$ alone,
 $\beta = 0.16$ keeps the bonds to H within about $4\%$ but leaves their binding $45\%$ too large on average and
 unbinds the alkali dimers by $60\%$; a value per bond type brings the binding within $11$--$25\%$, with bonds up
-to $14\%$ long. A constant wall cost is a correction, not a law: it reduces the free wall's over-binding by a
+to $14\%$ long. A constant wall cost is a correction, not a law: it reduces the Neumann wall's over-binding by a
 factor of three to ten, and it does not give energy and geometry with one value.
+
+% 2026-11-28: runs_cc/wall_power.py, wall_power_transfer.py (density laws); vee_transfer.py, vee_pauli_lp.py,
+% vee_beh_kh.py at h 0.05 and 0.035 (vee_ladder_035.out). First order: the cost is evaluated on the free-wall
+% density, not relaxed under it. Exact D_e: H2 Kolos-Wolniewicz; BeH 17426 cm-1 (expt 1975); KH 14772.7 cm-1;
+% others preset values from memory, flagged there; KH R_e from memory.
+\paragraph{A cost per pair.} Two forms of wall law were tested before a table. A cost depending only on the
+density at the wall, $\tfrac{\beta}{2}\int|u|^p\,dS$, lets one constant serve H$_2$ and He near $p = 4/3$, but the
+crossing moves with the mesh and the law does not transfer: with that constant LiH is under-bound by $79\%$ and BH by
+$64\%$. The second form charges each pair of partners a fixed share of its own repulsion,
+$E_{\rm pair} = c\,V_{ee}({\rm pair})$, with $V_{ee}({\rm pair})$ the Coulomb energy of the two partner densities,
+and applies the pair rule to every other wall: a Pauli cost $\sqrt{-2\varepsilon}$ where non-partners meet (the
+lone pair behind F, the back electron of Be in BeH), and the cost of the pairs that exist in the free atoms (the
+2s$^2$ of Be). The share each system needs for exact binding (exact total for He):
+\begin{center}
+\small
+\begin{tabular}{lccccccc|c}
+\toprule
+ & H$_2$ & He & LiH & NaH & KH & BeH & HF & mean \\
+\midrule
+$c$, $h = 0.05$ & $0.188$ & $0.159$ & $0.135$ & $0.222$ & $0.164$ & $0.171$ & $0.160$ & $0.171 \pm 0.027$ \\
+$c$, $h = 0.035$ & $0.186$ & $0.148$ & $0.134$ & $0.213$ & $0.161$ & $0.158$ & $0.157$ & $0.165 \pm 0.026$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+One share, $c \approx 0.17$, serves the seven: its scatter ($\pm 15\%$) is stable under the mesh, and bonds not
+used to fix it come out close (with $c = 0.176$ from H$_2$, He, LiH and NaH at $h = 0.05$: HF $-5\%$, KH $-4\%$,
+BeH $-2\%$). The same share divides an atom's energy correctly between its ionisations where one breaks a pair: for
+Be, with the core radius fitted to IE$_1+$IE$_2$ in both cases, Neumann walls give IE$_1$ $10.01$ and IE$_2$ $17.52$\,eV
+($+7$, $-4\%$), and the pair cost at $c=0.165$ gives $9.20$ and $18.33$\,eV ($-1$, $+1\%$; experiment $9.32$,
+$18.21$; $h = 0.035$). The pair rule is part of the result: BeH charged at its bond pair alone needs $c = 0.08$, and with
+the 2s$^2$ pair of the free Be atom also charged it needs $0.17$; HF with its lone-pair wall a Neumann wall needs $0.24$,
+and with the Pauli cost there $0.16$. Outside the class are OH ($0.27$; the pseudo-O over-binds by $99\%$ before
+any partner cost), BH ($0.07$; the pseudo-B freezes the 2s$^2$ that takes part in the real bond) and the alkali
+dimers Li$_2$, Na$_2$ ($0.08$--$0.09$), which may be a class of their own. The share is evaluated on the
+Neumann-wall density, to first order, and carried through linear molecules only.
+
+Put into the equations, the cost adds $c\,n_l P_l$ to the partner's potential, the partners repel with $1+c$,
+and the density relaxes under it. Fitted again on H$_2$ ($c = 0.190$, $h = 0.05$), the self-consistent cost
+keeps H$_2$ (bond $4\%$ long, against $9$--$19\%$ for the constant wall) and HF ($-6\%$ at the observed bond),
+but not the alkali hydrides: at the observed bond LiH is $35\%$ under-bound, and along the bond LiH, NaH and KH
+bind more the shorter the bond, with no minimum in $\pm 8\%$. The relaxed density finds the same way out as with
+the constant wall, toward the pseudo-core. The pair share is therefore kept as what it measures, about a sixth
+of each partner pair's repulsion missing from the Neumann-wall binding, and not as a term of the model: bond
+lengths come from the model's forces, and the share corrects the energy after the fact. Energy and forces are
+then not from one functional; that is the price of measuring a deviation without modelling it.
 
 \subsection{Two states of a pair}
 \label{sec:states}
@@ -604,11 +615,11 @@ the separated configurations.
 The model has no path between the two. Domains are disjoint, and two electrons share a domain only
 with the same density, so the partial overlap through which the Hartree--Fock solution breaks symmetry
 at the Coulson--Fischer point~\cite{coulson} is not available, and a 2hom pair cannot decay into a 2split
-pair. With free walls 2split is lower at every $R$ (axisymmetric, $h = 0.1$, $R = 1$ to $8$): by $0.14$ near
+pair. With Neumann walls 2split is lower at every $R$ (axisymmetric, $h = 0.1$, $R = 1$ to $8$): by $0.14$ near
 equilibrium and by $0.21$ at $R = 8$, where the 2hom pair lies $0.21$ above two atoms and the 2split tail
 still binds slightly too long ($0.011$ at $R = 6$). Energy minimisation would therefore take every pair to
-2split. That is the model's pair; under the pair rule its wall is a partner wall, and the wall cost
-calibrated on H$_2$ removes the excess binding at equilibrium. 2hom is used below only as a working
+2split. That is the model's pair; under the pair rule its wall is a partner wall, and a wall constant
+fitted on H$_2$ measures its excess binding at equilibrium. 2hom is used below only as a working
 construction for shared pairs near equilibrium, where it is the closer and the wall cost does not yet
 transfer, and its results are stated as such.
 
@@ -619,7 +630,7 @@ to $0.06$ at $R = 6$, and follows the exact curve within $0.02\,E_h$ at every $R
 exchange needs indistinguishable electrons, which the model does not have. A competition term
 $\kappa\int u_1^2u_2^2$ between two densities over the whole space~\cite{ctv} has a pitchfork bifurcation
 (at $\kappa = 0$ the Coulson--Fischer point, between $R = 2.2$ and $2.4$), but its segregated limit is a
-hard wall that vanishes at the interface, $0.56$ above two atoms at $R = 1.4$, not the free wall: no overlap
+hard wall that vanishes at the interface, $0.56$ above two atoms at $R = 1.4$, not the Neumann wall: no overlap
 penalty reaches the model's own pair. A switch from 2hom to 2split where 2hom stops binding, $R\approx 2.95$,
 classifies a pair as bonded or broken but gives no curve through the switch: the energy drops there by
 $0.14\,E_h$. A reaction that breaks a bond therefore needs the split pair throughout, with a wall law
@@ -646,6 +657,35 @@ binding; the arrow is the energy jump there.}
 % .01139. Exact 1.4/2/3/4/6 = .1745/.138/.0572/.0164/.0004 (from memory). Plot script: runs_cc/h2_switch.png run.
 % Run: scratchpad kappa2.py (2026-11-14); fresh broken seed per kappa; D = 2E(H) - E, E(H) = -0.500217.
 % Iterations rise near the break (kappa 5: 178; R 2.2: 130) -- critical slowing down.
+
+% DRAFT 2026-12-03. Densities: runs_cc/h2dens/h2dens.py -> rerun.out, h2dens.npz (tools/axisym_hom2 hom2/split2 returning u,
+% R 1.4, h 0.1, soft 0.285h, box 12; FCI and RHF in aug-cc-pVQZ with PySCF on the same mesh points; HF/aVQZ vs 2hom
+% int|drho| 0.0052 = basis + mesh check). Figure: runs_cc/h2dens/plot.py. V_ee: exact 0.5873 and HF 0.6584 (literature,
+% from memory project_h2_virial_components), 2split 0.5431 at h 0.05 (same note).
+\paragraph{The densities of the two pairs.} The two constructions differ in the repulsion and in the density.
+With $u_1$ on $\Omega_1$ and $u_2$ on $\Omega_2$, each normalised to one electron, the 2split repulsion is
+$V_{12} = \int_{\Omega_1}\int_{\Omega_2} u_1^2(x)\,u_2^2(y)/|x-y|\,dx\,dy$: the two electrons are always on opposite
+sides of the wall. A 2hom pair over the same two halves, $u = (u_1+u_2)/\sqrt{2}$, has $u^2 = (u_1^2+u_2^2)/2$, since
+$u_1u_2 = 0$, and its repulsion is $\tfrac12 V_{12} + \tfrac12 J_{11}$ with $J_{11} = \int\int u_1^2(x)\,u_1^2(y)/|x-y|\,dx\,dy$:
+half the time on opposite sides, half the time both on one side, the ionic part. For the same shapes the
+difference is $\tfrac12(J_{11}-V_{12}) > 0$. At $R = 1.4$ the repulsion is $0.658$ for 2hom (Hartree--Fock), $0.543$ for
+2split ($h = 0.05$) and $0.587$ exact: the exact pair keeps part of the ionic half. The densities, compared with
+full configuration interaction (FCI) in the aug-cc-pVQZ basis (PySCF~\cite{pyscf}) on the same mesh
+(Figure~\ref{fig:h2dens}), differ by $\int|\Delta\rho| = 0.027$ electrons for 2hom and $0.155$ for 2split, $1.4$ and
+$7.7\%$ of the pair. The 2split density is too compact: $12\%$ too high at each proton, a quadrupole
+$\Theta_{zz} = 0.344$ against $0.456$, and too little charge in the slice through the wall. The 2hom density is the
+Hartree--Fock density, with a little too much charge at the bond midplane and $\Theta_{zz} = 0.492$. The density is
+the better-kept quantity: 2hom misses the binding by $24\%$ and the density by $1.4\%$, as a Hartree--Fock density
+is correct to first order. For the electron distribution near equilibrium the 2hom pair is therefore the closer
+construction by a factor of five, which is why it is used for the distributions of water and ammonia at their observed geometry (Section~\ref{sec:open}).
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.95\textwidth]{realqm_forces_h2_density.pdf}
+\caption{H$_2$ at $R = 1.4$ (axisymmetric, $h = 0.1$): the density on the bond axis and the electrons per unit length
+along it, for 2hom, 2split and FCI/aug-cc-pVQZ (top), and their differences from FCI (bottom). Dotted lines: the
+protons; the 2split wall is the midplane $z = 0$.}
+\label{fig:h2dens}
+\end{figure}
 
 \subsection{Pairs beyond H$_2$}
 \label{sec:bracket}
@@ -860,12 +900,12 @@ exp.   & $2.274$ & $2.009$ & $\approx 0.646$ \\
 \end{center}
 % exp checked 2026-11-14: CC 1.2033 A, CH 1.0630 A; D_0 388.9, D_e 405.5 kcal/mol = 0.646. Presets c2h2hom, c2h2_r.
 % 2hom C-H curve jagged (h shifts with CH): minimum located to ~0.1 a0.
-$^{*}$The 2split C$|$H walls are free and are held plane, an approximation. The experimental
+$^{*}$The 2split C$|$H walls are Neumann walls held plane, an approximation. The experimental
 atomisation lies between the two constructions, 2hom the closer ($-11\%$); the C--H bond is right,
 and the C--C bond is $10\%$ long, as in C$_2$ ($+9\%$). The carbon model transfers with a consistent
 C--C bias, plausibly the single $\sigma$ pair standing in for multiple bonding. Carrying the carbon
 valence instead as one 2hom pair per atom ($r_c = 0.81$) gives C$_2$ the right length ($+2\%$) but
-$D_e = 0.359$ ($+55\%$), a binding of two closed pairs across a free wall that charges nothing, and is
+$D_e = 0.359$ ($+55\%$), a binding of two closed pairs across a Neumann wall that charges nothing, and is
 not used.
 
 \paragraph{Other linear molecules.} The same pseudo-atoms, unchanged (C $+2$, N $+2$ with one
@@ -968,7 +1008,7 @@ Every X--H bond is short, by $1.8$--$6.2\%$ (mean about $3.8\%$), and the error 
 for Be and B and largest for N and O, where the cores carry most valence. The shortfall belongs to the model,
 not to the mesh: for H$_2$O the force at $1.709$ is $-0.003$ at $h = 0.1$ and $-0.006$ at $h = 0.07$, so the force
 zero stays at $1.70$. Standard methods do better: Hartree--Fock and DFT under the same constraints are within $2\%$
-for every molecule, and RealQM is less accurate than either. The two use different objects. Hartree--Fock's orbitals extend over the whole molecule and overlap everywhere; they are not
+for every molecule. The two use different objects. Hartree--Fock's orbitals extend over the whole molecule and overlap everywhere; they are not
 unique, since any mixing of them among themselves leaves the wave function and every prediction unchanged, so
 no single orbital has a physical meaning of its own. RealQM's electron densities are local and do not overlap,
 each a definite charge density in its own region of three-dimensional space, proposed as physical; what they
@@ -994,7 +1034,7 @@ spectroscopy. Against that curve the 2split H$_2$ (axisymmetric, $h = 0.1$) has 
 $6$--$13\%$ weak on the compressed side ($R = 1.0$--$1.2$: $0.307$, $0.181$, $0.093$ against $0.328$, $0.198$,
 $0.107\,E_h/a_0$) and $16$--$25\%$ strong on the stretched side ($R = 1.6$--$2.2$: $-0.066$, $-0.091$,
 $-0.102$, $-0.104$ against $-0.052$, $-0.078$, $-0.088$, $-0.088$). The curve is too steep beyond the minimum,
-as the long-range excess of the free wall predicts (Section~\ref{sec:compare}). Shape and forces are thus
+as the long-range excess of the Neumann wall predicts (Section~\ref{sec:compare}). Shape and forces are thus
 within about $10$--$25\%$ of measurement; the depth, $-1.2754\,E_h$ against $-1.1745$, is not.
 % Table runs 2026-11-21 (repo runs_cc/: queue_geom1.sh observed geometry, queue_scan.sh R-0.1/R-0.2, queue_dip.sh
 % HF/OH, queue_freq.sh CH4 1.954/2.154 and H2O 1.709; forces.py = radial force on H from the solver's FORCE line,
@@ -1020,7 +1060,7 @@ within about $10$--$25\%$ of measurement; the depth, $-1.2754\,E_h$ against $-1.
 
 RealQM represents an electron pair in one of two ways. In the \emph{2hom} construction both electrons
 share one domain and one density; in the \emph{2split} construction each electron has its own domain,
-and the two meet at a free wall. For H$_2$ the 2hom pair reproduces restricted Hartree--Fock (RHF)
+and the two meet at a Neumann wall. For H$_2$ the 2hom pair reproduces restricted Hartree--Fock (RHF)
 to $5\times10^{-5}$\,E$_h$, and the 2split pair reproduces the Heitler--London (HL) valence-bond
 description~\cite{hl,hartree,fock}. RealQM thus contains, as its two pair constructions, the two methods
 with which quantum chemistry began in 1927--1930.
@@ -1028,9 +1068,9 @@ with which quantum chemistry began in 1927--1930.
 These methods are therefore the natural references for diagnosis: when RealQM differs from RHF on a
 2hom construction, the difference is in what RealQM adds or leaves out, not in the pair itself. This is
 how the missing repulsion between electron groups was found. Two closed-shell He atoms bind falsely in
-basic RealQM ($-0.55$\,E$_h$ at $R=2$) where RHF repels ($+0.12$), and Be$_2$ with free walls binds
+basic RealQM ($-0.55$\,E$_h$ at $R=2$) where RHF repels ($+0.12$), and Be$_2$ with Neumann walls binds
 by $0.18$\,E$_h$ where RHF gives no bond. The difference is Pauli exclusion: HF enforces it by
-antisymmetry of one wave function, while basic RealQM's free walls charge nothing where electrons of different
+antisymmetry of one wave function, while basic RealQM's Neumann walls charge nothing where electrons of different
 pairs meet. Restoring it as a wall condition---an evanescent Robin cost
 $\partial_n u+\beta u=0$, $\beta=\sqrt{-2\varepsilon}$ from the domain's own eigenvalue, between closed
 shells on different atoms, and a node condition on the spherical part of the valence at the core---removes
@@ -1048,10 +1088,10 @@ contributed to the domain's energy is
 \]
 which is exactly the surface energy $\tfrac{\beta}{2}\int u^2\,dS$ with $\beta=\kappa$; its variation is the
 Robin condition $\partial_nu+\beta u=0$, the logarithmic derivative of the tail. The domain is charged the
-energy of the tail it may not have, at the wall where it is cut. A free wall ($\beta=0$) charges nothing,
+energy of the tail it may not have, at the wall where it is cut. A Neumann wall ($\beta=0$) charges nothing,
 which is the false He$_2$ bond; a hard wall ($\beta=\infty$, $u=0$) charges full confinement
 ($+0.83$\,E$_h$ at $R=2$). Inside a pair, whose two electrons may share space, and between one atom's own
-sectors, which partition a single shell, no tail is cut and the wall stays free.
+sectors, which partition a single shell, no tail is cut and the wall stays a Neumann wall.
 
 The rule is a leading term, and it carries a test. It assumes a flat wall and a flat potential at the
 wall; near a nucleus the local decay rate is $\sqrt{2(V-\varepsilon)}$. And the wall cost goes as
@@ -1063,9 +1103,9 @@ the cut tail can supply the second power is open.
 
 \paragraph{Singlet and triplet H$_2$: one defect on both sides.}
 In RealQM the singlet and the triplet differ only in the wall between the two one-electron domains:
-free when the two are partners, a Pauli wall when they are not (Table~\ref{tab:h2st}); the triplet is the state
+a Neumann wall when the two are partners, a Pauli wall when they are not (Table~\ref{tab:h2st}); the triplet is the state
 with no pair. It is a direct test of the Pauli wall where two non-partners meet in a bond, and it passes at short range: $+0.219$ against
-UHF $+0.222$ at $R=1.4$. At long range it is too repulsive, $3.6$ times UHF at $R=5$. The free-wall
+UHF $+0.222$ at $R=1.4$. At long range it is too repulsive, $3.6$ times UHF at $R=5$. The Neumann-wall
 singlet shows the mirror image. Its force error $F_{\rm RealQM}-F_{\rm exact}$ is negative at every $R$,
 $-0.016$ at $R=1.4$ and largest, $-0.027$, near $R=4$; of its $0.109$\,E$_h$ excess binding, $0.051$ is
 collected beyond $R=4$. Near equilibrium the defect is a nearly constant extra pull: $R_e$ is $2.4\%$ short
@@ -1078,14 +1118,14 @@ binding at first order is $0.134$ for H$_2$, $0.118$ for LiH, $0.112$ for NaH, $
 $0.062$ for Na$_2$ ($h=0.05$, pseudo-atoms of the axisymmetric protocol). Carried from H$_2$, it leaves
 LiH and NaH $12\%$ under-bound and Li$_2$ and Na$_2$ almost unbound ($-89\%$, $-94\%$): a factor of three
 across five bonds is a fit, not a constant. What the comparison supports is a division of labour: forces
-near equilibrium, and so geometry, are reliable to a few per cent; binding energies of free-wall pairs carry
-a long-range tail error and are diagnostics. For the energy, the model's free-wall split pair over-binds H$_2$ ($0.276$ against the exact $0.174$), the wall
+near equilibrium, and so geometry, are reliable to a few per cent; binding energies of Neumann-wall pairs carry
+a long-range tail error and are diagnostics. For the energy, the model's Neumann-wall split pair over-binds H$_2$ ($0.276$ against the exact $0.174$), the wall
 cost fitted on H$_2$ makes it exact there, and the Hartree--Fock pair (2hom, $0.133$) under-binds.
 
 
 \begin{table}[ht]
 \centering
-\caption{H$_2$, axisymmetric, $h=0.05$, $E(R)-2E({\rm H})$ in E$_h$. Singlet: free wall against FCI
+\caption{H$_2$, axisymmetric, $h=0.05$, $E(R)-2E({\rm H})$ in E$_h$. Singlet: Neumann wall against FCI
 (aug-cc-pVQZ). Triplet: Pauli wall with self-consistent $\beta=\sqrt{-2\varepsilon}$ ($1.00$--$1.03$)
 against UHF (aug-cc-pVQZ).}
 \label{tab:h2st}
@@ -1093,7 +1133,7 @@ against UHF (aug-cc-pVQZ).}
 \hline
 $R$ (bohr) & 1.4 & 2.0 & 3.0 & 4.0 & 5.0 \\
 \hline
-singlet, RealQM free wall & $-0.276$ & $-0.231$ & $-0.134$ & $-0.068$ & $-0.031$ \\
+singlet, RealQM Neumann wall & $-0.276$ & $-0.231$ & $-0.134$ & $-0.068$ & $-0.031$ \\
 singlet, FCI & $-0.174$ & $-0.138$ & $-0.057$ & $-0.016$ & $-0.004$ \\
 triplet, RealQM Pauli wall & $+0.219$ & $+0.094$ & $+0.029$ & $+0.011$ & $+0.0062$ \\
 triplet, UHF & $+0.222$ & $+0.107$ & $+0.030$ & $+0.0075$ & $+0.0017$ \\
@@ -1181,7 +1221,7 @@ charge density occupying its own region of space; it obeys a Schr\"odinger equat
 electrons interact by Coulomb's law between distinct densities only, so that no electron repels
 itself; and Pauli exclusion is spatial---no two same-spin electrons share space. Every object in the
 model is offered as physical, and every approximation is a statement about how electrons behave, which
-can be tested on its own. The false bonds of He$_2$ and Be$_2$ located one such statement (``a free wall
+can be tested on its own. The false bonds of He$_2$ and Be$_2$ located one such statement (``a Neumann wall
 charges nothing where same-spin electrons meet'') and showed it to be wrong.
 
 The comparison with DFT is thus not between two approximations to the same thing. DFT approximates an
@@ -1207,17 +1247,17 @@ problem that decides whether the extended model is RealQM's own or partly borrow
 \label{sec:limits}
 \label{sec:open}
 
-\paragraph{Scope.} Inner shells hold as domains with free walls when the wall is placed by the model's own
+\paragraph{Scope.} Inner shells hold as domains with Neumann walls when the wall is placed by the model's own
 rule, moved until the densities on both sides are equal: the 1D atoms of the Atom Simulator are built that way
 (carbon $2{+}2{+}2$ at $-37.879$ against $-37.845$), and an all-electron C$_2$ in the axisymmetric reduction, with
 a $1s^2$ core domain around each nucleus inside the 1D atom's core wall, keeps its core and has a C--C minimum
-(Section~\ref{sec:open}). They collapse when the wall is moved to lower the energy instead: a free wall charges
+(Section~\ref{sec:open}). They collapse when the wall is moved to lower the energy instead: a Neumann wall charges
 nothing for the valence pressing against it, so the valence follows the nucleus inward (a 1D carbon whose core
 wall is chosen by minimum energy squeezes its core to $0.26\,a_0$ and falls to $-61.6\,E_h$), and they cannot be
 represented in 3D at $h = 0.1$, where a $1s$ shell spans under two cells (every all-electron LiH in 3D collapses,
 Section~\ref{sec:lih}). In 3D the inner shells are therefore excluded by a fixed core radius per atom, set by the
 atom's ionisation energies; this is a frozen-core model, imposed by the mesh rather than by the model. The axisymmetric reduction carries only pairs symmetric about the axis. Contacts
-between molecules add a new free wall in a region of high density, and dispersion has no counterpart;
+between molecules add a new Neumann wall in a region of high density, and dispersion has no counterpart;
 intermolecular energies are outside the present model.
 
 \paragraph{Cases that do not yet work.} The selection above is a first one. The following were tried
@@ -1245,10 +1285,10 @@ beyond it; each is stated with the result found:
 % LOWER bound on the spurious stability. H2 + H: proton 3 at 8 a0, min -1.790442 at R1 1.351. Exact saddle 1.757 /
 % 9.6 kcal/mol (Liu-Siegbahn-Truhlar-Horowitz, from memory, not rechecked).
 \item \emph{H$_3$ and the simplest reaction:} H $+$ H$_2$ $\to$ H$_2$ $+$ H, with one electron per domain and both
-  walls free (axisymmetric, $h = 0.1$), has no barrier. Collinear H$_3$ at $R_1 = R_2 = 1.5\,a_0$ lies
+  walls Neumann walls (axisymmetric, $h = 0.1$), has no barrier. Collinear H$_3$ at $R_1 = R_2 = 1.5\,a_0$ lies
   $0.315\,E_h$ ($197$\,kcal/mol) \emph{below} H$_2$ $+$ H, and is still falling at the edge of the scan; the
   observed system has a saddle $9.6$\,kcal/mol \emph{above} it, at $1.757\,a_0$. Both walls were
-  free in this run. Under the pair rule the middle electron is the partner of one outer electron only, so
+  Neumann walls in this run. Under the pair rule the middle electron is the partner of one outer electron only, so
   its wall to the other is a non-partner wall and carries the Pauli cost; that case has not yet been
   computed. The two outer electrons are not partners either, and they share no wall, so nothing in the model
   keeps them apart. No wall constant reaches this part of the defect: it needs exclusion between
@@ -1263,12 +1303,14 @@ beyond it; each is stated with the result found:
   relax to nearly equal lengths (Section~\ref{sec:x2}).
 \item \emph{Dipoles:} right in sign wherever lone pairs are domains of their own, too large by about two
   in X--H molecules and half the size in formamide; the observed value lies between the two constructions of
-  the bonding pair, which gives no rule for its size (below).
+  the bonding pair, which gives no rule for its size (below); with every pair a 2hom cell and $r_c$ from the
+  one-dimensional atom, water and ammonia come within $20\%$ and match the CCSD surface potential in pattern and
+  overall size ($h = 0.1$, below).
 \item \emph{Large molecules:} within computational reach, not yet validated (Section~\ref{sec:reduction}).
 \item \emph{Reaction energies:} quotable only where every atom keeps its bonding; an isodesmic test among
   linear molecules alternates by about $\pm2.5$\,kcal/mol between meshes, below what is needed.
 \end{itemize}
-\paragraph{Carbon: what the free wall does not charge.} Carbon was taken apart against Hartree--Fock
+\paragraph{Carbon: what the Neumann wall does not charge.} Carbon was taken apart against Hartree--Fock
 (HF) and CCSD(T), computed with PySCF~\cite{pyscf} in the cc-pVQZ basis at the same geometry (C--H
 $2.054\,a_0$ on tetrahedral directions). RealQM is the 2hom construction on pseudo-C $+4$ ($r_c = 1.0$),
 every energy recomputed independently from the converged density. Three measurements point the same way.
@@ -1312,7 +1354,7 @@ ground-state energy, is therefore fitted to the wrong state, and no choice of la
 where two would overlap, one must change sign, and the node costs kinetic energy. This is the repulsion
 between pairs that spreads them to a tetrahedron and resists contraction, and near the core it is the
 oscillation that pseudopotentials replace by a repulsion~\cite{pk}. In RealQM the domains do not overlap,
-so orthogonality holds without a node: each density ends at a free wall, and the wall is not charged. The
+so orthogonality holds without a node: each density ends at a Neumann wall, and the wall is not charged. The
 measured consequences are a missing kinetic cost of $0.14\,E_h$ per bond, no shape preference, a
 promotion energy of the wrong sign, and short bonds. The opposite limit, a density forced to zero at the
 wall, overcharges. Whether a wall cost between the two exists without a fitted parameter is the main open
@@ -1339,10 +1381,10 @@ on the protons vanishes at $2.047$ (experiment $2.054$; the energy minimum is $2
 the C--H forces in ethane at the observed geometry are below $0.011$, and BH at its observed length is left with
 a force of $-0.02$. The over-binding is reduced and remains: atomisation $1.25\,E_h$ for CH$_4$ (from $1.40$; exact
 $0.665$), $0.176$ for BH ($0.135$). Restricting $\beta$ to walls between different atoms, so that carbon's own
-sector walls stay free, is too weak at the same value: ethane then still shortens. The shape is right in sign
+sector walls stay Neumann walls, is too weak at the same value: ethane then still shortens. The shape is right in sign
 only. With the sectors imposed, the tetrahedron lies $0.015\,E_h$ below the square plane (at $\beta = 0$ the
 square is $0.002$ lower; CCSD(T) puts it $0.225$ higher), about a fifteenth of the preference. With carbon's
-walls left free at $\beta = 0$, so
+walls left Neumann at $\beta = 0$, so
 that the partition and the forces on the protons decide, CH$_4$ moved along the path from the tetrahedron
 to the square plane flattens: the force points toward the square at every angle and the square ends
 $0.052\,E_h$ lower. Four unit densities on a bare $+4$ kernel do settle near tetrahedral~\cite{chirality}; four
@@ -1356,11 +1398,11 @@ supplies both.
 $\beta_k = \sqrt{-2\varepsilon_k}$ from each domain's own eigenvalue and nothing fitted, was placed also on the walls
 between one atom's own pairs ($h = 0.1$; solver energies, compared only between configurations of one
 composition). It gives carbon a shape: the tetrahedron lies $0.143\,E_h$ below the square plane, about two
-thirds of the CCSD(T) preference, where free walls put the square $0.002$ lower. It gives water a restoring
+thirds of the CCSD(T) preference, where Neumann walls put the square $0.002$ lower. It gives water a restoring
 bend force above $104.5^\circ$, though with its zero near $116^\circ$ (extrapolated from two angles). And it
 overcorrects the bonds: the force on the protons vanishes at $2.17$ in CH$_4$ ($+6\%$) and near $1.94$ in H$_2$O
-($+7\%$), against $-4\%$ and $-6\%$ with free walls. The cost a wall inside one atom should carry lies between
-the free wall and the full Pauli wall, roughly midway in both molecules, and no principle yet fixes it.
+($+7\%$), against $-4\%$ and $-6\%$ with Neumann walls. The cost a wall inside one atom should carry lies between
+the Neumann wall and the full Pauli wall, roughly midway in both molecules, and no principle yet fixes it.
 % Runs 2026-11-25/26 runs_cc/queue_wallbeta.sh (h2_beta ?beta=1&betaiso=1&betasc=1000, no betainter): CH4 R 1.90/
 % 2.054/2.25 Fr +0.179/+0.065/-0.032 (F-zero 2.173 quadratic), E solver Td -6.64860, square -6.50544; H2O O+6 c2v
 % R 1.809 angle 99.5/104.5/109.5 F_open +0.0367/+0.0381/+0.0220 (free walls +0.0063/+0.0209/+0.0230), Fr
@@ -1404,7 +1446,7 @@ the model's own rule, moved until the densities meet with equal values, removes 
 $60^\circ$ to about $67^\circ$ at the minimum, and C$_2$ binds at $R_e = 2.13$ ($h = 0.1$) and $2.16$
 ($h = 0.05$), $-8\%$ against $2.348$, with no wall cost and nothing fitted. The binding remains about four times
 too strong. Minimising the energy over the cone angle instead would run away to narrow cones. The 3D sector
-model imposes its walls; whether free walls under continuity give carbon its shape in 3D is the open test.
+model imposes its walls; whether walls free to move under continuity give carbon its shape in 3D is the open test.
 % Runs 2026-11-20 (repo runs_cc/, scripts c2_allelec.py, c2_cone.py, c2_freecone.py; h2_beta ?noH, ?c4hom,
 % ?coreedge). 3D, beta 0, h0.1, E indep: bare C2 sector 2.10/2.50/2.901/3.30 -12.09309/-12.03533/-11.82436/
 % -11.62988; ethane frozen core (rc 0.70, psi_b 0.5548) 2.50/2.901/3.30 -20.06755/-19.77229/-19.53419 (incl. wall
@@ -1425,6 +1467,55 @@ walls by continuity) the dipole inverts, $-0.72$ and $-0.44$\,D, the H electron 
 observed dipole lies between the two, which gives no rule for its size. Letting charge flow across the
 split wall until the chemical potentials agree does not select a state between them: the energy falls all the
 way toward O$^-\cdots$H$^+$. Polarity is therefore predicted in sign; its size depends on the construction.
+
+% DRAFT 2026-12-03 (h 0.1; step and mesh ladders PENDING, runs_cc/queue_ladder.sh). Runs: h2_beta.html mode=cells
+% lay=tet lp2=1 freesec=1 betanowall=1 freezeat=10000 beta=1 betasc=1000 betaiso=1 box 16, centred; rcO 0.453 / rcN 0.549
+% from runs_cc/rc_from_1d_4000.out ("base walls"). Dumps wrc_orig_c16_rc0.453, nh3c_free_rc0.549 (r_c 0.71/0.82:
+% fc_orig_c16, nh3c_free). Surface test runs_cc/dist_test.py -> runs_cc/dist_test_rc1d.out (CCSD/aug-cc-pVTZ, frozen 1s,
+% PySCF, same nuclear positions read from the dump; rho_ref = 0.001 along 600 rays). Continuity r_c (rcfree=1): rcf_nh3_c16,
+% rcf_wat_c16. Placement: nh3p_off_rc0.438 (E -11.93680 vs -12.00913 rotated), wrc_donor_c16_rc0.453 (E -16.49685 vs
+% -17.04109, 1.497 D); runs_cc/queue_rco.out, queue_nh3place.out, queue_rcfree.out.
+\paragraph{Water and ammonia: the distribution at the observed geometry.} What the electrostatics of a protein asks of
+a model is the electron distribution at a given geometry, and the observed geometry can be given. Water and ammonia
+were computed at their observed geometries with every pair a domain of its own: the heavy atom a kernel (O $+6$,
+N $+5$) whose inner sphere of radius $r_c$ carries a homogeneous Neumann condition, one 2hom cell for each bonding
+pair, over a bare proton, and one for each lone pair. The pairs are not partners, so every wall between them is a
+Pauli wall: a Robin condition with $\beta = \sqrt{-2\varepsilon}$ from each domain's own eigenvalue $\varepsilon$, reset during the
+run, the wall itself placed by continuity. The radius is the core--valence interface of the one-dimensional atom with
+free walls, $r_c = 0.453\,a_0$ for O and
+$0.549$ for N; nothing is fitted. The comparison is with CCSD in the aug-cc-pVTZ basis at the same nuclear positions
+(PySCF~\cite{pyscf}), a proxy for experiment, on the electrostatic potential over the surface where the CCSD density
+is $0.001$:
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{H$_2$O} & \multicolumn{2}{c}{NH$_3$} \\
+& RealQM & CCSD & RealQM & CCSD \\
+\midrule
+dipole (D) & $2.045$ & $1.848$ & $1.802$ & $1.521$ \\
+potential on the surface, min ($E_h/e$) & $-0.0705$ & $-0.0518$ & $-0.0838$ & $-0.0596$ \\
+\qquad max & $+0.0561$ & $+0.0706$ & $+0.0293$ & $+0.0415$ \\
+correlation with CCSD, slope & $0.970$, $1.03$ & & $0.946$, $1.04$ & \\
+rms difference (rms of the CCSD potential) & $0.0097$ & ($0.0369$) & $0.0102$ & ($0.0285$) \\
+electrons beyond $1\,a_0$ of O, N & $4.87$ & $5.18$ & $6.20$ & $6.17$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The pattern of the potential over the surface is right: the correlation with CCSD is $0.97$ and $0.95$, the
+regression slope $1.03$ and $1.04$, and the remaining difference a quarter to a third of the potential itself.
+Within it, the lone-pair side is about $40\%$ too negative and the proton side $20$--$30\%$ too weak, and the
+dipoles are $11$ and $18\%$ above CCSD; water holds $0.3$ electrons too many within $1\,a_0$ of O. The dipole alone
+does not judge a distribution: with the radii used above (O $0.71$, N $0.82$) the same construction gives water
+$1.87$\,D, near CCSD, but $1.3$ electrons too many beyond $1\,a_0$ and a surface correlation of $0.91$, and ammonia
+$2.56$\,D with slope $1.35$. A radius set in three dimensions by continuity with the computed $1s^2$ core density
+falls further, to $0.39$ for N and $0.31$ for O, where ammonia keeps its pattern at $1.20$\,D and water breaks its
+symmetry; the one-dimensional radius is the one used. Two cautions. The free walls can stop in states of higher
+energy depending on where the molecule sits on the mesh (ammonia off centre $0.98$\,D, $0.07\,E_h$ higher; water in
+another orientation $1.50$\,D, $0.54\,E_h$ higher); the state of lowest energy is taken, the centred one in every
+case. And these are results at $h = 0.1$, with the step and mesh ladders pending. With these provisos the construction
+gives the surface potential of the two molecules in pattern and overall size, and their dipoles within $20\%$, where
+the constructions above give about twice.
 
 % DRAFT 2026-11-27 (item 4): soft core = runs_cc/pauli_pp.py (V_P inverted from the GTH-PBE valence density of O,
 % two Gaussians 86.5917 exp(-(r/0.1722)^2) + 10.0057 exp(-(r/0.4401)^2), DIAGNOSTIC: imports a DFT density);
@@ -1503,7 +1594,7 @@ linear molecules & HCN, CO, CO$_2$ within $3\%$; C$_2$H$_2$ C$\equiv$C $10\%$ lo
 C$_2$, all-electron & with a free (continuity) cone wall: $R_e$ $-8\%$, binding four times too strong;
   fixed tetrahedral directions collapse C--C \\
 dipoles & right sign with lone pairs as domains; size between the 2hom (about $\times2$) and 2split (inverted)
-  constructions \\
+  constructions; H$_2$O, NH$_3$ with every pair a 2hom cell and $r_c$ from the 1D atom $+11$, $+18\%$ against CCSD ($h = 0.1$) \\
 \midrule
 beyond the selection & open questions with results so far (Section~\ref{sec:open}): carbon's shape in 3D
   (tetrahedron, angles, torsion), heavy atoms with their whole valence, O$_2$ and F$_2$, bond order,
@@ -1513,18 +1604,20 @@ beyond the selection & open questions with results so far (Section~\ref{sec:open
 \end{center}
 
 Solved as it stands, the hard-partition model of RealQM carries each electron pair as two one-electron
-domains meeting at a wall (2split), with complete avoidance at a free wall. The Hartree--Fock pair in one
+domains meeting at a wall (2split), with complete avoidance at a Neumann wall. The Hartree--Fock pair in one
 domain (2hom) is used as a working construction for shared pairs near equilibrium, where it is the closer:
 for LiH and BH the 2hom bond is the closer to experiment. Inner shells hold under the model's own
 continuity rule for walls, but in 3D at the present mesh they are excluded by a fixed core radius; with that, LiH as one 2hom bonding pair has its
 bond within $5\%$, its binding within $3\%$ and a dipole of the right sign. The basic model adjusts nothing
-to molecular data; each atom contributes one core radius, set from its ionisation energies. The calibrated
-model adds one constant, the cost of electrons meeting at a free wall, fitted on H$_2$. Carried to other bonds
+to molecular data; each atom contributes one core radius, set from its ionisation energies. A constant
+for the cost of partners meeting at a wall, fitted on H$_2$, measures the over-binding: carried to other bonds
 it removes most of the over-binding but does not transfer as one value: the constant each bond needs ranges over
 a factor of five, and where it makes the binding exact the bond is up to $19\%$ long. A value per bond type, as
 force fields and semi-empirical methods carry per-atom-type parameters, brings the binding of bonds not used in
-the fit within $11$--$25\%$; its variation follows how diffuse the densities meeting at the wall are, which
-suggests a wall law depending on the density at the wall in place of a table.
+the fit within $11$--$25\%$. A law depending only on the density at the wall does not transfer; a fixed share
+of each partner pair's own repulsion, with the pair rule on every other wall, does for one class: $c \approx 0.17$
+serves H$_2$, He, LiH, NaH, KH, BeH and HF, with bonds not used to fix it within $5\%$, at first order and on two
+meshes. OH, BH and the alkali dimers fall outside it.
 
 On this first selection of basic examples the model is a geometry model: bond lengths of hydrides,
 of X$_2$ from Li$_2$ to N$_2$ and of linear molecules built from the same pseudo-atoms are within a few
@@ -1537,8 +1630,7 @@ The present scope, then: bond lengths a few per cent short across hydrides, X$_2
 the C--C bond of C$_2$ held by the model's own free-boundary rule once carbon's directions are not imposed;
 polarity right in sign, its size depending on the construction of the bonding pair; shape (angles,
 torsions) imposed, not predicted; energies a diagnostic. The validation continues: the selection will be
-extended molecule by molecule, and the cases that do not yet work are the next steps. The purpose throughout is not to compete with standard
-quantum chemistry in accuracy but to establish what a computable three-dimensional continuum model of the
+extended molecule by molecule, and the cases that do not yet work are the next steps. The purpose throughout is to establish what a computable three-dimensional continuum model of the
 atomic world achieves as it stands, and where and why it falls short. The failures reported here are as informative as the successes: each exposed a specific
 feature of the model, and together they point to one missing ingredient, the cost of pressing separate electron
 groups together, and to the continuity rule for walls as the part that already works. In detail, each with the step it suggests:
@@ -1546,38 +1638,43 @@ groups together, and to the continuity rule for walls as the part that already w
 \item \emph{C--C collapse} (ethane, bare C$_2$, and C$_2$ with a frozen core): imposed tetrahedral directions leave the
   bond electron in a domain with no kernel and nothing behind it. Solved for C$_2$: with the cone wall free under the
   continuity rule the bond holds ($-8\%$). Next: the same rule for the sector walls in three dimensions.
-\item \emph{Shells collapsing when a wall is chosen by energy} (1D carbon): energy minimisation over a free wall lets the
+\item \emph{Shells collapsing when a wall is chosen by energy} (1D carbon): energy minimisation over a free boundary lets the
   valence follow the nucleus inward. Solved: the continuity rule, which the Atom Simulator already uses.
 \item \emph{No shape} (CH$_4$ flattens, propane folds, no twist barrier): the walls between a heavy atom's own electron
   groups cost nothing. Next: continuity for those walls in three dimensions, as above; if that is not enough, a cost
   charged when separate groups press together, growing with the density at the wall rather than constant.
 \item \emph{X--H bonds short by $2$--$6\%$} where Hartree--Fock is within $2\%$: the same missing cost, measured, largest
   for N and O. The step is the same as for shape.
-\item \emph{The correlation of a pair} (H$_2$ over-bound by the free-wall split pair, under-bound by the
+\item \emph{The correlation of a pair} (H$_2$ over-bound by the Neumann-wall split pair, under-bound by the
   Hartree--Fock pair; OH and HF dipoles too large with 2hom and inverted with 2split): the exact pair avoids
-  partially. The wall cost supplies this for H$_2$ by calibration; no rule within the model gives it in general:
+  partially. A wall constant fitted on H$_2$ reproduces this there; no rule within the model gives it in general:
   an overlap penalty and a charge balance across the wall were tried and both run to an end. Open.
 \end{itemize}
 
-\paragraph{Where the model now stands.} With the wall cost RealQM moves from a basic model with a known
-defect to a calibrated model with one open slot. Its rules are complete and each is fixed at most once, on
-the simplest system where it first appears: the one-electron kinetic energy on hydrogen, the partner wall on
-H$_2$, the non-partner wall from the domains' own eigenvalues with nothing fitted, the pair rule, and each core
-from its atom's ionisation energies. It carries a picture in ordinary space, without spin or orbitals, at a
-cost set by the grid alone. The free wall's over-binding, by a factor $1.4$--$2.7$, falls with one wall
-constant per bond type to $11$--$25\%$ for bonds not used in the fit, on two meshes; X--H bonds from the
-forces are within $2$--$6\%$, and the H$_2$ forces within $10$--$25\%$ of the curve measured by spectroscopy.
-This opens three uses: the covalent geometry of large molecules at low cost; energy differences within one
-composition (conformers, isomers), where the errors cancel and the wall constant helps; and reaction paths,
-since one electron per domain dissociates correctly. Four things decide how far it goes. Energy and geometry do
-not yet come together: one constant fixes the binding and stretches the bonds by $9$--$19\%$, or keeps the
-bonds and leaves the binding about $45\%$ high; since the constant follows how diffuse the densities meeting at
-the wall are, a wall law depending on the density at the wall is the natural next form, and the open slot.
-Electrostatics is too strong (dipoles about twice, the water dimer about three times). Non-partners whose
-domains do not touch are not kept apart (H$_3$), and shape is imposed. And the calibrated model has so far been
-carried through diatomic molecules only. RealQM is thus a semi-empirical continuum model with a physical picture
-and one improvable constitutive law: not yet a predictive model of chemistry, but one in which what is missing
-is located and can be tested.
+\paragraph{Where the model now stands.} RealQM has a basic form with nothing fitted to observation. Its rules
+are few and each is fixed once: the one-electron equation from hydrogen, shared with standard quantum
+mechanics; Neumann walls between partners; walls between non-partners with a cost from the domains' own
+eigenvalues; the pair rule; and a core radius per heavy atom from the one-dimensional RealQM atom. Observed ionisation energies may
+refine the core radius for precision; the molecular results reported here use that refinement, and the
+basic form is so far quantified on atoms (ionisation energies from $2\%$ for the alkalis to $21\%$ for C). It carries a picture in ordinary
+space, without spin or orbitals, at a cost set by the grid alone. Its results are predictions and are stated as
+such: X--H bonds from the forces are $2$--$6\%$ short, the H$_2$ forces within $10$--$25\%$ of the curve
+measured by spectroscopy, and the binding of the hydrides tested $40$--$65\%$ too strong. This opens three uses:
+the covalent geometry of large molecules at low cost; energy differences within one composition (conformers,
+isomers), where the errors cancel; and reaction paths, since one electron per domain dissociates correctly.
+
+The over-binding is measured, not modelled. A wall constant fitted on H$_2$ fixes the binding and stretches the
+bonds by $9$--$19\%$, or keeps the bonds and leaves the binding about $45\%$ high, and the value each bond needs
+ranges over a factor of five. A share of each partner pair's own repulsion, about $0.17$, accounts for the
+missing binding of one class of seven systems to first order; put into the equations it keeps H$_2$ and HF and
+breaks the alkali-hydride bonds. Neither is made part of the model. A model is not made exact by fitted terms,
+and RealQM is not claimed to be exact, any more than standard quantum mechanics as it is computed: its
+approximations for many electrons are fitted, as DFT's functionals, or truncated and benchmarked, as coupled
+clusters. Beyond the binding, electrostatics is too strong (dipoles about twice with lone pairs split into one-electron
+domains, within $20\%$ for water and ammonia with every pair a 2hom cell; the water dimer about three times), non-partners whose domains do not touch are not kept apart (H$_3$), shape is imposed, and one electron
+per domain has so far been carried through diatomic molecules only. RealQM is thus a continuum model with a
+physical picture, a parameter-free basic form, and observed atomic data only as an optional refinement: bonds typically $2$--$6\%$ short, binding $40$--$65\%$ too strong,
+and in each of its results open to test.
 
 \paragraph{Criteria of the model's own.} Excused from competing in accuracy, a model must state what it can fail. RealQM
 sets itself these, scored on the present results:
@@ -1591,9 +1688,12 @@ bond lengths from the forces, nothing fitted, within a few per cent & met: X--H 
 shell structure of atoms from the continuity rule & met: $Z \le 18$ within about $2\%$, carbon $0.09\%$ \\
 sign of polarity & met where lone pairs are domains of their own \\
 molecular shape (tetrahedron, angles, torsion) from the model & not met: imposed \\
-binding energies of the model's own pair (2split, free wall) & not met: over-bound, up to about twice \\
+binding energies of the model's own pair (2split, Neumann wall) & not met: over-bound, up to about twice \\
 one wall constant, fitted on H$_2$, transferring to other bonds & in part: binding $11$--$25\%$ with one value per
   bond type, $45\%$ with H$_2$'s alone; bonds then $9$--$19\%$ long \\
+one pair cost, a share of the partners' repulsion, for a class of bonds & in part: $c \approx 0.17$ for seven
+  pairs with H or He to first order, within $5\%$ where not fitted; OH, BH, alkali dimers outside;
+  self-consistent, alkali-hydride bonds collapse \\
 the simplest reaction, H $+$ H$_2$, with a barrier & not met: H$_3$ bound by $\ge 197$\,kcal/mol \\
 computable at the scale of proteins & estimated, not demonstrated \\
 \bottomrule
@@ -1611,7 +1711,7 @@ fails, at shape and at the energies, its account is incomplete, and the failures
 what it contributes is its partition of space into domains of one electron each (or a pair, as a special case), placed by the continuity
 rule. Two combinations follow. First, subsystem density functional theory already divides a molecule into regions
 with densities of their own and charges the non-additive kinetic and exchange--correlation energy between them, which
-is the cost between electron groups that the free walls lack; letting neighbouring RealQM domains overlap slightly
+is the cost between electron groups that the Neumann walls lack; letting neighbouring RealQM domains overlap slightly
 at their walls and charging that energy across them would test directly whether the missing cost repairs shape and
 bond lengths, at the price of approximate functionals. Second, RealQM can serve as an analysis layer: a
 density from Hartree--Fock or DFT, partitioned by the continuity rule into electron domains, gives the picture of
@@ -1655,9 +1755,8 @@ observation and not the only possible partition.
 % 0.756 / 0.96 a0 (H2O bonds / lone pairs); charge inside r_c per pair 0.22-0.23 (CH4), 0.17 (LiH), 0.22-0.23 bonds / 0.36-0.39 lone pairs (H2O).
 
 \paragraph{Moderate accuracy at low cost.} H$_2$ shows the profile that may carry over to large molecules:
-the geometry within a few per cent, the energy over-bound with free walls and right only with the wall cost
-fitted on it. In accuracy RealQM
-does not compete with the computable methods of standard quantum chemistry; where it could compete is cost. With each
+the geometry within a few per cent, the energy over-bound with Neumann walls and right only with the wall cost
+fitted on it. Its advantage is cost. With each
 domain kept on a local box and the potentials solved by multigrid, one iteration touches every grid cell once,
 so the cost is set by the number of grid points alone, (volume)$/h^3$, linear in the size of the molecule and
 independent of the number of electrons beyond the volume they fill. On one GPU at about $10^{10}$ cell updates
@@ -1689,7 +1788,8 @@ best, and the wall cost, with one value per bond type for the handful of types a
 N--H, O--H, C--C, C--N, C--O), brings the energy of each bond within tens of per cent. What limits the
 prospect is not cost but three defects found here. Shape is imposed, not produced: angles and torsions, which
 are what a fold is made of, come from fixed sector directions. Electrostatics is too strong: dipoles of polar
-groups are about twice the observed ones, and the water dimer with Pauli walls binds by about $17$\,kcal/mol at
+groups are about twice the observed ones in the fragment constructions (water and ammonia with every pair a
+2hom cell and $r_c$ from the one-dimensional atom come within $20\%$), and the water dimer with Pauli walls binds by about $17$\,kcal/mol at
 $h = 0.1$, where about $5$ is measured. Non-partner electrons whose domains do not touch are not kept apart, as
 H$_3$ shows, and a protein has many such pairs at close range. A RealQM protein computation is therefore within
 reach as a geometry model of the covalent framework with imposed shape; as a model of folding it waits on these

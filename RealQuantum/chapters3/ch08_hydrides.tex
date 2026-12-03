@@ -75,8 +75,8 @@ construction: one electron per domain, the model's own. With a free wall their a
 wall cost of Section~\ref{sec:hydride-wallcost} is fitted for it, and it dissociates correctly. As a working
 construction two partners may instead share one domain and one density, \emph{2hom}: the restricted
 Hartree--Fock pair, with no avoidance beyond the mean field and no wall inside it. 2hom gives the closer bond
-lengths at equilibrium and is used for the force table below, until a wall law that transfers lets the split
-pair replace it (Section~\ref{sec:h2-bracket}).
+lengths at equilibrium and is used for the force table below, until the pair cost of
+Section~\ref{sec:hydride-wallcost}, so far established for one class of bonds, lets the split pair replace it (Section~\ref{sec:h2-bracket}).
 
 \paragraph{Inner shells.} Inner shells hold as domains with free walls when the wall is placed by the model's
 own rule, moved until the densities on both sides are equal: the one-dimensional atoms of
@@ -260,6 +260,55 @@ observed dipole lies between the two, which gives no rule for its size. Letting 
 split wall until the chemical potentials agree does not select a state between them: the energy falls all the
 way toward O$^-\cdots$H$^+$. Polarity is therefore predicted in sign; its size depends on the construction.
 
+% DRAFT 2026-12-03 (h 0.1; step and mesh ladders PENDING, runs_cc/queue_ladder.sh). Runs: h2_beta.html mode=cells
+% lay=tet lp2=1 freesec=1 betanowall=1 freezeat=10000 beta=1 betasc=1000 betaiso=1 box 16, centred; rcO 0.453 / rcN 0.549
+% from runs_cc/rc_from_1d_4000.out ("base walls"). Dumps wrc_orig_c16_rc0.453, nh3c_free_rc0.549 (r_c 0.71/0.82:
+% fc_orig_c16, nh3c_free). Surface test runs_cc/dist_test.py -> runs_cc/dist_test_rc1d.out (CCSD/aug-cc-pVTZ, frozen 1s,
+% PySCF, same nuclear positions read from the dump; rho_ref = 0.001 along 600 rays). Continuity r_c (rcfree=1): rcf_nh3_c16,
+% rcf_wat_c16. Placement: nh3p_off_rc0.438 (E -11.93680 vs -12.00913 rotated), wrc_donor_c16_rc0.453 (E -16.49685 vs
+% -17.04109, 1.497 D); runs_cc/queue_rco.out, queue_nh3place.out, queue_rcfree.out.
+\paragraph{Water and ammonia: the distribution at the observed geometry.} What the electrostatics of a protein asks of
+a model is the electron distribution at a given geometry, and the observed geometry can be given. Water and ammonia
+were computed at their observed geometries with every pair a domain of its own: the heavy atom a kernel (O $+6$,
+N $+5$) whose inner sphere of radius $r_c$ carries a homogeneous Neumann condition, one 2hom cell for each bonding
+pair, over a bare proton, and one for each lone pair. The pairs are not partners, so every wall between them is a
+Pauli wall: a Robin condition with $\beta = \sqrt{-2\varepsilon}$ from each domain's own eigenvalue $\varepsilon$, reset during the
+run, the wall itself placed by continuity. The radius is the core--valence interface of the one-dimensional atom with
+free walls, $r_c = 0.453\,a_0$ for O and
+$0.549$ for N; nothing is fitted. The comparison is with CCSD in the aug-cc-pVTZ basis at the same nuclear positions
+(PySCF~\cite{pyscf}), a proxy for experiment, on the electrostatic potential over the surface where the CCSD density
+is $0.001$:
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+& \multicolumn{2}{c}{H$_2$O} & \multicolumn{2}{c}{NH$_3$} \\
+& RealQM & CCSD & RealQM & CCSD \\
+\midrule
+dipole (D) & $2.045$ & $1.848$ & $1.802$ & $1.521$ \\
+potential on the surface, min ($E_h/e$) & $-0.0705$ & $-0.0518$ & $-0.0838$ & $-0.0596$ \\
+\qquad max & $+0.0561$ & $+0.0706$ & $+0.0293$ & $+0.0415$ \\
+correlation with CCSD, slope & $0.970$, $1.03$ & & $0.946$, $1.04$ & \\
+rms difference (rms of the CCSD potential) & $0.0097$ & ($0.0369$) & $0.0102$ & ($0.0285$) \\
+electrons beyond $1\,a_0$ of O, N & $4.87$ & $5.18$ & $6.20$ & $6.17$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The pattern of the potential over the surface is right: the correlation with CCSD is $0.97$ and $0.95$, the
+regression slope $1.03$ and $1.04$, and the remaining difference a quarter to a third of the potential itself.
+Within it, the lone-pair side is about $40\%$ too negative and the proton side $20$--$30\%$ too weak, and the
+dipoles are $11$ and $18\%$ above CCSD; water holds $0.3$ electrons too many within $1\,a_0$ of O. The dipole alone
+does not judge a distribution: with the radii used above (O $0.71$, N $0.82$) the same construction gives water
+$1.87$\,D, near CCSD, but $1.3$ electrons too many beyond $1\,a_0$ and a surface correlation of $0.91$, and ammonia
+$2.56$\,D with slope $1.35$. A radius set in three dimensions by continuity with the computed $1s^2$ core density
+falls further, to $0.39$ for N and $0.31$ for O, where ammonia keeps its pattern at $1.20$\,D and water breaks its
+symmetry; the one-dimensional radius is the one used. Two cautions. The free walls can stop in states of higher
+energy depending on where the molecule sits on the mesh (ammonia off centre $0.98$\,D, $0.07\,E_h$ higher; water in
+another orientation $1.50$\,D, $0.54\,E_h$ higher); the state of lowest energy is taken, the centred one in every
+case. And these are results at $h = 0.1$, with the step and mesh ladders pending. With these provisos the construction
+gives the surface potential of the two molecules in pattern and overall size, and their dipoles within $20\%$, where
+the constructions above give about twice.
+
 \paragraph{Polar groups of protein surfaces.} The groups a protein surface exposes were taken as small fragments, built
 with the same rules (every X--H bond a pair over a bare proton, lone pairs as domains, heavy--heavy single bonds one
 electron per side, tetrahedral or planar frames along the bonds), and their dipoles compared with B3LYP in the
@@ -323,19 +372,17 @@ regions of space holding a pair each, and the B3LYP density fits it closely wher
 reading of what standard quantum chemistry computes, a three-dimensional description in place of none, though not an
 observation and not the only possible partition.
 
-\section{The wall cost: one calibrated constant}\label{sec:hydride-wallcost}
+\section{The wall cost: a measure of the over-binding}\label{sec:hydride-wallcost}
 
-The model is fixed in two steps, each on the simplest system in which its ingredient first appears. For one
-electron the coefficient of the kinetic energy, Planck's constant, is fitted to the hydrogen spectrum, which
-the model then reproduces exactly. Where two partners meet at a free wall, the wall is charged a surface
-energy $\tfrac{\beta}{2}\int u^2\,dS$ per electron, whose natural condition is the Robin law
-$\partial_n u+\beta u=0$; the constant $\beta$ is fitted once, to the binding energy of H$_2$, in the same sense
-as Planck's constant to hydrogen: it states how electrons meet, which nothing in the one-electron equation
-fixes. Walls between non-partners carry no fitted constant: there $\beta=\sqrt{-2\varepsilon}$ from the domain's
-own eigenvalue, the decay of the tail the wall cuts. The surface energy belongs to the functional, so the
-density relaxes under it.
+The model fits nothing to molecules: the one-electron equation is hydrogen's, partner walls are free, and walls
+between non-partners carry $\beta=\sqrt{-2\varepsilon}$ from the domain's own eigenvalue, the decay of the tail
+the wall cuts. This section measures the free partner wall's over-binding by charging it a surface energy
+$\tfrac{\beta}{2}\int u^2\,dS$ per electron, with Robin condition $\partial_n u+\beta u=0$, and fitting $\beta$
+once to the binding energy of H$_2$. The constant is a measurement, not part of the model: it says how much the
+free wall leaves out, and whether one value would serve other bonds. The surface energy is put into the
+functional, so the density relaxes under it.
 
-Nothing requires H$_2$ to come out perfect with the fitted constant, and it does not. With $R$ rescanned at
+With the fitted constant H$_2$ does not come out right in every respect. With $R$ rescanned at
 each $\beta$ (axisymmetric, $h = 0.1$):
 \begin{center}
 \small
@@ -357,9 +404,45 @@ pairs. Where it makes the binding exact the bond is $9$--$19\%$ long, except for
 very short. H$_2$'s constant alone keeps the bonds to H within about $4\%$ but leaves their binding $45\%$ too
 large; one constant per bond type, as force fields carry per-atom-type parameters, brings the binding of bonds
 not used in the fit within $11$--$25\%$, with bonds up to $14\%$ long. (LiH and NaH are left out: with a cost
-on the bond wall only, their wall slides onto the pseudo-core sphere, which costs nothing.) The constant follows
-how diffuse the densities meeting at the wall are, which suggests a wall law depending on the density at the
-wall in place of a table.
+on the bond wall only, their wall slides onto the pseudo-core sphere, which costs nothing.)
+
+\paragraph{A cost per pair.} A law depending only on the density at the wall, $\tfrac{\beta}{2}\int|u|^p\,dS$,
+was tried first: near $p=4/3$ one constant serves H$_2$ and He, but the crossing moves with the mesh and the law
+does not transfer (LiH under-bound by $79\%$, BH by $64\%$). What transfers is a cost per pair of partners, a fixed
+share of the pair's own repulsion, $E_{\rm pair}=c\,V_{ee}({\rm pair})$, with the pair rule applied to every other
+wall: a Pauli cost $\sqrt{-2\varepsilon}$ where non-partners meet, and the cost of the pairs that already exist in
+the free atoms, such as the 2s$^2$ of Be. The share each system needs for exact binding (exact total for He):
+\begin{center}
+\small
+\begin{tabular}{lccccccc|c}
+\toprule
+ & H$_2$ & He & LiH & NaH & KH & BeH & HF & mean \\
+\midrule
+$c$, $h = 0.05$ & $0.188$ & $0.159$ & $0.135$ & $0.222$ & $0.164$ & $0.171$ & $0.160$ & $0.171 \pm 0.027$ \\
+$c$, $h = 0.035$ & $0.186$ & $0.148$ & $0.134$ & $0.213$ & $0.161$ & $0.158$ & $0.157$ & $0.165 \pm 0.026$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+One share, $c\approx 0.17$, serves the seven, with a scatter of $\pm 15\%$ that does not change with the mesh;
+fixed on H$_2$, He, LiH and NaH, it gives HF within $5\%$, KH within $4\%$ and BeH within $2\%$. The same share divides an atom's energy correctly between its ionisations where one breaks a pair: for
+Be, with the core radius fitted to IE$_1+$IE$_2$ in both cases, free walls give IE$_1$ $10.01$ and IE$_2$ $17.52$\,eV
+($+7$, $-4\%$), and the pair cost at $c=0.165$ gives $9.20$ and $18.33$\,eV ($-1$, $+1\%$; experiment $9.32$,
+$18.21$; $h = 0.035$). The pair rule
+is part of the result: BeH charged at its bond pair alone needs $c=0.08$, and $0.17$ once the 2s$^2$ pair of the
+free Be atom is charged too; HF needs $0.24$ with its lone-pair wall free and $0.16$ with the Pauli cost there.
+OH ($0.27$), BH ($0.07$) and the alkali dimers ($0.08$--$0.09$) fall outside; for OH and BH the pseudo-atoms are
+the suspects (the pseudo-O over-binds by $99\%$ before any partner cost, the pseudo-B freezes a 2s$^2$ that takes
+part in the bond), and the alkali dimers may be a class of their own. The share is evaluated on the free-wall
+density, to first order, and carried through linear molecules only.
+
+Put into the equations, the cost adds $c\,n_lP_l$ to the partner's potential, and the density relaxes under it.
+Fitted again on H$_2$ ($c=0.190$, $h=0.05$), it keeps H$_2$, now with a bond $4\%$ long instead of $9$--$19\%$,
+and HF ($-6\%$ at the observed bond), but not the alkali hydrides: LiH is $35\%$ under-bound at its observed
+bond, and LiH, NaH and KH bind more the shorter the bond, with no minimum within $\pm 8\%$. The relaxed density
+escapes toward the pseudo-core, as it did under the constant wall. So the share is kept as a measurement, about
+a sixth of each partner pair's repulsion missing from the free-wall binding, and not as a term of the model:
+bond lengths come from the model's forces, energies are corrected after the fact, and the two are then not from
+one functional.
 
 \section{What is established}\label{sec:hydride-summary-text}
 
@@ -369,18 +452,24 @@ same pseudo-atoms are within a few per cent; C$_2$, all-electron, holds at $-8\%
 by continuity. These are results of the basic model, with free walls, and of 2hom pairs: nothing is adjusted to
 molecular data, and each atom contributes one core radius, set from its ionisation energies.
 
-\paragraph{A calibrated model with one open slot.} With the wall cost fitted on H$_2$ the rules are complete
-and each is fixed at most once on the simplest system where it appears. The over-binding of the free wall, by a
-factor $1.4$--$2.7$, falls to $11$--$25\%$ with one constant per bond type; the open slot is that energy and
-geometry do not yet come together with one constant, and a wall law depending on the density at the wall is the
-next form to test. This opens the covalent geometry of large molecules at low cost, energy differences within
-one composition, and reaction paths, since one electron per domain dissociates correctly; it is not yet a
-predictive model of chemistry, since electrostatics is too strong, non-partners whose domains do not touch are
-not kept apart, shape is imposed, and the calibrated model has so far been carried through diatomic molecules
-only.
+\paragraph{A model with nothing fitted to molecules.} The model's rules are each fixed once: the one-electron
+equation from hydrogen, shared with standard quantum mechanics; free walls between partners; walls between
+non-partners with a cost from the domains' own eigenvalues; the pair rule; and a core radius per heavy atom
+from its ionisation energies, the one observed input (the one-dimensional RealQM atom supplies it for Li and
+Na within $2\%$, not yet for C, N and O). With free walls the hydrides are over-bound by $40$--$65\%$. A wall
+constant fitted on H$_2$ measures that over-binding, bringing it to $11$--$25\%$ with one value per bond type
+but not giving energy and geometry together; a share of the partners' own repulsion measures it for one class
+of seven systems to first order, and put into the equations breaks the alkali-hydride bonds. Neither is part of
+the model: it is not made exact by fitted terms, and it is not claimed to be. This opens the covalent geometry
+of large molecules at low cost, energy differences within one composition, and reaction paths, since one
+electron per domain dissociates correctly; it is not yet a predictive model of chemistry, since electrostatics
+is too strong, non-partners whose domains do not touch are not kept apart, shape is imposed, and one electron
+per domain has so far been carried through diatomic molecules only.
 
 \paragraph{Polarity in sign.} Dipoles have the right sign wherever lone pairs are domains of their own; their
-size lies between the two constructions of the bonding pair, from about half to twice the reference.
+size lies between the two constructions of the bonding pair, from about half to twice the reference. With every pair a
+2hom cell and $r_c$ from the one-dimensional atom, water and ammonia come within $20\%$ of CCSD, with the surface
+potential right in pattern and overall size ($h = 0.1$).
 
 \paragraph{Energies as a diagnostic.} Binding energies lie between, or near one of, the two constructions of a
 pair. They are not chemically accurate, and above five domains they are quoted only after an independent
