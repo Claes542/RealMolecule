@@ -1304,8 +1304,8 @@ beyond it; each is stated with the result found:
 \item \emph{Dipoles:} right in sign wherever lone pairs are domains of their own, too large by about two
   in X--H molecules and half the size in formamide; the observed value lies between the two constructions of
   the bonding pair, which gives no rule for its size (below); with every pair a 2hom cell and $r_c$ from the
-  one-dimensional atom, water and ammonia come within $20\%$ and match the CCSD surface potential in pattern and
-  overall size ($h = 0.1$, below).
+  one-dimensional atom, water and ammonia match the CCSD surface potential in pattern, with dipoles within about
+  $20\%$ of CCSD on either side (above at $h = 0.1$, below at $h = 0.07$; water not yet converged; below).
 \item \emph{Large molecules:} within computational reach, not yet validated (Section~\ref{sec:reduction}).
 \item \emph{Reaction energies:} quotable only where every atom keeps its bonding; an isodesmic test among
   linear molecules alternates by about $\pm2.5$\,kcal/mol between meshes, below what is needed.
@@ -1468,7 +1468,8 @@ observed dipole lies between the two, which gives no rule for its size. Letting 
 split wall until the chemical potentials agree does not select a state between them: the energy falls all the
 way toward O$^-\cdots$H$^+$. Polarity is therefore predicted in sign; its size depends on the construction.
 
-% DRAFT 2026-12-03 (h 0.1; step and mesh ladders PENDING, runs_cc/queue_ladder.sh). Runs: h2_beta.html mode=cells
+% DRAFT 2026-12-03, ladder and h0.07 surface test (dist_test_rc1d.out: lad_*_h0.07_f40000) added 2026-12-04 (runs_cc/queue_next.out: lad_wat_*, lad_nh3_*; h0.07 f20000/f40000). Pair-model
+% radii runs_cc/pair1d.py -> pair1d_4000.out ('pairs, ang, sep' = core wall free). Runs: h2_beta.html mode=cells
 % lay=tet lp2=1 freesec=1 betanowall=1 freezeat=10000 beta=1 betasc=1000 betaiso=1 box 16, centred; rcO 0.453 / rcN 0.549
 % from runs_cc/rc_from_1d_4000.out ("base walls"). Dumps wrc_orig_c16_rc0.453, nh3c_free_rc0.549 (r_c 0.71/0.82:
 % fc_orig_c16, nh3c_free). Surface test runs_cc/dist_test.py -> runs_cc/dist_test_rc1d.out (CCSD/aug-cc-pVTZ, frozen 1s,
@@ -1483,29 +1484,35 @@ pair, over a bare proton, and one for each lone pair. The pairs are not partners
 Pauli wall: a Robin condition with $\beta = \sqrt{-2\varepsilon}$ from each domain's own eigenvalue $\varepsilon$, reset during the
 run, the wall itself placed by continuity. The radius is the core--valence interface of the one-dimensional atom with
 free walls, $r_c = 0.453\,a_0$ for O and
-$0.549$ for N; nothing is fitted. The comparison is with CCSD in the aug-cc-pVTZ basis at the same nuclear positions
+$0.549$ for N; nothing is fitted. The same radii follow from the one-dimensional model that is the spherical
+average of this construction: the valence as four 2hom pair cells with Pauli walls between them, the protons spread
+over their sphere, the core wall free. It gives $0.468$ for O, $0.555$ for N and $0.675$ for C, within $3\%$. The comparison is with CCSD in the aug-cc-pVTZ basis at the same nuclear positions
 (PySCF~\cite{pyscf}), a proxy for experiment, on the electrostatic potential over the surface where the CCSD density
 is $0.001$:
 \begin{center}
 \small
-\begin{tabular}{lcccc}
+\setlength{\tabcolsep}{4pt}\begin{tabular}{lcccccc}
 \toprule
-& \multicolumn{2}{c}{H$_2$O} & \multicolumn{2}{c}{NH$_3$} \\
-& RealQM & CCSD & RealQM & CCSD \\
+& \multicolumn{3}{c}{H$_2$O} & \multicolumn{3}{c}{NH$_3$} \\
+& $h = 0.1$ & $h = 0.07$ & CCSD & $h = 0.1$ & $h = 0.07$ & CCSD \\
 \midrule
-dipole (D) & $2.045$ & $1.848$ & $1.802$ & $1.521$ \\
-potential on the surface, min ($E_h/e$) & $-0.0705$ & $-0.0518$ & $-0.0838$ & $-0.0596$ \\
-\qquad max & $+0.0561$ & $+0.0706$ & $+0.0293$ & $+0.0415$ \\
-correlation with CCSD, slope & $0.970$, $1.03$ & & $0.946$, $1.04$ & \\
-rms difference (rms of the CCSD potential) & $0.0097$ & ($0.0369$) & $0.0102$ & ($0.0285$) \\
-electrons beyond $1\,a_0$ of O, N & $4.87$ & $5.18$ & $6.20$ & $6.17$ \\
+dipole (D) & $2.045$ & $1.487$ & $1.848$ & $1.802$ & $1.490$ & $1.521$ \\
+surface potential min ($E_h/e$) & $-0.0705$ & $-0.0535$ & $-0.0518$ & $-0.0838$ & $-0.0726$ & $-0.0596$ \\
+\qquad max & $+0.0561$ & $+0.0443$ & $+0.0706$ & $+0.0293$ & $+0.0268$ & $+0.0415$ \\
+corr.\ with CCSD, slope & $0.970$, $1.03$ & $0.970$, $0.78$ & & $0.946$, $1.04$ & $0.951$, $0.89$ & \\
+rms difference (CCSD rms) & $0.0097$ & $0.0109$ & ($0.0369$) & $0.0102$ & $0.0088$ & ($0.0285$) \\
+electrons beyond $1\,a_0$ & $4.87$ & $4.95$ & $5.19$ & $6.20$ & $6.23$ & $6.18$ \\
 \bottomrule
 \end{tabular}
 \end{center}
 The pattern of the potential over the surface is right: the correlation with CCSD is $0.97$ and $0.95$, the
 regression slope $1.03$ and $1.04$, and the remaining difference a quarter to a third of the potential itself.
 Within it, the lone-pair side is about $40\%$ too negative and the proton side $20$--$30\%$ too weak, and the
-dipoles are $11$ and $18\%$ above CCSD; water holds $0.3$ electrons too many within $1\,a_0$ of O. The dipole alone
+dipoles are $11$ and $18\%$ above CCSD; water holds $0.3$ electrons too many within $1\,a_0$ of O. On the finer
+mesh ($h = 0.07$, $4 \times 10^4$ steps) the pattern is unchanged, the correlation again $0.97$ and $0.95$, but the
+overall size falls: slopes $0.78$ and $0.89$, dipoles $20\%$ and $2\%$ below CCSD, water's lone-pair minimum now
+within $3\%$. The proton side stays too weak on both meshes, $35$--$37\%$ at $h = 0.07$: the bonding pairs cover the
+protons too much. The dipole alone
 does not judge a distribution: with the radii used above (O $0.71$, N $0.82$) the same construction gives water
 $1.87$\,D, near CCSD, but $1.3$ electrons too many beyond $1\,a_0$ and a surface correlation of $0.91$, and ammonia
 $2.56$\,D with slope $1.35$. A radius set in three dimensions by continuity with the computed $1s^2$ core density
@@ -1513,9 +1520,26 @@ falls further, to $0.39$ for N and $0.31$ for O, where ammonia keeps its pattern
 symmetry; the one-dimensional radius is the one used. Two cautions. The free walls can stop in states of higher
 energy depending on where the molecule sits on the mesh (ammonia off centre $0.98$\,D, $0.07\,E_h$ higher; water in
 another orientation $1.50$\,D, $0.54\,E_h$ higher); the state of lowest energy is taken, the centred one in every
-case. And these are results at $h = 0.1$, with the step and mesh ladders pending. With these provisos the construction
-gives the surface potential of the two molecules in pattern and overall size, and their dipoles within $20\%$, where
-the constructions above give about twice.
+case.
+These are results at $h = 0.1$ after $10^4$ steps, and the dipole is converged in neither. With the walls frozen
+later and on a finer mesh (dipoles in D; CCSD $1.848$ and $1.521$):
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+walls frozen at step & $5\,000$ & $10\,000$ & $20\,000$ & $40\,000$ \\
+\midrule
+H$_2$O, $h = 0.1$ & $2.10$ & $2.045$ & $2.04$ & $1.98$ \\
+H$_2$O, $h = 0.07$ & & & $1.63$ & $1.49$ \\
+NH$_3$, $h = 0.1$ & $1.85$ & $1.80$ & $1.76$ & $1.78$ \\
+NH$_3$, $h = 0.07$ & & & $1.53$ & $1.49$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+At $h = 0.07$ ammonia has settled within $2\%$ of CCSD; water is still falling, $20\%$ below CCSD at $4 \times 10^4$
+steps. The values at $h = 0.1$ in the first table therefore overstate both dipoles, and $h = 0.05$ is needed to say
+where water settles. With these provisos the construction gives the surface potential of the two molecules in
+pattern, and their dipoles within about $20\%$ on either side of CCSD, where the constructions above give about twice.
 
 % DRAFT 2026-11-27 (item 4): soft core = runs_cc/pauli_pp.py (V_P inverted from the GTH-PBE valence density of O,
 % two Gaussians 86.5917 exp(-(r/0.1722)^2) + 10.0057 exp(-(r/0.4401)^2), DIAGNOSTIC: imports a DFT density);
@@ -1594,7 +1618,7 @@ linear molecules & HCN, CO, CO$_2$ within $3\%$; C$_2$H$_2$ C$\equiv$C $10\%$ lo
 C$_2$, all-electron & with a free (continuity) cone wall: $R_e$ $-8\%$, binding four times too strong;
   fixed tetrahedral directions collapse C--C \\
 dipoles & right sign with lone pairs as domains; size between the 2hom (about $\times2$) and 2split (inverted)
-  constructions; H$_2$O, NH$_3$ with every pair a 2hom cell and $r_c$ from the 1D atom $+11$, $+18\%$ against CCSD ($h = 0.1$) \\
+  constructions; H$_2$O, NH$_3$ with every pair a 2hom cell and $r_c$ from the 1D atom $+11$, $+18\%$ against CCSD at $h = 0.1$, $-20$, $-2\%$ at $h = 0.07$ \\
 \midrule
 beyond the selection & open questions with results so far (Section~\ref{sec:open}): carbon's shape in 3D
   (tetrahedron, angles, torsion), heavy atoms with their whole valence, O$_2$ and F$_2$, bond order,
@@ -1671,7 +1695,7 @@ breaks the alkali-hydride bonds. Neither is made part of the model. A model is n
 and RealQM is not claimed to be exact, any more than standard quantum mechanics as it is computed: its
 approximations for many electrons are fitted, as DFT's functionals, or truncated and benchmarked, as coupled
 clusters. Beyond the binding, electrostatics is too strong (dipoles about twice with lone pairs split into one-electron
-domains, within $20\%$ for water and ammonia with every pair a 2hom cell; the water dimer about three times), non-partners whose domains do not touch are not kept apart (H$_3$), shape is imposed, and one electron
+domains, within about $20\%$ for water and ammonia with every pair a 2hom cell, not yet mesh-converged; the water dimer about three times), non-partners whose domains do not touch are not kept apart (H$_3$), shape is imposed, and one electron
 per domain has so far been carried through diatomic molecules only. RealQM is thus a continuum model with a
 physical picture, a parameter-free basic form, and observed atomic data only as an optional refinement: bonds typically $2$--$6\%$ short, binding $40$--$65\%$ too strong,
 and in each of its results open to test.
