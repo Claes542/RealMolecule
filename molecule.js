@@ -358,6 +358,17 @@ const SNODE = !!window.USER_SNODE;
 const FCORE_ZETA = window.USER_FCORE_ZETA || 0.0;
 const FCORE_ZVAL = window.USER_FCORE_ZVAL || 4.0;
 const SN_SCALE = 262144.0;
+// USER_VPAULI (2026-11-26): local PAULI pseudopotential for a vW valence, runs_cc/pauli_pp.py. A list of Gaussians
+// [[A, a], ...] (Ha, bohr): every entry index in USER_VPAULI_IDX gets K -= (Z_nuc/USER_VPAULI_ZVAL) * sum A exp(-(r/a)^2),
+// so its co-located entries together carry the whole repulsive V_P (soft replacement for the hard r_c; run with r_c = 0).
+// K feeds the update AND the energy readout, so E includes int V_P rho. NOT in the nuclear force (fixed geometry only).
+const VPAULI = window.USER_VPAULI || null, VPAULI_IDX = window.USER_VPAULI_IDX || [], VPAULI_ZVAL = window.USER_VPAULI_ZVAL || 6.0;
+const vpauliTermWGSL = (rexpr) => (VPAULI && VPAULI_IDX.length) ? `
+    if (${VPAULI_IDX.map(function (i) { return 'n == ' + i + 'u'; }).join(' || ')}) {
+      let rp = ${rexpr};
+      Kval -= (Zn / ${VPAULI_ZVAL.toFixed(4)}) * (${VPAULI.map(function (g) { return Number(g[0]).toFixed(6) + ' * exp(-(rp * rp) / ' + (g[1] * g[1]).toFixed(6) + ')'; }).join(' + ')});
+    }` : '';
+if (VPAULI) console.log('molecule.js USER_VPAULI on entries ' + VPAULI_IDX.join(',') + ': ' + JSON.stringify(VPAULI) + ' zval ' + VPAULI_ZVAL);
 const fcoreTermWGSL = (rexpr) => FCORE_ZETA > 0 ? `
     if (atoms[n].rc > 0.0) {
       let rf = ${rexpr};
@@ -531,7 +542,7 @@ struct P {
   beta: f32, fieldX: f32, betaInter: f32, betaIso: f32,
 }`;
 
-const ATOM_STRIDE = 23; // 8 base + 6 split + 3 cylinder origin + 2 shell (q,R) + 1 homog flag + betaD + betaFl + pairId
+const ATOM_STRIDE = 25; // 8 base + 6 split + 3 cylinder origin + 2 shell (q,R) + 1 homog flag + betaD + betaFl + pairId + wallCls + cxFac
 const ATOM_BUF_BYTES = MAX_ATOMS * ATOM_STRIDE * 4;
 const atomStructWGSL = `
 struct Atom {
@@ -543,6 +554,7 @@ struct Atom {
   shellQ: f32, shellR: f32, homog: f32,
   betaD: f32, betaFl: f32,   // 2026-11-25: this domain's Robin beta (USER_BETA_D, default ?beta); betaFl 1 = no beta wall force
   pairId: f32,               // 2026-11-25: USER_PAIR_ID; two domains with the same id > 0 are one singlet pair split in two: their wall is free
+  wallCls: f32, cxFac: f32,  // 2026-12-04: USER_WALL_CLS (1 = C sector, 2 = N/O sector, 0 other); a wall between classes 1 and 2 has weight cxFac (?betacx)
 }
 // Surface-energy weight of the wall between domains a and b (2026-11-18). 0 inside one domain. With
 // inter = 0 every other domain counts (the original rule). With ?betainter (USER_BETA_INTER) only walls
@@ -551,8 +563,10 @@ struct Atom {
 fn betaW(a: u32, b: u32, A: Atom, B: Atom, inter: f32) -> f32 {
   if (a == b) { return 0.0; }
   if (A.pairId > 0.5 && abs(A.pairId - B.pairId) < 0.5) { return 0.0; }   // inside one singlet pair (2split): free
-  if (inter == 0.0) { return 1.0; }
-  if (abs(A.posI - B.posI) + abs(A.posJ - B.posJ) + abs(A.posK - B.posK) > 0.01) { return 1.0; }
+  // C|X wall (2026-12-04, ?betacx=f): between a C sector and an N or O sector the Pauli cost carries the factor f
+  let wcx = select(1.0, A.cxFac, A.wallCls > 0.5 && B.wallCls > 0.5 && abs(A.wallCls - B.wallCls) > 0.5);
+  if (inter == 0.0) { return wcx; }
+  if (abs(A.posI - B.posI) + abs(A.posJ - B.posJ) + abs(A.posK - B.posK) > 0.01) { return wcx; }
   return 0.0;
 }
 // Wall area carried by one cell, in units of h^2 (2026-11-18). Counting faces measures a wall's area in the L1
@@ -676,6 +690,20 @@ fn inSplitAtom(dx: f32, dy: f32, dz: f32, r: f32, n: u32) -> bool {
     var b13: u32 = 0u; var bd13: f32 = d13[0];
     for (var k13: u32 = 1u; k13 < 4u; k13 = k13 + 1u) { if (d13[k13] > bd13) { bd13 = d13[k13]; b13 = k13; } }
     return b13 == atoms[n].splitIdx;
+  }
+  // 14 = CELLS: NEAREST OF m GIVEN DIRECTIONS (2026-12-01, the atom model's valence cells carried into the molecule).
+  // The m sibling entries of one atom are CONTIGUOUS; each stores its own cell direction in splitAx and the group in
+  // cylOX = index of the first sibling, cylOY = m. A cell (grid point) belongs to the sibling whose direction makes the
+  // smallest angle with it (ties to the lower index). Any m >= 2: octahedron (O 2+6), trigonal bipyramid (N 2+5), ...
+  if (st == 14u) {
+    let f14 = u32(atoms[n].cylOX + 0.5); let m14 = u32(atoms[n].cylOY + 0.5);
+    var b14: u32 = f14; var bd14: f32 = -1e30;
+    for (var k14: u32 = f14; k14 < f14 + m14; k14 = k14 + 1u) {
+      let L14 = max(sqrt(atoms[k14].splitAxX*atoms[k14].splitAxX + atoms[k14].splitAxY*atoms[k14].splitAxY + atoms[k14].splitAxZ*atoms[k14].splitAxZ), 1e-12);
+      let d14 = (dx*atoms[k14].splitAxX + dy*atoms[k14].splitAxY + dz*atoms[k14].splitAxZ) / L14;
+      if (d14 > bd14) { bd14 = d14; b14 = k14; }
+    }
+    return b14 == n;
   }
   if (st == 4u) {
     // TETRAHEDRAL: four lobes. idx 3 points along -axis (the lone pair of an sp3 centre);
@@ -923,12 +951,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   // surface energy (beta/2) INT psi^2 dS generates naturally. Zero when beta is zero.
   var nface: f32 = 0.0;
   if (p.beta != 0.0) {
-    let f_ip = betaW(l_ip, myL, atoms[l_ip], atoms[myL], p.betaInter);
-    let f_im = betaW(l_im, myL, atoms[l_im], atoms[myL], p.betaInter);
-    let f_jp = betaW(l_jp, myL, atoms[l_jp], atoms[myL], p.betaInter);
-    let f_jm = betaW(l_jm, myL, atoms[l_jm], atoms[myL], p.betaInter);
-    let f_kp = betaW(l_kp, myL, atoms[l_kp], atoms[myL], p.betaInter);
-    let f_km = betaW(l_km, myL, atoms[l_km], atoms[myL], p.betaInter);
+    let f_ip = betaW(l_ip, myL, atoms[l_ip], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_im = betaW(l_im, myL, atoms[l_im], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_jp = betaW(l_jp, myL, atoms[l_jp], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_jm = betaW(l_jm, myL, atoms[l_jm], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_kp = betaW(l_kp, myL, atoms[l_kp], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_km = betaW(l_km, myL, atoms[l_km], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
     // betaInter = 2 (USER_BETA_CORE, 2026-11-18): the surface term ONLY on the core sphere -- faces onto a cell inside
     // an r_c exclusion -- with every domain wall free. Charges the valence density piled onto the core surface, where a
     // double-Neumann domain can sit as a flat layer at no kinetic cost (the methyl C-C electron in ethane).
@@ -937,12 +965,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
       nface = betaArea(f_ip, f_im, f_jp, f_jm, f_kp, f_km, p.betaIso);
     }
+    // betaInter = 3 (USER_BETA_CORE_ALL, 2026-12-03): core sphere AND every pair wall carry beta (Pauli core|valence wall,
+    // as the 1D pair model 'both' whose r_c is used with it)
+    if (p.betaInter > 2.5) { nface += betaArea(f_ip, f_im, f_jp, f_jm, f_kp, f_km, p.betaIso); }
   }
   // 2026-11-24 FIX: the energy carries (beta/2) INT psi^2 dS (energy shader below), whose variation with the kinetic
   // operator -0.5*Lap is the diagonal (beta/2)*nface/h -- the Robin ghost cell gives 0.5*(-beta*h*u)/h^2 per face.
   // It was beta*nface/h: the state relaxed under TWICE the beta the energy is evaluated at (the convex E(beta) noted
   // above). Every molecule.js run with beta > 0 before this date used an effective 2*beta in the psi update.
-  let vBeta = 0.5 * atoms[myL].betaD * nface * p.inv_h;   // per-domain beta (2026-11-25); = p.beta unless USER_BETA_D
+  // LOCAL WKB PAULI WALL (2026-12-03, ?betawkb=1 -> USER_BETA_WKB -> p.betaIso = 2): beta at this wall cell is
+  // sqrt(2 max(V_eff - eps, 0)) with V_eff = 2 Pother - K this domain's own potential here and eps its eigenvalue, carried
+  // as betaD = -eps (USER_BETA_SC sets it); a wall in a classically allowed region costs nothing. Otherwise betaD itself.
+  let bLoc = select(atoms[myL].betaD, sqrt(2.0 * max(2.0 * Pi[id] - K[id] + atoms[myL].betaD, 0.0)), p.betaIso > 1.5);
+  let vBeta = 0.5 * bLoc * nface * p.inv_h;   // per-domain beta (2026-11-25); = p.beta unless USER_BETA_D
   let vExt = p.fieldX * (f32(i) - f32(p.NN) * 0.5) * p.h;
   Uo[id] = uc + select(${HD_C.toFixed(8)}, ${HD_S.toFixed(8)}, myL >= ${FIRST_SHELL}u) * lap + p.dt * (K[id] - 2.0 * Pi[id] - vBeta - vExt) * uc;
 }
@@ -1027,12 +1062,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   // surface energy (beta/2) INT psi^2 dS generates naturally. Zero when beta is zero.
   var nface: f32 = 0.0;
   if (p.beta != 0.0) {
-    let f_ip = betaW(l_ip, myL, atoms[l_ip], atoms[myL], p.betaInter);
-    let f_im = betaW(l_im, myL, atoms[l_im], atoms[myL], p.betaInter);
-    let f_jp = betaW(l_jp, myL, atoms[l_jp], atoms[myL], p.betaInter);
-    let f_jm = betaW(l_jm, myL, atoms[l_jm], atoms[myL], p.betaInter);
-    let f_kp = betaW(l_kp, myL, atoms[l_kp], atoms[myL], p.betaInter);
-    let f_km = betaW(l_km, myL, atoms[l_km], atoms[myL], p.betaInter);
+    let f_ip = betaW(l_ip, myL, atoms[l_ip], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_im = betaW(l_im, myL, atoms[l_im], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_jp = betaW(l_jp, myL, atoms[l_jp], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_jm = betaW(l_jm, myL, atoms[l_jm], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_kp = betaW(l_kp, myL, atoms[l_kp], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+    let f_km = betaW(l_km, myL, atoms[l_km], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
     // betaInter = 2 (USER_BETA_CORE, 2026-11-18): the surface term ONLY on the core sphere -- faces onto a cell inside
     // an r_c exclusion -- with every domain wall free. Charges the valence density piled onto the core surface, where a
     // double-Neumann domain can sit as a flat layer at no kinetic cost (the methyl C-C electron in ethane).
@@ -1041,12 +1076,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     } else {
       nface = betaArea(f_ip, f_im, f_jp, f_jm, f_kp, f_km, p.betaIso);
     }
+    // betaInter = 3 (USER_BETA_CORE_ALL, 2026-12-03): core sphere AND every pair wall carry beta (Pauli core|valence wall,
+    // as the 1D pair model 'both' whose r_c is used with it)
+    if (p.betaInter > 2.5) { nface += betaArea(f_ip, f_im, f_jp, f_jm, f_kp, f_km, p.betaIso); }
   }
   // 2026-11-24 FIX: the energy carries (beta/2) INT psi^2 dS (energy shader below), whose variation with the kinetic
   // operator -0.5*Lap is the diagonal (beta/2)*nface/h -- the Robin ghost cell gives 0.5*(-beta*h*u)/h^2 per face.
   // It was beta*nface/h: the state relaxed under TWICE the beta the energy is evaluated at (the convex E(beta) noted
   // above). Every molecule.js run with beta > 0 before this date used an effective 2*beta in the psi update.
-  let vBeta = 0.5 * atoms[myL].betaD * nface * p.inv_h;   // per-domain beta (2026-11-25); = p.beta unless USER_BETA_D
+  // LOCAL WKB PAULI WALL (2026-12-03, ?betawkb=1 -> USER_BETA_WKB -> p.betaIso = 2): beta at this wall cell is
+  // sqrt(2 max(V_eff - eps, 0)) with V_eff = 2 Pother - K this domain's own potential here and eps its eigenvalue, carried
+  // as betaD = -eps (USER_BETA_SC sets it); a wall in a classically allowed region costs nothing. Otherwise betaD itself.
+  let bLoc = select(atoms[myL].betaD, sqrt(2.0 * max(2.0 * Pi[id] - K[id] + atoms[myL].betaD, 0.0)), p.betaIso > 1.5);
+  let vBeta = 0.5 * bLoc * nface * p.inv_h;   // per-domain beta (2026-11-25); = p.beta unless USER_BETA_D
   let vExt = p.fieldX * (f32(i) - f32(p.NN) * 0.5) * p.h;
   let itpStep = uc + select(${HD_C.toFixed(8)}, ${HD_S.toFixed(8)}, myL >= ${FIRST_SHELL}u) * lap + p.dt * (K[id] - 2.0 * Pi[id] - vBeta - vExt) * uc;
 
@@ -1349,6 +1391,9 @@ const SOFT_MULT = (typeof window !== 'undefined' && window.USER_SOFT !== undefin
 const SOFT_SQ = SOFT_MULT * SOFT_MULT;
 console.log('molecule.js kernel softening: eps = ' + SOFT_MULT + '*h');
 
+// 2026-12-02: BOUNDARY-ONLY variant (shiftEvalState): rewrites the monopole wall values of P_direct for the current
+// atom positions and leaves the relaxed interior alone (Pother untouched). Built from initPdirectWGSL below.
+let initPdirectBndPL; const initPdirectBndBG = [];
 const initPdirectWGSL = `
 ${paramStructWGSL}
 ${atomStructWGSL}
@@ -2238,12 +2283,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>,
     // localisation slot because it arises from the same integration by parts.
     if (p.beta != 0.0) {
       var nfaceE: f32 = 0.0;
-      let lE_ip = label[id + p.S2]; let fE_ip = betaW(lE_ip, myL, atoms[lE_ip], atoms[myL], p.betaInter);
-      let lE_im = label[id - p.S2]; let fE_im = betaW(lE_im, myL, atoms[lE_im], atoms[myL], p.betaInter);
-      let lE_jp = label[id + p.S]; let fE_jp = betaW(lE_jp, myL, atoms[lE_jp], atoms[myL], p.betaInter);
-      let lE_jm = label[id - p.S]; let fE_jm = betaW(lE_jm, myL, atoms[lE_jm], atoms[myL], p.betaInter);
-      let lE_kp = label[id + 1u]; let fE_kp = betaW(lE_kp, myL, atoms[lE_kp], atoms[myL], p.betaInter);
-      let lE_km = label[id - 1u]; let fE_km = betaW(lE_km, myL, atoms[lE_km], atoms[myL], p.betaInter);
+      let lE_ip = label[id + p.S2]; let fE_ip = betaW(lE_ip, myL, atoms[lE_ip], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+      let lE_im = label[id - p.S2]; let fE_im = betaW(lE_im, myL, atoms[lE_im], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+      let lE_jp = label[id + p.S]; let fE_jp = betaW(lE_jp, myL, atoms[lE_jp], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+      let lE_jm = label[id - p.S]; let fE_jm = betaW(lE_jm, myL, atoms[lE_jm], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+      let lE_kp = label[id + 1u]; let fE_kp = betaW(lE_kp, myL, atoms[lE_kp], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
+      let lE_km = label[id - 1u]; let fE_km = betaW(lE_km, myL, atoms[lE_km], atoms[myL], select(p.betaInter, 0.0, p.betaInter > 2.5));
       if (p.betaInter > 1.5) {
         nfaceE = betaArea(select(0.0, 1.0, isInsideExcl(i+1u, j, k, myL)), select(0.0, 1.0, isInsideExcl(i-1u, j, k, myL)),
                           select(0.0, 1.0, isInsideExcl(i, j+1u, k, myL)), select(0.0, 1.0, isInsideExcl(i, j-1u, k, myL)),
@@ -2251,7 +2296,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>,
       } else {
         nfaceE = betaArea(fE_ip, fE_im, fE_jp, fE_jm, fE_kp, fE_km, p.betaIso);
       }
-      sn[lid * NR]      += 0.5 * atoms[myL].betaD * rho * nfaceE * p.h2;   // per-domain beta (2026-11-25)
+      if (p.betaInter > 2.5) { nfaceE += betaArea(fE_ip, fE_im, fE_jp, fE_jm, fE_kp, fE_km, p.betaIso); }   // core + pair walls (2026-12-03)
+      let bLocE = select(atoms[myL].betaD, sqrt(2.0 * max(2.0 * Pv[id] - K[id] + atoms[myL].betaD, 0.0)), p.betaIso > 1.5);   // local WKB (2026-12-03)
+      sn[lid * NR]      += 0.5 * bLocE * rho * nfaceE * p.h2;   // per-domain beta (2026-11-25)
     }
     sn[lid * NR + 1u]   += -K[id] * rho * p.h3;
     sn[lid * NR + 2u]   += Pv[id] * rho * p.h3;
@@ -2744,9 +2791,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dk = (f32(k) - atoms[n].posK) * p.h;
     let r2 = di*di + dj*dj + dk*dk;
     // Bare atoms (rc=0): clamp at R_SING. Pseudopotential (rc>0): hard cutoff at rc.
-    let r_eff = select(max(sqrt(r2), ${R_SING}), max(sqrt(r2), atoms[n].rc), atoms[n].rc > 0.0);
+    // 2026-12-02 (review): the rc > 0 branch now matches gpuInitAccum exactly (r2 + 0.04 h^2), so a K rebuilt after a
+    // nucleus move or an r_c update (USER_RC_FREE) is the same function as the K the run started with.
+    let r_eff = select(max(sqrt(r2), ${R_SING}), max(sqrt(r2 + 0.04 * p.h2), atoms[n].rc), atoms[n].rc > 0.0);
     Kval += Zn / r_eff;
 ${fcoreTermWGSL('max(sqrt(r2), ' + R_SING + ')')}
+${vpauliTermWGSL('sqrt(r2)')}
     // HOMOGENISED SHELL (USER_SHELL_Q / USER_SHELL_R). A charge shellQ spread uniformly over a
     // sphere of radius shellR screens the kernel OUTSIDE shellR and contributes only a CONSTANT
     // inside it -- Newton's theorem. With shellQ == Z_nuc the atom is exactly neutral outside
@@ -2818,6 +2868,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let r = select(max(sqrt(r2), ${R_SING}), max(sqrt(r2 + 0.04 * p.h2), atoms[n].rc), atoms[n].rc > 0.0);
     Kval += Zn / r;
 ${fcoreTermWGSL('max(sqrt(r2), ' + R_SING + ')')}
+${vpauliTermWGSL('sqrt(r2)')}
     // HOMOGENISED SHELL (USER_SHELL_Q / USER_SHELL_R). A charge shellQ spread uniformly over a
     // sphere of radius shellR screens the kernel OUTSIDE shellR and contributes only a CONSTANT
     // inside it -- Newton's theorem. With shellQ == Z_nuc the atom is exactly neutral outside
@@ -3161,6 +3212,13 @@ const LOCAL_MARGIN = window.USER_LOCAL_MARGIN || 1.0;      // au of padding arou
 const LOCAL_WSTRIDE = window.USER_LOCAL_WSTRIDE || 2;       // stride of the wall direct sum
 const LOCAL_CHECK = window.USER_LOCAL_CHECK || 10;          // frames between overflow checks
 const LOCAL_WALL_EVERY = window.USER_LOCAL_WALL_EVERY || 5; // frames between wall updates
+// 2026-12-05 COMPACT boxes (?locbox=1 -> USER_LOCAL_COMPACT): a box covers the domain's cells with u^2 > LOCAL_RHO_CUT
+// (+ margin), not every labelled cell -- label boxes reach the outer wall (formaldehyde 2.65 x grid; chignolin would
+// need hundreds of grids). Interior seeded with the box monopole 0.5 Q / sqrt(r^2 + 1) about the box charge centroid
+// (the zero seed left P_self ~1.5 e-folds short at step 1000: V_ee +0.16 Ha on formaldehyde). Overflow judged on
+// the CPU by the same cut. Cells of a domain outside its box keep P_total (their charge is below the cut).
+const LOCAL_COMPACT = !!window.USER_LOCAL_COMPACT;
+const LOCAL_RHO_CUT = window.USER_LOCAL_RHO_CUT !== undefined ? window.USER_LOCAL_RHO_CUT : 1e-6;
 let P_directBuf = [], P_directScratchBuf = [];
 let computeRhoOtherBG = [], jacobiDirectBG = [], copyPotherForLabelBG = [], initPdirectBG = [], relaxDirectBG = [];
 let updateBG = [], evolveBoundaryBG = [], fixBoundaryUBG = [], jacobiFineBG = [];
@@ -3275,8 +3333,8 @@ function fillParamsBuf(pb) {
   pf[8] = hGrid; pf[9] = h2v; pf[10] = 1 / hGrid; pf[11] = 1 / h2v;
   pf[12] = dtv; pf[13] = half_dv; pf[14] = h3v; pu[15] = sliceK;
   pf[16] = betaSurf;
-  pf[18] = window.USER_BETA_CORE ? 2.0 : (window.USER_BETA_INTER ? 1.0 : 0.0);   // 2 = core sphere only
-  pf[19] = window.USER_BETA_ISO ? 1.0 : 0.0;     // was _pad2: wall area from the local normal, not the face count   // was _pad1: beta only on walls between different atoms
+  pf[18] = window.USER_BETA_CORE_ALL ? 3.0 : (window.USER_BETA_CORE ? 2.0 : (window.USER_BETA_INTER ? 1.0 : 0.0));   // 3 = core sphere + all pair walls (2026-12-03)   // 2 = core sphere only
+  pf[19] = window.USER_BETA_WKB ? 2.0 : (window.USER_BETA_ISO ? 1.0 : 0.0);   // 2 = iso area + local WKB beta (2026-12-03)     // was _pad2: wall area from the local normal, not the face count   // was _pad1: beta only on walls between different atoms
   // External uniform E-field along +x: V_ext(x) = E*x, ported from mol_fast.js. Uses a
   // spare pad slot, so PARAM_BYTES stays at 80 -- resizing the params struct is what
   // shifted the ring energies at beta=0, and that is not worth repeating for a field.
@@ -3348,7 +3406,7 @@ function fillAtomBuf() {
     af[off + 6] = perZeff ? perZeff[n] || Z[n] : (window.INIT_ZEFF || Z[n]);
     af[off + 7] = perRcut ? perRcut[n] || 1e6 : (window.INIT_RCUT || 1e6);
     // Shell split (optional): splitType 0/1=sphere, 2=hemi, 3=third; sector idx; axis; rot
-    const stCode = { sphere: 0, hemi: 2, third: 3, tetra: 4, cube: 7, antiprism: 8, bond2back: 9, cone: 11, quad: 12, c2v: 13 };
+    const stCode = { sphere: 0, hemi: 2, third: 3, tetra: 4, cube: 7, antiprism: 8, bond2back: 9, cone: 11, quad: 12, c2v: 13, cells: 14 };
     const stv = SPLIT_TYPE[n];
     au[off + 8] = (typeof stv === 'string') ? (stCode[stv] || 0) : (stv || 0);
     au[off + 9] = SPLIT_IDX[n] || 0;
@@ -3374,10 +3432,17 @@ function fillAtomBuf() {
     // left undefined take the global ?beta. The global p.beta still switches the surface terms on (must be != 0).
     const bD = window.USER_BETA_D;
     af[off + 20] = (bD && bD[n] !== undefined && bD[n] !== null) ? bD[n] : betaSurf;
+    // USER_BETA_PAIRFAC (2026-12-04, ?betahalf=1 -> 0.5): scale the Pauli beta of every 2hom PAIR domain (Z = 2). A wall between
+    // two pairs then costs f*sqrt(-2 eps): spin counting, each electron meets ONE same-spin electron of the other pair.
+    if (window.USER_BETA_PAIRFAC !== undefined && Z[n] > 1.5 && Z[n] < 2.5) af[off + 20] *= window.USER_BETA_PAIRFAC;
+    // USER_BETA_PF_BOND (2026-12-04, ?betabond=1): the factor only on BOND pairs (USER_BETA_BONDPAIR[n], set by the builder)
+    if (window.USER_BETA_PF_BOND !== undefined && window.USER_BETA_BONDPAIR && window.USER_BETA_BONDPAIR[n]) { af[off + 20] *= window.USER_BETA_PF_BOND; if (!window._bpLogged) { window._bpLogged = 1; console.log('BETABOND bond pairs ' + window.USER_BETA_BONDPAIR.map((b, k) => b ? k : -1).filter(k => k >= 0).join(',') + ' factor ' + window.USER_BETA_PF_BOND); } }
     af[off + 21] = window.USER_BETA_NOWALL ? 1 : 0;
     // Pair id (2026-11-25): a 2split singlet pair across two domains (e.g. an X-X bond, one electron on each atom) keeps a
     // FREE wall between its halves while ?betainter puts the Pauli wall on every other wall between the atoms.
     af[off + 22] = (window.USER_PAIR_ID && window.USER_PAIR_ID[n]) ? window.USER_PAIR_ID[n] : 0;
+    af[off + 23] = (window.USER_WALL_CLS && window.USER_WALL_CLS[n]) || 0;   // 2026-12-04 C|X wall class
+    af[off + 24] = (window.USER_BETA_CX !== undefined) ? window.USER_BETA_CX : 1.0;
   }
   device.queue.writeBuffer(atomBuf, 0, ab);
 }
@@ -3740,7 +3805,10 @@ async function initGPU() {
       return;
     }
     device = await adapter.requestDevice({
-      requiredLimits: {
+      requiredLimits: (USE_LOCAL_POT && LOCAL_COMPACT) ? {   // packed self-box buffers can exceed one grid
+        maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
+        maxBufferSize: adapter.limits.maxBufferSize
+      } : {
         maxStorageBufferBindingSize: maxBuf,
         maxBufferSize: maxBuf
       }
@@ -3861,7 +3929,8 @@ async function initGPU() {
         const ab = await readB(b);
         await fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'part=' + nm, { method: 'POST', body: ab });
       }
-      console.log('DUMPED ' + parts.map(p => p[0]).join(',') + ' S=' + S + ' to ' + url);
+      // window.DUMP_TAG (2026-12-02): a dump taken BEFORE further work (shift sequence) must not print 'DUMPED' (run.sh stops on it)
+      console.log((window.DUMP_TAG || 'DUMPED') + ' ' + parts.map(p => p[0]).join(',') + ' S=' + S + ' to ' + url);
     };
     window.readELResidual = async function () {
       const readBuf = async function (src, asU32) {
@@ -4160,6 +4229,66 @@ async function initGPU() {
     // domain as the check: each should come out at its USER_Z.
     // Full label grid + amplitude, for the 3D boundary viewer (boundary3d.js). psi^2 is the density of
     // the cell's domain (int psi^2 = USER_Z per domain); labels >= NELEC are excluded (hard core) cells.
+    // window.shiftEvalState(entries, dk, nRelax) (2026-12-02): SHIFT-AND-EVALUATE for a finite-difference slope dE/dR.
+    // The entries of one molecule (its domains and nuclei) are moved RIGIDLY by dk whole cells: nuclei, labels and psi
+    // together, so the molecule keeps its position relative to the grid cells (grid effect identical before and after).
+    // The layer it vacates takes the label and psi of the cell behind it (p - dk); cells it moves onto are taken over.
+    // Every domain is renormalised to its Z, then psi is HELD (PSI_HOLD, boundary frozen) while the potentials relax
+    // for nRelax steps, and the energy of that state is returned. At a converged (stationary) state the first-order
+    // energy change needs no psi relaxation, so [E(+h) - E(-h)]/2h is the slope at the start geometry.
+    window.shiftEvalState = async function (entries, dk, nRelax, opts) {
+      opts = opts || {};   // opts.noBnd: skip the wall-value rewrite (V_ee-lag diagnostic: lag vs wall values)
+      const rd = async function (src, u32) {
+        const rb = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const enc = device.createCommandEncoder(); enc.copyBufferToBuffer(src, 0, rb, 0, bs); device.queue.submit([enc.finish()]);
+        await rb.mapAsync(GPUMapMode.READ); const a = rb.getMappedRange().slice(0); rb.unmap(); rb.destroy();
+        return u32 ? new Uint32Array(a) : new Float32Array(a);
+      };
+      const lab = await rd(labelBuf, true), U = await rd(U_buf[cur], false);
+      const inB = new Uint8Array(NELEC + 1); for (const n of entries) if (n < NELEC) inB[n] = 1;
+      const isB = l => l < NELEC && inB[l] === 1;
+      const NL = new Uint32Array(lab), NU = new Float32Array(U), at = (i, j, k) => (i * S + j) * S + k;
+      const ok = (i, j, k) => i >= 0 && j >= 0 && k >= 0 && i < S && j < S && k < S;
+      for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) for (let k = 0; k < S; k++) {
+        const p = at(i, j, k); if (!isB(lab[p])) continue;
+        const bi = i - dk[0], bj = j - dk[1], bk = k - dk[2];
+        if (ok(bi, bj, bk) && !isB(lab[at(bi, bj, bk)])) { NL[p] = lab[at(bi, bj, bk)]; NU[p] = U[at(bi, bj, bk)]; }
+      }
+      for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) for (let k = 0; k < S; k++) {
+        const p = at(i, j, k); if (!isB(lab[p])) continue;
+        const ti = i + dk[0], tj = j + dk[1], tk = k + dk[2];
+        if (ok(ti, tj, tk)) { const t = at(ti, tj, tk); NL[t] = lab[p]; NU[t] = U[p]; }
+      }
+      const nrm = new Float64Array(NELEC), dV = hGrid * hGrid * hGrid;
+      for (let p = 0; p < NL.length; p++) if (NL[p] < NELEC) nrm[NL[p]] += NU[p] * NU[p] * dV;
+      const sc = new Float32Array(NELEC); for (let n = 0; n < NELEC; n++) sc[n] = (Z[n] > 0 && nrm[n] > 0) ? Math.sqrt(Z[n] / nrm[n]) : 1;
+      for (let p = 0; p < NL.length; p++) if (NL[p] < NELEC) NU[p] *= sc[NL[p]];
+      for (const n of entries) if (n < NELEC) for (let c = 0; c < 3; c++) { nucPos[n][c] += dk[c]; molNucPos[n][c] += dk[c]; }
+      device.queue.writeBuffer(labelBuf, 0, NL); device.queue.writeBuffer(label2Buf, 0, NL);
+      device.queue.writeBuffer(U_buf[0], 0, NU); device.queue.writeBuffer(U_buf[1], 0, NU); device.queue.writeBuffer(U_prev_buf, 0, NU);
+      fillAtomBuf();
+      { const e1 = device.createCommandEncoder(); e1.clearBuffer(K_buf); device.queue.submit([e1.finish()]);
+        const e2 = device.createCommandEncoder(); const kp = e2.beginComputePass(); kp.setPipeline(recomputeK_PL); kp.setBindGroup(0, recomputeK_BG);
+        dispatchLinear(kp, S3); kp.end(); device.queue.submit([e2.finish()]); await device.queue.onSubmittedWorkDone(); }
+      // 2026-12-02 (review): the box-wall values of every P_direct are a Dirichlet condition written once at init from the
+      // atom positions; after the move they must be rewritten, else the stale walls act as a uniform field linear in the
+      // shift (~ -0.03 Ha/bohr spurious slope in the water dimer, box 18). Both ping-pong buffers; interiors untouched.
+      if (USE_DIRECT_POTHER && N_ELECTRONS > 1 && !opts.noBnd) {
+        if (!initPdirectBndPL) throw new Error('shiftEvalState: boundary re-init pipeline missing');
+        const eb = device.createCommandEncoder(); const bp = eb.beginComputePass(); bp.setPipeline(initPdirectBndPL);
+        for (let m = 0; m < NELEC; m++) if (Z[m] !== 0) for (const bg of initPdirectBndBG[m]) { bp.setBindGroup(0, bg); dispatchLinear(bp, S3); }
+        bp.end(); device.queue.submit([eb.finish()]); await device.queue.onSubmittedWorkDone();
+      } else if (USE_LOCAL_POT) throw new Error('shiftEvalState: local-potential path not supported (wall values)');
+      // the self-consistent wall beta must not update during the evaluations (it would re-set beta from the shifted psi)
+      if (window._betaScSaved === undefined) window._betaScSaved = window.USER_BETA_SC || 0;
+      window.USER_BETA_SC = 0;
+      window.PSI_HOLD = true; window.FREEZE_BOUNDARY = true;
+      const hist = [];
+      for (let r = 0; r < nRelax; r += 50) { await doSteps(50); hist.push(E); }
+      console.log('SHIFTEVAL' + (opts.noBnd ? '(noBnd)' : '') + ' dk=' + dk.join(',') + ' E=' + E.toFixed(6) + ' T=' + E_T.toFixed(5) + ' VeK=' + E_eK.toFixed(5) + ' Vee=' + E_ee.toFixed(5) + ' VKK=' + E_KK.toFixed(5)
+        + ' norms ' + Array.from(nrm).filter((x, n) => Z[n] > 0).map(x => x.toFixed(4)).join(',') + ' | E over relax ' + hist.slice(-4).map(x => x.toFixed(6)).join(' ') + ' | Vee ' + E_ee.toFixed(5));
+      return { E: E, T: E_T, VeK: E_eK, Vee: E_ee, VKK: E_KK };
+    };
     window.readLabelsPsi = async function () {
       const rbL = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const rbU = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
@@ -4211,7 +4340,7 @@ async function initGPU() {
       return out;
     };
     W_buf = device.createBuffer({ size: bs, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    PotherBuf = device.createBuffer({ size: bs, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    PotherBuf = device.createBuffer({ size: bs, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });  // COPY_SRC: the eps readout reads it on the local path (2026-12-05: without it the copy failed, Pot read 0, beta x3)
     PselfScratchBuf = device.createBuffer({ size: bs, usage });
     sicBuf = device.createBuffer({ size: bs, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     sicResidualBuf = device.createBuffer({ size: bs, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -4396,6 +4525,9 @@ async function initGPU() {
       computeRhoOtherPL = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: computeRhoOtherMod, entryPoint: 'main' } });
       copyPotherForLabelPL = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: copyPotherForLabelMod, entryPoint: 'main' } });
       initPdirectPL = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: initPdirectMod, entryPoint: 'main' } });
+      { const bndWGSL = initPdirectWGSL.replace('let i = cell / (NF * NF);', 'let i = cell / (NF * NF);\n  if (i > 0u && j > 0u && k > 0u && i < p.NN && j < p.NN && k < p.NN) { return; }').replace('Pother[id] += val;', 'Pother[id] += 0.0 * val;');
+        if (bndWGSL === initPdirectWGSL) throw new Error('initPdirectBnd: shader patch did not apply');
+        initPdirectBndPL = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: await compileShader('initPdirectBnd', bndWGSL), entryPoint: 'main' } }); }
       const relaxPdirectMod = await compileShader('relaxPdirect', relaxPdirectWGSL);
       relaxPdirectPL = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: relaxPdirectMod, entryPoint: 'main' } });
     }
@@ -4717,6 +4849,13 @@ async function initGPU() {
           { binding: 3, resource: { buffer: PotherBuf } },
           { binding: 4, resource: { buffer: domainBufs[m] } },
         ]});
+        if (initPdirectBndPL) for (const pb of [P_directBuf[m], P_directScratchBuf[m]]) (initPdirectBndBG[m] = initPdirectBndBG[m] || []).push(device.createBindGroup({ layout: initPdirectBndPL.getBindGroupLayout(0), entries: [
+          { binding: 0, resource: { buffer: paramsBuf } },
+          { binding: 1, resource: { buffer: atomBuf } },
+          { binding: 2, resource: { buffer: pb } },
+          { binding: 3, resource: { buffer: PotherBuf } },
+          { binding: 4, resource: { buffer: domainBufs[m] } },
+        ]}));
       }
     }
 
@@ -4974,6 +5113,12 @@ async function layoutLocalBoxes() {
   let e = device.createCommandEncoder(); e.copyBufferToBuffer(labelBuf, 0, rb, 0, bs); device.queue.submit([e.finish()]);
   await rb.mapAsync(GPUMapMode.READ);
   const lab = new Uint32Array(rb.getMappedRange().slice(0)); rb.unmap(); rb.destroy();
+  let Uc = null;
+  if (LOCAL_COMPACT) {
+    const ru = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    e = device.createCommandEncoder(); e.copyBufferToBuffer(U_buf[cur], 0, ru, 0, bs); device.queue.submit([e.finish()]);
+    await ru.mapAsync(GPUMapMode.READ); Uc = new Float32Array(ru.getMappedRange().slice(0)); ru.unmap(); ru.destroy();
+  }
   const g = window.USER_SPLIT_GROUP;
   const grpOf = n => (g && g[n] !== undefined && g[n] !== null) ? 'g' + g[n] : 'd' + n;
   const keys = [], boxOfKey = {}, members = [];
@@ -4990,11 +5135,14 @@ async function layoutLocalBoxes() {
     domBox[n] = b;
     domFrac[n] = (members[b].length === 1 && MULTI_OCC && Z[n] > 1) ? 1 / Z[n] : 1;
   }
+  const Qb = new Float64Array(NB), Cb = Array.from({ length: NB }, () => [0, 0, 0]);
   for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) {
     const base = i * S * S + j * S;
     for (let k = 0; k < S; k++) {
       const d = lab[base + k]; if (d >= NELEC) continue;
       const b = domBox[d]; if (b === 0xffffffff) continue;
+      if (Uc) { const u2 = Uc[base + k] * Uc[base + k]; Qb[b] += u2; Cb[b][0] += u2 * i; Cb[b][1] += u2 * j; Cb[b][2] += u2 * k;
+                if (!(u2 > LOCAL_RHO_CUT)) continue; }
       const L = lo[b], H = hi[b];
       if (i < L[0]) L[0] = i; if (j < L[1]) L[1] = j; if (k < L[2]) L[2] = k;
       if (i > H[0]) H[0] = i; if (j > H[1]) H[1] = j; if (k > H[2]) H[2] = k;
@@ -5009,6 +5157,12 @@ async function layoutLocalBoxes() {
     tbl.set([o[0], o[1], o[2], nx, ny, nz, off, 0], b * 8); off += nx * ny * nz;
   }
   const TOT = off;
+  if (TOT * 4 > device.limits.maxStorageBufferBindingSize || TOT * 4 > device.limits.maxBufferSize) {
+    const msg = 'LOCAL boxes: ' + TOT + ' cells (' + (TOT * 4 / 1e9).toFixed(2) + ' GB) exceed the GPU buffer limit ' +
+                (device.limits.maxStorageBufferBindingSize / 1e9).toFixed(2) + ' GB -- use ?locbox=1 / a larger ?locrhocut';
+    console.log('ERROR ' + msg); gpuError = msg; throw new Error(msg);
+  }
+  LOC.tbl = tbl;
   for (const k of Object.keys(LOC.B)) LOC.B[k].destroy();
   const ST = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
   LOC.B.boxes = device.createBuffer({ size: tbl.byteLength, usage: ST }); device.queue.writeBuffer(LOC.B.boxes, 0, tbl);
@@ -5037,7 +5191,26 @@ async function layoutLocalBoxes() {
   let cp = e.beginComputePass(); cp.setPipeline(LOC.PL.rho); cp.setBindGroup(0, LOC.G.rho[cur]); dispatchLinear(cp, TOT); cp.end();
   // walls by the direct sum, interior from zero, then LOCAL_SEED_SWEEPS box sweeps (a direct sum at every box cell
   // costs box x box / stride^3 -- tens of seconds at h = 0.1 -- so the interior is relaxed instead)
-  device.queue.writeBuffer(LOC.B.Pa, 0, new Float32Array(TOT)); device.queue.writeBuffer(LOC.B.Pb, 0, new Float32Array(TOT));
+  let qOut = 0, qAll = 0;
+  if (Uc) {
+    // monopole seed per box about its charge centroid (cell units), Q in electrons of rhoBox (u^2 h^3)
+    for (let b = 0; b < NB; b++) {
+      const [ox, oy, oz, nx, ny, nz, o0] = tbl.subarray(b * 8, b * 8 + 7), Q = Qb[b] * hGrid * hGrid * hGrid;
+      const c = Qb[b] > 0 ? Cb[b].map(v => v / Qb[b]) : [ox + nx / 2, oy + ny / 2, oz + nz / 2];
+      const seed = new Float32Array(nx * ny * nz); let t = 0;
+      for (let a = 0; a < nx; a++) for (let bb = 0; bb < ny; bb++) for (let cc = 0; cc < nz; cc++) {
+        const dx = (ox + a - c[0]) * hGrid, dy = (oy + bb - c[1]) * hGrid, dz = (oz + cc - c[2]) * hGrid;
+        seed[t++] = 0.5 * Q / Math.sqrt(dx * dx + dy * dy + dz * dz + 1.0);
+      }
+      device.queue.writeBuffer(LOC.B.Pa, o0 * 4, seed); device.queue.writeBuffer(LOC.B.Pb, o0 * 4, seed);
+    }
+    // charge of each domain lying outside its box interior (kept with full P_total): the price of the cut
+    for (let id = 0; id < S3; id++) { const d = lab[id]; if (d >= NELEC || domBox[d] === 0xffffffff) continue;
+      const u2 = Uc[id] * Uc[id]; qAll += u2; const b = domBox[d], i = Math.floor(id / (S * S)), j = Math.floor(id / S) % S, k = id % S;
+      if (!(i > tbl[b*8] && j > tbl[b*8+1] && k > tbl[b*8+2] && i < tbl[b*8] + tbl[b*8+3] - 1 && j < tbl[b*8+1] + tbl[b*8+4] - 1 && k < tbl[b*8+2] + tbl[b*8+5] - 1)) qOut += u2; }
+  } else {
+    device.queue.writeBuffer(LOC.B.Pa, 0, new Float32Array(TOT)); device.queue.writeBuffer(LOC.B.Pb, 0, new Float32Array(TOT));
+  }
   cp = e.beginComputePass(); cp.setPipeline(LOC.PL.wall); cp.setBindGroup(0, LOC.G.wallFace); dispatchLinear(cp, TOT); cp.end();
   const NSEED = 2 * Math.round((window.USER_LOCAL_SEED_SWEEPS || 1000) / 2);
   for (let q = 0; q < NSEED; q++) {
@@ -5045,7 +5218,8 @@ async function layoutLocalBoxes() {
   }
   device.queue.submit([e.finish()]);
   await device.queue.onSubmittedWorkDone();
-  console.log('LOCAL boxes #' + LOC.relayouts + ': ' + NB + ' groups, ' + TOT + ' cells (' + (TOT / S3).toFixed(2) + ' x grid), margin ' + M + ' cells, wall stride ' + LOCAL_WSTRIDE);
+  console.log('LOCAL boxes #' + LOC.relayouts + ': ' + NB + ' groups, ' + TOT + ' cells (' + (TOT / S3).toFixed(2) + ' x grid), margin ' + M + ' cells, wall stride ' + LOCAL_WSTRIDE +
+              (Uc ? ', COMPACT cut ' + LOCAL_RHO_CUT + ' monopole seed, charge outside boxes ' + (qAll > 0 ? qOut / qAll : 0).toExponential(2) : ''));
 }
 
 async function doSteps(n) {
@@ -5243,7 +5417,11 @@ async function doSteps(n) {
 
     // --- U update ---
     let cp;
-    if (WEAK) {
+    if (window.PSI_HOLD) {
+      // 2026-12-02 PSI_HOLD (shiftEvalState): psi held fixed -- carried over unchanged, no normalisation below; only the
+      // potentials keep relaxing, so the energy read is that of a given state.
+      enc.copyBufferToBuffer(U_buf[cur], 0, U_buf[next], 0, S3 * 4);
+    } else if (WEAK) {
       cp = enc.beginComputePass(); cp.setPipeline(weak.P.upd); cp.setBindGroup(0, weak.G.upd[cur]);
       weakDispatch(cp, INTERIOR); cp.end();
     } else if (useCheb) {
@@ -5304,7 +5482,8 @@ async function doSteps(n) {
       cp.end();
     }
 
-    if (WEAK) {
+    if (window.PSI_HOLD) { /* held: no normalisation */ }
+    else if (WEAK) {
       if ((s + 1) % NORM_INTERVAL === 0 || s === n - 1) {
         enc.clearBuffer(normAtomicBuf);
         cp = enc.beginComputePass(); cp.setPipeline(weak.P.norm); cp.setBindGroup(0, weak.G.norm[next]); weakDispatch(cp, INTERIOR); cp.end();
@@ -5499,6 +5678,26 @@ async function doSteps(n) {
     device.queue.submit([e2.finish()]);
     await LOC.B.ovfRb.mapAsync(GPUMapMode.READ);
     const nOut = new Uint32Array(LOC.B.ovfRb.getMappedRange().slice(0))[0]; LOC.B.ovfRb.unmap();
+    if (LOCAL_COMPACT) {
+      // cells below the cut lie outside by design: relayout only if a cell with u^2 > cut left its box interior
+      if (nOut > 0) {
+        const bs = S3 * 4, rl = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }),
+              ru = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const e3 = device.createCommandEncoder(); e3.copyBufferToBuffer(labelBuf, 0, rl, 0, bs); e3.copyBufferToBuffer(U_buf[cur], 0, ru, 0, bs);
+        device.queue.submit([e3.finish()]);
+        await rl.mapAsync(GPUMapMode.READ); await ru.mapAsync(GPUMapMode.READ);
+        const lab = new Uint32Array(rl.getMappedRange()), Uc = new Float32Array(ru.getMappedRange());
+        const db = new Uint32Array(NELEC).fill(0xffffffff), g = window.USER_SPLIT_GROUP, kb = {}; let nb = 0;
+        for (let n = 0; n < NELEC; n++) { if (!(Z[n] > 0)) continue; const kk = (g && g[n] !== undefined && g[n] !== null) ? 'g' + g[n] : 'd' + n;
+          if (kb[kk] === undefined) kb[kk] = nb++; db[n] = kb[kk]; }
+        const T = LOC.tbl; let bad = 0;
+        for (let id = 0; id < S3 && bad === 0; id++) { const d = lab[id]; if (d >= NELEC || db[d] === 0xffffffff) continue;
+          if (!(Uc[id] * Uc[id] > LOCAL_RHO_CUT)) continue; const b = db[d] * 8, i = Math.floor(id / (S * S)), j = Math.floor(id / S) % S, k = id % S;
+          if (!(i > T[b] && j > T[b+1] && k > T[b+2] && i < T[b] + T[b+3] - 1 && j < T[b+1] + T[b+4] - 1 && k < T[b+2] + T[b+5] - 1)) bad++; }
+        rl.unmap(); ru.unmap(); rl.destroy(); ru.destroy();
+        if (bad > 0) { LOC.need = true; console.log('LOCAL boxes: a cell above the cut left its box -> relayout'); }
+      }
+    } else
     if (nOut > 0) { LOC.need = true; console.log('LOCAL boxes: ' + nOut + ' cell-steps outside their box -> relayout'); }
   }
 
@@ -5811,12 +6010,54 @@ async function doSteps(n) {
     window._betaScStep = tStep;
     const rr = await window.readELResidual();
     const bD = (window.USER_BETA_D || []).slice();
-    for (const o of rr.perDomain) bD[o.dom] = (isFinite(o.eps) && o.eps < 0) ? Math.sqrt(-2 * o.eps) : 0;
+    // USER_BETA_WKB (2026-12-03): carry -eps itself; the shaders form the local beta sqrt(2 max(V_eff - eps, 0)) per cell
+    // USER_BETA_SC_MIX (2026-12-04, ?betamix=m): damped update beta <- (1-m) beta_old + m beta_new. The fixed point is unchanged;
+    // it stops the two-cycle seen in formamide (one domain's eps flipping bound/unbound every update, beta 1.48 <-> 0, never converging).
+    const bOld = window.USER_BETA_D || [], mixB = window.USER_BETA_SC_MIX;
+    for (const o of rr.perDomain) { const bn = (isFinite(o.eps) && o.eps < 0) ? (window.USER_BETA_WKB ? -o.eps : Math.sqrt(-2 * o.eps)) : 0;
+      bD[o.dom] = (mixB !== undefined && bOld[o.dom] !== undefined && bOld[o.dom] !== null) ? (1 - mixB) * bOld[o.dom] + mixB * bn : bn; }
     window.USER_BETA_D = bD; window._betaSC = rr.perDomain.map(o => [o.dom, o.eps]);
     fillAtomBuf();
     console.log('BETASC step ' + tStep + ' eps ' + rr.perDomain.map(o => o.dom + ':' + o.eps.toFixed(4)).join(' ') +
                 ' beta ' + rr.perDomain.map(o => bD[o.dom].toFixed(3)).join(',') +
                 (rr.terms ? ' | readout norm ' + rr.terms.norm.toFixed(3) + ' T ' + rr.terms.Tgrad.toFixed(4) + ' VeK ' + rr.terms.Ven.toFixed(4) + ' Vee ' + rr.terms.Vee.toFixed(4) : ''));
+  }
+  // FREE r_c BY DENSITY CONTINUITY WITH A COMPUTED CORE (2026-12-02, window.USER_RC_FREE = {every, from, gain, rmin, rmax,
+  // cores: [{entries: [n...], r: [...], rho: [...]}]}). The pseudo-kernel's cut-off sphere is a wall like any other: it is
+  // moved until the valence density on it equals the density of RealQM's own 1s^2 core at that radius (core table from
+  // runs_cc/pauli_walls/realcore.py), the same continuity law as the walls between domains. Nothing fitted. Every entry
+  // of one heavy atom (its cells all carry the kernel share and the same r_c) moves together. Valence density = mean
+  // psi^2 over the first shell rc < d < rc + 1.5h. Step: rc -= gain * clamp(ln(rho_val/rho_core), -1, 1). Stops with the
+  // walls (FREEZE_AT_STEP).
+  if (window.USER_RC_FREE && !window._frozenAt && !window.PSI_HOLD && tStep >= (window.USER_RC_FREE.from || 0)
+      && tStep - (window._rcFreeStep || 0) >= (window.USER_RC_FREE.every || 100)) {
+    window._rcFreeStep = tStep;
+    const cf = window.USER_RC_FREE, rl = await window.readLabelsPsi(), msg = [];
+    for (const c of cf.cores) {
+      const a0 = c.entries[0], rc = r_cut[a0], P = nucPos[a0], h = hGrid;
+      const lo = rc / h, hi = (rc + 1.5 * h) / h, i0 = Math.max(0, Math.floor(P[0] - hi - 1)), i1 = Math.min(S - 1, Math.ceil(P[0] + hi + 1));
+      const j0 = Math.max(0, Math.floor(P[1] - hi - 1)), j1 = Math.min(S - 1, Math.ceil(P[1] + hi + 1));
+      const k0 = Math.max(0, Math.floor(P[2] - hi - 1)), k1 = Math.min(S - 1, Math.ceil(P[2] + hi + 1));
+      let sw = 0, sn = 0;
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (let k = k0; k <= k1; k++) {
+        const d = Math.hypot(i - P[0], j - P[1], k - P[2]); if (d <= lo || d >= hi) continue;
+        const id = (i * S + j) * S + k; if (rl.lab[id] >= NELEC) continue;
+        const w = rl.psi[id] * rl.psi[id]; if (!(w > 0)) continue; sw += w; sn++;
+      }
+      if (!sn) { msg.push('core ' + a0 + ' empty shell'); continue; }
+      const rv = sw / sn; let q = 0; while (q < c.r.length - 2 && c.r[q + 1] < rc) q++;
+      const t = Math.min(1, Math.max(0, (rc - c.r[q]) / (c.r[q + 1] - c.r[q]))), rcore = c.rho[q] * (1 - t) + c.rho[q + 1] * t;
+      const L = Math.log(rv / rcore), nr = Math.min(cf.rmax ?? 2, Math.max(cf.rmin ?? 0.2, rc - (cf.gain ?? 0.01) * Math.max(-1, Math.min(1, L))));
+      for (const n of c.entries) r_cut[n] = nr;
+      const edge = (nr <= (cf.rmin ?? 0.2) + 1e-9 || nr >= (cf.rmax ?? 2) - 1e-9) ? ' AT-BOUND(no fixed point)' : '';
+      msg.push('atom ' + a0 + ' rc ' + rc.toFixed(4) + '->' + nr.toFixed(4) + ' rho_val ' + rv.toFixed(4) + ' rho_core ' + rcore.toFixed(4) + ' ratio ' + (rv / rcore).toFixed(3) + edge);
+    }
+    fillAtomBuf();
+    { const e1 = device.createCommandEncoder(); e1.clearBuffer(K_buf); device.queue.submit([e1.finish()]);
+      const e2 = device.createCommandEncoder(); const kp = e2.beginComputePass(); kp.setPipeline(recomputeK_PL); kp.setBindGroup(0, recomputeK_BG);
+      dispatchLinear(kp, S3); kp.end(); device.queue.submit([e2.finish()]); await device.queue.onSubmittedWorkDone(); }
+    console.log('RCFREE step ' + tStep + ' ' + msg.join(' | '));
+    window._rcFreeLast = 'step ' + tStep + ' ' + msg.join(' | ');
   }
   {
     const _dq = new URLSearchParams(location.search), _da = +_dq.get('dumpat');
@@ -7325,6 +7566,15 @@ function draw() {
         window.FREEZE_BOUNDARY = false;
         console.log("=== Boundary unfrozen at step " + phaseSteps + " ===");
       }
+      // FREEZE_AT_STEP (2026-12-02): free walls flicker cell by cell forever, and each flip throws the energy off by
+      // ~0.01 Ha before psi re-relaxes (water, free O walls: sd 0.012 Ha). Freeze-then-converge: the walls move by
+      // their rule (density continuity) up to this step, then the partition they reached is held fixed and psi is
+      // converged on it, so energy and forces of that partition can be read without the flip transients.
+      if (window.FREEZE_AT_STEP && !window._frozenAt && phaseSteps >= window.FREEZE_AT_STEP) {
+        window.FREEZE_BOUNDARY = true; window._frozenAt = phaseSteps; window._cwin = [];
+        if (window.USER_RC_FREE) console.log('RCFREE FINAL (r_c frozen with the walls) ' + (window._rcFreeLast || 'no update'));
+        console.log("=== Boundary FROZEN at step " + phaseSteps + " (FREEZE_AT_STEP) ===");
+      }
       if (window.PERTURB_Z_AT_STEP && phaseSteps >= window.PERTURB_Z_AT_STEP) {
         Z[0] = 1.01; Z[1] = 0.99;
         updateParamsBuf();
@@ -7353,7 +7603,8 @@ function draw() {
       // A boundary held frozen until UNLOCK_AT_STEP must not be declared converged before it has been released
       // and a full window has passed since (the frozen-phase plateau would stop the run).
       if (!dynamicsEnabled && window.CONVERGENCE_THRESHOLD && window.CONVERGENCE_WINDOW && phaseSteps > 200
-          && !(window.UNLOCK_AT_STEP && phaseSteps < window.UNLOCK_AT_STEP + window.CONVERGENCE_WINDOW)) {
+          && !(window.UNLOCK_AT_STEP && phaseSteps < window.UNLOCK_AT_STEP + window.CONVERGENCE_WINDOW)
+          && !(window.FREEZE_AT_STEP && phaseSteps < window.FREEZE_AT_STEP + window.CONVERGENCE_WINDOW)) {
         const W = window.CONVERGENCE_WINDOW;
         if (!window._cwin) window._cwin = [];
         window._cwin.push([phaseSteps, E, E_T, E_eK, E_ee, E_KK]);
@@ -7374,7 +7625,9 @@ function draw() {
         }
       }
       // Adaptive convergence check (step-to-step; the default)
-      else if (!dynamicsEnabled && window.CONVERGENCE_THRESHOLD && phaseSteps > 200) {
+      // 2026-12-02: not when a window is set -- otherwise, while the window test is gated (UNLOCK_AT_STEP / FREEZE_AT_STEP),
+      // this step-to-step test ran instead and stopped a frozen run 400 steps after the freeze.
+      else if (!dynamicsEnabled && window.CONVERGENCE_THRESHOLD && !window.CONVERGENCE_WINDOW && phaseSteps > 200) {
         if (window._prevE !== undefined && Math.abs(E - window._prevE) < window.CONVERGENCE_THRESHOLD && isFinite(E)) {
           if (!window._convCount) window._convCount = 0;
           window._convCount++;

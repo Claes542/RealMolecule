@@ -1,0 +1,142 @@
+\chapter{Towards Proteins}\label{ch:towards-proteins}
+\index{protein electrostatics}\index{electrostatic potential surface}\index{Chignolin}\index{Pauli wall}\index{fixed sectors}
+
+% DRAFT 2026-12-05, work in progress. Numbers from runs_cc/queue17-21.out, queue24.out, dist_test_gen1d.out
+% (fixed sectors, full Pauli cost, h0.1 unless stated; surface test runs_cc/dist_test.py against CCSD/aug-cc-pVTZ).
+% Working paper: realqm_towards_proteins.tex/.pdf (same content, updated as the runs come in).
+
+The question of this chapter is the electron distribution of a protein at a given geometry: not how it folds, and
+not its energy, but where its electrons are. That distribution sets the electrostatic potential the protein shows to
+water, ions and ligands, and with it the long-range part of every encounter. Force fields carry it as point charges
+fitted to a computed potential, in AMBER the RESP charges fitted to Hartree--Fock in the 6-31G* basis~\cite{Bayly93}.
+The test asked of RealQM is whether it gives that potential, first on molecules small enough to compare with CCSD,
+then on a small protein.
+
+The chapter is a report on work in progress. What is settled is stated as settled; what is running is stated as
+running. The basic model has nothing fitted, and its shortfalls are documented rather than tuned away.
+
+\section{The model at a given geometry}\label{sec:tp-model}
+
+Every electron pair of the Lewis structure is one domain on the grid, and domains do not overlap
+(Chapter~\ref{ch:hydrides}).
+\begin{itemize}
+\item \textbf{Pair rule.} A domain holds one electron or one opposite-spin pair (2hom), never more. Each bond pair,
+  each lone pair and each C--H pair is one domain, built from the bond list by a generator whose rules are fixed in
+  advance and the same for every molecule.
+\item \textbf{Heavy atoms} are pseudo-kernels: the $1s^2$ core is replaced by a kernel of charge $Z-2$ with an inner
+  radius $r_c$ from the one-dimensional atom, C $0.684$, N $0.549$, O $0.453\,a_0$.
+\item \textbf{Hydrogen} is a bare proton inside its bond pair.
+\item \textbf{Pauli walls.} Between pairs the boundary carries the Robin condition $\partial_n u + \beta u = 0$ with
+  $\beta = \sqrt{-2\varepsilon}$ from each domain's own eigenvalue, updated during the run. Inside a pair the wall
+  carries the homogeneous Neumann condition.
+\item \textbf{Fixed sectors.} The walls start from the Lewis geometry and are held after a set number of steps.
+  Free walls can come to rest in another state of higher energy (methanol: surface correlation $0.007$ with free
+  walls, $0.962$ with fixed ones), so every comparison uses fixed sectors.
+\end{itemize}
+
+\section{The test: the potential on the molecular surface}\label{sec:tp-test}
+
+The comparison is made on the surface where the reference density is $0.001\,e/a_0^3$, about where a neighbouring
+molecule's electrons begin. On it four numbers are read: the correlation of the RealQM potential with the reference
+(its shape), the regression slope with the mean removed (its size: $1$ is right, above $1$ too polar), the dipole and
+its direction, and the number of electrons beyond $1\,a_0$ of every heavy atom (whether charge sits at the right
+distance). The references are CCSD in the aug-cc-pVTZ basis for small molecules and Hartree--Fock in 6-31G* for a
+protein, both from PySCF~\cite{pyscf}. They stand in for experiment and are used as diagnostics, not as the model.
+
+\section{Eight small molecules}\label{sec:tp-small}
+
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+molecule & $h$ ($a_0$) & dipole RealQM (D) & dipole CCSD (D) & surface corr. \\
+\midrule
+water & $0.07$ & $1.487$ & $1.848$ & $0.970$ \\
+ammonia & $0.07$ & $1.490$ & $1.521$ & $0.951$ \\
+methane & $0.1$ & $0.161$ & $0$ & $-0.552$ \\
+formaldehyde & $0.1$ & $4.523$ & $2.467$ & $0.956$ \\
+methanol & $0.1$ & $3.103$ & $1.702$ & $0.962$ \\
+methylamine & $0.1$ & $2.990$ & $1.367$ & $0.938$ \\
+formamide & $0.1$ & $7.950$ & $3.863$ & $0.859$ \\
+$N$-methylacetamide & $0.1$ & $8.223$ & $3.873$ & $0.844$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[ht]
+\centering\includegraphics[width=0.8\textwidth]{pictures/towards_proteins_esp_slope.pdf}
+\caption{Slope of the surface potential against CCSD. Blue: molecules with a C--N or C--O bond, about $1.7$ times
+too polar. Methane's negative slope is a reversed pattern.}\label{fig:tp-slope}
+\end{figure}
+
+The pattern of the potential is right in every molecule but methane: the positive and negative regions lie where
+CCSD puts them, with correlations $0.84$ to $0.97$. The size is not uniform (Figure~\ref{fig:tp-slope}). Water and
+ammonia come out $11$ to $22\%$ weak; every molecule with carbon bonded to nitrogen or oxygen comes out about $1.7$
+times too strong, with slopes $1.65$ to $1.82$ and dipoles about twice CCSD. The overshoot is mesh-stable:
+formaldehyde gives $4.585$\,D and methanol $3.082$\,D at $h = 0.07$. The electrons sit at the right distance (beyond
+$1\,a_0$ of the heavy atoms, within about $4\%$ of CCSD in every molecule), so what is wrong is not how far the charge
+reaches but how much of it has moved from carbon toward its neighbours.
+
+These numbers replace the dipoles of polar groups given earlier in Chapter~\ref{ch:hydrides}, which came from
+other constructions (formamide $1.90$\,D with the nitrogen $\pi$ lone pair in the core).
+
+\section{The shortfall located}\label{sec:tp-shortfall}
+
+Each test below removes one explanation of the overshoot.
+\begin{center}
+\small
+\begin{tabular}{p{3.3cm}p{2.3cm}p{5.0cm}p{3.2cm}}
+\toprule
+test & change & outcome & rules out \\
+\midrule
+mesh & $h$ $0.1 \to 0.07$ & formaldehyde, methanol unchanged & discretisation \\
+half Pauli cost, all pairs & $\beta \times 0.5$ & methane right (corr.\ $0.92$); water, ammonia $60\%$ too polar & one global cost \\
+half cost on bond pairs, or on C only & per wall & every C--N/O molecule more polar & a bond-pair or lone-pair rule \\
+C--O wall weight & $\times 0.5 / 1 / 2$ & slope $2.03 / 1.82 / 1.65$ & the C--O wall as its seat \\
+smaller C core & $r_C$ $0.684 \to 0.567 \to 0.45$ & formaldehyde slope $1.82 / 1.82 / 1.83$; methane corr.\ $-0.55 / -0.09 / +0.28$; charge pulled in too far & the C core radius \\
+\bottomrule
+\end{tabular}
+\end{center}
+No single factor on the wall cost serves all molecules: methane wants the cheap wall, water and ammonia the full one.
+The carbon core radius moves the pattern but not the size. What remains is the way the carbon kernel and its four
+sectors share charge with a more electronegative neighbour; that is where the next tests go.
+
+\section{Chignolin}\label{sec:tp-chignolin}
+
+Chignolin~\cite{Honda04} is the first protein: ten residues, GYDPETGTWG (PDB 1UAO), $138$ atoms, $572$ electrons,
+net charge $-2$, $369$ domains at the deposited geometry. Its reference is done: Hartree--Fock in 6-31G*, $1200$ basis
+functions.
+
+On a grid of $300^3$ cells ($h = 0.115\,a_0$, box $34.5\,a_0$) the direct repulsion, one potential grid per domain,
+needs about $40$\,GB and does not fit on one GPU. A second path keeps one grid for the total potential and subtracts
+each domain's own potential on a box around it. It agrees with the direct path on formaldehyde (energy within
+$0.7$\,m$E_h$, dipole within $0.2\%$, the same surface correlation and slope) and on $N$-methylacetamide (dipole within
+$0.4\%$). Boxes sized by where each domain's density is appreciable, rather than by its whole region, are being
+checked on the same two molecules; chignolin follows on that path.
+
+Two questions will be answered: whether the shape of the surface potential holds at protein size, and whether the
+size factor carries over unchanged from $N$-methylacetamide. A protein potential of the right shape and a known,
+uniform scale would already show which faces of a protein attract a charged or polar partner; ranking binding sites
+by strength would need the scale removed at its source. Trp-cage~\cite{Neidigh02} and the villin
+headpiece~\cite{Kubelka06} are next; villin may need a finer grid than $300^3$ allows.
+
+\section{A folding question the model can answer}\label{sec:tp-decoys}
+
+The steps of the computation are relaxation in pseudo-time, not a trajectory in physical time, so folding can be
+posed as relaxation to a minimum, and the microseconds of real folding do not enter. What remains is to say how far
+such a computation may be steered and still say something new. The answer separates two kinds of steering. Steering
+the search, by any means of producing candidate structures (a predicted structure, the deposited one, a biased run,
+annealing), costs nothing, provided every bias is dropped before the end and the model alone relaxes and ranks what
+was found. Steering the energy, by a bias term still present in the final state, makes the result partly the bias; it
+can be measured by releasing the bias and by running the same bias on scrambled sequences.
+
+The test proposed is a ranking. Candidates of the chignolin sequence (the native hairpin, register-shifted hairpins,
+a mirrored turn, a helix, an extended chain) are each relaxed by the unbiased model, with nothing held at the end, and
+the question is whether the native ranks lowest, and by how much. All candidates have the same composition, so the
+large offsets attached to each atom, which spoil absolute energies, largely cancel; a comparison within one
+composition is the one the model is best placed to make. A clear yes would be a folding statement that comes from the
+model rather than from the steering; a no would show which contacts it weighs wrongly. The test needs force
+relaxation on the one-grid path, and its answer is provisional until solvent is included.
+
+The folding runs of the next chapter predate this construction and rest on restraints; they show that molecules of
+this size are within reach of one GPU, not that the model is validated there.

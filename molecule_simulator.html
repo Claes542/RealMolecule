@@ -49,6 +49,29 @@
   &middot; requires WebGPU (Chrome/Edge 113+, Safari 17+) &middot; a run takes 2&ndash;15 min</div>
 </header>
 <main>
+  <h2>Your molecule &mdash; electron distribution at a given geometry</h2>
+  <div class="muted">Paste XYZ (bonds found from distances) or MOL/SDF (bonds and charges as given), or fetch a 3D
+  structure from PubChem by name or CID. Elements H, C, N, O; single and double bonds. The current model is used:
+  every electron pair of the Lewis structure is one 2hom domain, heavy atoms are pseudo-kernels (r<sub>c</sub> C 0.684,
+  N 0.549, O 0.453 bohr), H is a bare proton, and walls between pairs carry the Pauli cost
+  &radic;(&minus;2&epsilon;), with fixed sectors. Nothing is fitted. Result: energy and dipole; the ESP surface
+  test against CCSD runs offline (<a href="realqm_towards_proteins.pdf">towards proteins, PDF</a>). Molecules with
+  C&ndash;N or C&ndash;O bonds come out about 1.7&times; too polar: a documented shortfall of the model.</div>
+  <div style="margin-top:8px">
+    <textarea id="uin" rows="7" style="width:100%;max-width:720px;background:#0b1419;color:#dff;border:1px solid #2d4b5a;font:12px monospace"
+>4
+formaldehyde (experimental geometry)
+O  0.6123  0.0     0.0
+C -0.6123  0.0     0.0
+H -1.2     0.2426 -0.8998
+H -1.2    -0.2424  0.8998</textarea><br>
+    PubChem: <input id="pcq" placeholder="name or CID, e.g. acetamide" style="width:220px;background:#0b1419;color:#dff;border:1px solid #2d4b5a">
+    <button id="pcget">fetch 3D</button>
+    &nbsp; <button id="ucheck">check</button> <button id="urun">run</button>
+  </div>
+  <div id="uinfo" class="muted" style="margin-top:6px;white-space:pre-wrap"></div>
+  <div id="uresult" style="margin-top:4px;white-space:pre-wrap"></div>
+
   <h2>Best cases &mdash; run and check</h2>
   <div class="muted">Each row: the recorded molecule and reference energies, the binding they give, experiment. <b>Run</b>
   recomputes one piece live; the row then shows the live energy, its difference from the record, and the binding from
@@ -93,6 +116,8 @@
   dynamics)</a> &middot; <a href="molecule_simulator_molfast.html">earlier mol_fast simulator (archived)</a>
   &middot; <a href="gallery.html">gallery</a></div>
 </main>
+<script src="pairrule_gen.js"></script>
+<script src="molinput.js"></script>
 <script>
 // ---- the cases (energies grepped from the run logs of 2026-11-12/13; exp values from memory, to be verified) ----
 var C12 = 'box=12&h=0.1&inner=1&win=2000&conv=0.00003&blog=120&reset';
@@ -243,6 +268,7 @@ function next() {
 }
 function handle(s, t0) {
   if (!current) return;
+  if (current === '@user') return handleUser(s, t0);
   var m = /^CONVERGED \S+ E=(-?[0-9.]+)/.exec(s);
   if (m) {
     LIVE[current] = { E: parseFloat(m[1]), when: new Date().toISOString().slice(0, 16), sec: Math.round((Date.now() - t0) / 1000) };
@@ -254,6 +280,75 @@ function handle(s, t0) {
   }
   if (/^FORCE /.test(s)) document.getElementById('force').textContent = s;
 }
+// ---- your molecule (2026-12-05): parse, check with the pair-rule generator, run h2_beta.html ?mode=gen&mol=@user ----
+var UMOL = null;
+function uinfo(t, bad) { document.getElementById('uinfo').innerHTML = bad ? '<span class="bad">' + t + '</span>' : t; }
+function checkUser() {
+  UMOL = null; document.getElementById('uresult').textContent = '';
+  var r;
+  try { r = MolInput.parse(document.getElementById('uin').value); } catch (e) { uinfo(e.message, true); return null; }
+  var U = 1.8897259886, g, GO;
+  try {
+    GO = PairRuleGen.build({ atoms: r.atoms.map(function (a) { return { el: a.el, p: a.xyz.map(function (v) { return v * U; }) }; }),
+                             bonds: r.bonds, charges: r.charges }, {});
+  } catch (e) { uinfo('the pair-rule generator does not cover this molecule: ' + e.message, true); return null; }
+  g = MolInput.grid(r);
+  var cnt = {}; r.atoms.forEach(function (a) { cnt[a.el] = (cnt[a.el] || 0) + 1; });
+  var formula = ['C', 'H', 'N', 'O'].filter(function (e) { return cnt[e]; }).map(function (e) { return e + (cnt[e] > 1 ? '<sub>' + cnt[e] + '</sub>' : ''); }).join('');
+  var nd = GO.entries.filter(function (e) { return e.Z > 0; }).length, mem = nd * Math.pow(g.cells + 1, 3) * 4 / 1e9;
+  var q = r.charges.reduce(function (s, c) { return s + c; }, 0), dbl = r.bonds.filter(function (b) { return b[2] === 2; }).length;
+  var t = '<b>' + String(r.name).replace(/</g, '&lt;') + '</b>: ' + formula + (q ? ', charge ' + (q > 0 ? '+' : '') + q : '') + ' &middot; ' + r.bonds.length + ' bonds (' + dbl + ' double) &middot; '
+        + GO.eTot + ' valence electrons in ' + nd + ' domains &middot; box ' + g.box + ' bohr, h ' + g.h + ' (' + g.cells + '<sup>3</sup> cells), ~' + mem.toFixed(1) + ' GB on the GPU';
+  if (r.warnings.length) t += '\n' + r.warnings.join('; ');
+  if (!g.ok) { uinfo(t + '\ntoo large for a browser run: the grid would need h ' + g.h + ' &gt; 0.13 bohr', true); return null; }
+  if (mem > 6) { uinfo(t + '\ntoo large for a browser run: one potential grid per domain needs ~' + mem.toFixed(1) + ' GB', true); return null; }
+  uinfo(t);
+  UMOL = { json: { name: r.name, atoms: r.atoms, bonds: r.bonds, charges: r.charges, units: 'angstrom', center: true }, grid: g };
+  return UMOL;
+}
+function runUser(dumpName) {
+  if (!checkUser()) return;
+  try { localStorage.setItem('realqm_user_mol', JSON.stringify(UMOL.json)); } catch (e) { uinfo('cannot store the molecule for the solver (localStorage blocked): ' + e, true); return; }
+  var qs = 'mode=gen&mol=@user&betanowall=1&freezeat=10000&rcC=0.684&rcN=0.549&rcO=0.453&inner=1&win=2000&conv=0.00003&blog=120&nmax=400&reset'
+         + '&box=' + UMOL.grid.box + '&h=' + UMOL.grid.h + '&beta=1&betasc=1000&betaiso=1&betamix=0.5' + (dumpName ? '&dump=' + encodeURIComponent(dumpName) : '');
+  queue = []; current = '@user';
+  var fr = document.getElementById('sim'), t0 = Date.now();
+  fr.style.display = 'block'; document.getElementById('force').textContent = '';
+  document.getElementById('uresult').innerHTML = '<span class="muted">running &hellip;</span>';
+  setStatus('running <b>' + String(UMOL.json.name).replace(/</g, '&lt;') + '</b> &hellip; <span class="muted">h2_beta.html?' + qs + '</span>');
+  fr.onload = function () {
+    try {
+      var w = fr.contentWindow, orig = w.console.log.bind(w.console);
+      w.console.log = function () { var s = Array.prototype.join.call(arguments, ' '); try { handle(s, t0); } catch (e) {} return orig.apply(null, arguments); };
+      w.addEventListener('error', function (ev) { if (current === '@user') document.getElementById('uresult').innerHTML = '<span class="bad">solver error: ' + ev.message + '</span>'; });
+    } catch (e) { setStatus('<span class="bad">cannot hook the solver console: ' + e + '</span>'); }
+  };
+  fr.src = 'h2_beta.html?' + qs;
+}
+function handleUser(s, t0) {
+  var sec = Math.round((Date.now() - t0) / 1000), m;
+  if ((m = /^Step (\d+): E=(-?[0-9.]+)/.exec(s))) document.getElementById('uresult').innerHTML = '<span class="muted">step ' + m[1] + ', E = ' + m[2] + ' E<sub>h</sub> (' + sec + ' s)</span>';
+  if (/^CONVERGED \S+ E=/.test(s)) {
+    var E = /E=(-?[0-9.]+)/.exec(s), mx = /mu_x=(-?[0-9.]+)au/.exec(s), my = /mu_y=(-?[0-9.]+)au/.exec(s), mz = /mu_z=(-?[0-9.]+)au/.exec(s);
+    var mu = (mx && my && mz) ? Math.hypot(+mx[1], +my[1], +mz[1]) * 2.541746 : NaN;
+    document.getElementById('uresult').innerHTML = '<span class="ok">converged</span> in ' + sec + ' s: E = ' + E[1] + ' E<sub>h</sub> (valence, pseudo-kernels)'
+      + (isFinite(mu) ? ' &middot; |&mu;| = ' + mu.toFixed(2) + ' D' : '') + '\n<span class="muted">' + s.replace(/^CONVERGED \S+ /, '').replace(/</g, '&lt;') + '</span>';
+    setStatus('<span class="ok">converged</span> ' + String(UMOL.json.name).replace(/</g, '&lt;'));
+    current = null;
+  }
+}
+document.getElementById('ucheck').onclick = checkUser;
+document.getElementById('urun').onclick = function () { runUser(); };
+document.getElementById('pcget').onclick = function () {
+  var v = document.getElementById('pcq').value.trim(); if (!v) return;
+  var ns = /^\d+$/.test(v) ? 'cid' : 'name';
+  uinfo('fetching ' + v + ' from PubChem &hellip;');
+  fetch('https://pubchem.ncbi.nlm.nih.gov/rest/pug/compound/' + ns + '/' + encodeURIComponent(v) + '/SDF?record_type=3d')
+    .then(function (r) { if (!r.ok) throw new Error('PubChem: no 3D structure for "' + v + '" (HTTP ' + r.status + ')'); return r.text(); })
+    .then(function (t) { var L = t.split('\n'); L[0] = v; document.getElementById('uin').value = L.join('\n'); checkUser(); })
+    .catch(function (e) { uinfo(e.message, true); });
+};
+
 document.getElementById('all').onclick = function () {
   queue = [];
   CASES.forEach(function (c) { if (c.limit) return; queue.push(c.id + ':mol'); c.refs.forEach(function (r) { queue.push(c.id + ':' + r.label); }); });
@@ -266,5 +361,7 @@ render();
 // ?run=bh:mol (or several, comma-separated): start those runs on load -- a deep link to one case
 (function () { var r = new URLSearchParams(location.search).get('run');
   if (r) { queue = r.split(',').filter(function (k) { try { return !!find(k).q; } catch (e) { return false; } }); next(); } })();
+// ?urun=1[&udump=NAME]: run the molecule in the input box on load (test hook; udump saves the converged state)
+(function () { var p = new URLSearchParams(location.search); if (p.get('urun') === '1') runUser(p.get('udump')); })();
 </script>
 </body></html>

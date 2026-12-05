@@ -47,6 +47,7 @@
   <div id="mon" style="margin-top:8px;color:#9f9">relaxing&hellip;</div>
   <div id="tab" style="margin-top:8px;color:#9c9;font-size:11px"></div>
 </div>
+<script src="pairrule_gen.js"></script>
 <script>
 (function() {
   var q = new URLSearchParams(location.search);
@@ -456,7 +457,19 @@
       var dCN = 1.499 * AF; RH = { C: 1.09 * AF, N: 1.03 * AF };
       HV.push({ el: 'C', p: [0, 0, 0], type: 'tet', d0: [1, 0, 0], d1: dirAz(109.4712), sec: [[1, 1, 'X'], [2, 1, 'H'], [2, 1, 'H'], [2, 1, 'H']] });
       HV.push({ el: 'N', p: [dCN, 0, 0], type: 'tet', d0: [-1, 0, 0], d1: dirAz(-70.5288), sec: [[1, 2, 'X'], [2, 1, 'H'], [2, 1, 'H'], [2, 1, 'H']] });
-    } else if (FR === 'water' || FR === 'wdimer') {
+    } else if (FR === 'ch4m' || FR === 'mdimer' || FR === 'mB') {
+      // 2026-11-28 METHANE DIMER, steric contact (no H-bond): pseudo-C +4 as four 2hom C-H pairs over bare protons in a
+      // splitType-13 tetrahedral frame, C-H 1.087 A. ?frag=mdimer: A with one H along +x, B at distance ?RCC= bohr (default
+      // 7.5) with one H along -x, staggered (D3d, H...H contact on the axis). ?frag=ch4m = A alone (at its dimer position), ?frag=mB = B alone at
+      // its dimer position (in-place references: D = E(A) + E(B in place) - E(dimer)). ?betainter=1 puts the Pauli wall
+      // cost only on walls between the two methanes (all of one methane's pairs share C's kernel).
+      // Both placed symmetrically about the box centre (A at -RCC/2, B at +RCC/2), for references and dimer alike.
+      RH = { C: 1.087 * AF }; var RCCm = parseFloat(q.get('RCC') || '7.5');
+      if (FR !== 'mB') HV.push({ el: 'C', p: [-RCCm / 2, 0, 0], type: 'tet', d0: [1, 0, 0], d1: dirAz(109.4712), sec: [[2, 1, 'H'], [2, 1, 'H'], [2, 1, 'H'], [2, 1, 'H']] });
+      if (FR !== 'ch4m') HV.push({ el: 'C', p: [RCCm / 2, 0, 0], type: 'tet', d0: [-1, 0, 0], d1: dirAz(-70.5288), sec: [[2, 1, 'H'], [2, 1, 'H'], [2, 1, 'H'], [2, 1, 'H']] });
+    } else if (FR === 'water' || FR === 'wdimer' || FR === 'wacc') {
+      // ?frag=wacc (2026-11-26): the ACCEPTOR alone, at its dimer position and orientation (?ROO=), for in-place
+      // monomer references (D = E(donor at 0) + E(acceptor in place) - E(dimer); frag=water is the donor in place).
       // 2026-11-25 water monomer / dimer: O +6 as four 2hom pairs in a splitType-13 frame (two O-H pairs over bare
       // protons, two lone pairs). Monomer O-H 0.9572 A, HOH 104.52 deg (exp). Dimer (?ROO= bohr, default 5.50 =
       // 2.91 A): donor in the xy plane with its bonded O-H on the O..O axis (+x, linear H-bond); acceptor at
@@ -464,8 +477,8 @@
       // donor plane is the mirror), acceptor bisector at the tetrahedral 54.74 deg to the O..O axis. ?betainter=1
       // then puts the Pauli wall cost only on walls between the two waters (all of one water's pairs share O's kernel).
       RH = { O: 0.9572 * AF }; var HOH = 104.52;
-      HV.push({ el: 'O', p: [0, 0, 0], type: 'tet', d0: [1, 0, 0], d1: dirAz(HOH), sec: [[2, 1, 'H'], [2, 1, 'H'], [2, 2, 'lp'], [2, 2, 'lp']] });
-      if (FR === 'wdimer') {
+      if (FR !== 'wacc') HV.push({ el: 'O', p: [0, 0, 0], type: 'tet', d0: [1, 0, 0], d1: dirAz(HOH), sec: [[2, 1, 'H'], [2, 1, 'H'], [2, 2, 'lp'], [2, 2, 'lp']] });
+      if (FR === 'wdimer' || FR === 'wacc') {
         var ROO = parseFloat(q.get('ROO') || '5.50'), cT = 1 / Math.sqrt(3), sT = Math.sqrt(2 / 3), ha = HOH / 2 * dgF;
         var axA = [cT, -sT, 0];                                   // acceptor H bisector; lone pair = -cT*axA + sT*n, n = (-sT,-cT,0) -> (-1,0,0)
         var dA0 = [Math.cos(ha) * axA[0], Math.cos(ha) * axA[1], Math.sin(ha)], dA1 = [Math.cos(ha) * axA[0], Math.cos(ha) * axA[1], -Math.sin(ha)];
@@ -560,6 +573,301 @@
       + ' NHc ' + dd('N', 'Hc').toFixed(4) + ' NHt ' + dd('N', 'Ht').toFixed(4) + ' a0; OCN ' + an('O', 'C', 'N').toFixed(2) + ' NCH '
       + an('N', 'C', 'HC').toFixed(2) + ' CNHc ' + an('C', 'N', 'Hc').toFixed(2) + ' CNHt ' + an('C', 'N', 'Ht').toFixed(2) + ' deg; Hc-O '
       + dd('Hc', 'O').toFixed(3) + ' Ht-O ' + dd('Ht', 'O').toFixed(3));
+  }
+  // mode=fa2&form=1|2&twist=<deg> (2026-11-30): FORMAMIDE C-N ROTATION, peptide-plane test, in the ethene construction
+  // (every bond and lone pair ONE 2hom pair, bonds owned by one end as ccpair, H bare, Pauli between pairs via
+  // betaiso). Same nuclear geometry for both forms: experimental planar formamide (CO 1.212, CN 1.360, CH 1.098,
+  // NH 1.002 A; OCN 124.7, NCH 112.2, CNHc 120.6, CNHt 118.5), C-N along z (C at -z), molecule in the xz-plane, O at -x.
+  // ?twist rotates the NH2 group (N's frame and both H) about C-N. The two Lewis structures bracket the amide:
+  //  form=1 NEUTRAL H2N-CH=O: C splitType 13 on C->O (two bent C=O pairs, C-H, C-N pair owned by C); O splitType 13 on
+  //         O->C (bent sectors empty, two lone pairs at the tetrahedral half-angle, as ethene's default); N splitType 4
+  //         on +z (sector 3 = N-C, empty; lone pair out of plane at twist 0, i.e. lined up with the C=O pi side; N-H pairs).
+  //  form=2 ZWITTERION H2N(+)=CH-O(-): C splitType 13 on C->N (two bent C=N pairs, C-O pair, C-H) and N splitType 13 on
+  //         N->C (bent sectors empty, N-H pairs), exactly ethene's two carbons; O splitType 4 on C->O (sector 3 = O-C,
+  //         empty; three lone pairs, one in the plane).
+  // Kernel shares: each sector's share = electrons the atom gives it (1 per bond, 2 per lone pair), plus the atom's
+  // formal charge spread equally over its four sectors (form 2: N +1/4, O -1/4). r_c per atom: ?rcC (1.0) ?rcO (0.71) ?rcN (0.82).
+  else if (MODE === 'fa2') {
+    var AB2 = 1.8897259886, dg2 = Math.PI / 180, FORM = parseInt(q.get('form') || '1', 10);
+    var rcFa = { C: parseFloat(q.get('rcC') || '1.0'), O: parseFloat(q.get('rcO') || '0.71'), N: parseFloat(q.get('rcN') || '0.82') };
+    var tauF = parseFloat(q.get('twist') || '0') * dg2, HTF = Math.acos(1 / Math.sqrt(3));
+    var dCN2 = 1.360 * AB2, dCO2 = 1.212 * AB2, dCH2 = 1.098 * AB2, dNH2 = 1.002 * AB2;
+    var nrm = function (v) { var L = Math.hypot(v[0], v[1], v[2]); return v.map(function (x) { return x / L; }); };
+    var crs = function (u, v) { return [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; };
+    var dot = function (u, v) { return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]; };
+    var add = function (p, d, L) { return [p[0] + L * d[0], p[1] + L * d[1], p[2] + L * d[2]]; };
+    var frame = function (a) { var e1 = Math.abs(a[2]) < 0.9 ? [a[1], -a[0], 0] : [0, a[2], -a[1]]; e1 = nrm(e1); return [e1, crs(a, e1)]; };
+    // rotate the e1,e2 components of v by tau, in the sense e1 -> e2 (molecule.js: splitRot for type 4, cylOY for 13)
+    var rotA = function (v, a, tau) { var f = frame(a), p1 = dot(v, f[0]), p2 = dot(v, f[1]), pa = dot(v, a);
+      var q1 = Math.cos(tau) * p1 - Math.sin(tau) * p2, q2 = Math.sin(tau) * p1 + Math.cos(tau) * p2;
+      return [0, 1, 2].map(function (c) { return pa * a[c] + q1 * f[0][c] + q2 * f[1][c]; }); };
+    var PC = [0, 0, -dCN2 / 2], PN = [0, 0, dCN2 / 2];
+    var PO = add(PC, [-Math.sin(124.7 * dg2), 0, Math.cos(124.7 * dg2)], dCO2);
+    var PHC = add(PC, [Math.sin(112.2 * dg2), 0, Math.cos(112.2 * dg2)], dCH2);
+    var vHc = [-Math.sin(120.6 * dg2), 0, -Math.cos(120.6 * dg2)], vHt = [Math.sin(118.5 * dg2), 0, -Math.cos(118.5 * dg2)];
+    var axN = FORM === 1 ? [0, 0, 1] : [0, 0, -1];
+    var PHc = add(PN, rotA(vHc, axN, tauF), dNH2), PHt = add(PN, rotA(vHt, axN, tauF), dNH2);
+    window.USER_SPLIT_CYL_ORG = window.USER_SPLIT_CYL_ORG || [];
+    var ent = function (pos, el, ne, sh, rc, st, idx, ax, rot, cyl) {
+      atoms.push({ i: N2 + 0.5 + pos[0] / h, j: N2 + 0.5 + pos[1] / h, k: N2 + 0.5 + pos[2] / h, Z: ne, el: el });
+      Z.push(ne); Znuc.push(sh); RC.push(rc);
+      SPT[atoms.length - 1] = st; SPI[atoms.length - 1] = idx; SPA[atoms.length - 1] = ax; SPR[atoms.length - 1] = rot;
+      if (cyl) window.USER_SPLIT_CYL_ORG[atoms.length - 1] = cyl; };
+    // which in-plane sector (2 or 3) of a type-13 frame points at target direction t
+    var side13 = function (a, hl, tw, t) { var f = frame(a), g1 = f[0], g2 = f[1];
+      var u2 = [0, 1, 2].map(function (c) { return -Math.sin(tw) * g1[c] + Math.cos(tw) * g2[c]; });
+      var d2 = [0, 1, 2].map(function (c) { return -Math.cos(hl) * a[c] + Math.sin(hl) * u2[c]; });
+      var d3 = [0, 1, 2].map(function (c) { return -Math.cos(hl) * a[c] - Math.sin(hl) * u2[c]; });
+      return dot(d2, t) >= dot(d3, t) ? 2 : 3; };
+    var ang = function (u, v) { return Math.acos(dot(nrm(u), nrm(v))) / dg2; };
+    var sub = function (p, o) { return [p[0] - o[0], p[1] - o[1], p[2] - o[2]]; };
+    if (FORM === 1 || FORM === 3) {
+      var aC = nrm(sub(PO, PC)), hlC = ((180 - 124.7) + (180 - 123.1)) / 2 * dg2;
+      var sH = side13(aC, hlC, 0, nrm(sub(PHC, PC)));
+      for (var t = 0; t < 4; t++) ent(PC, 'C' + t, 2, 1, rcFa.C, 13, t, aC, HTF, [hlC, 0, 0]);       // bent CO, bent CO, C-H / C-N (C owns all)
+      var aO = aC.map(function (x) { return -x; }), hlO = 109.4712 / 2 * dg2;
+      for (var t = 0; t < 4; t++) ent(PO, 'O' + t, t < 2 ? 0 : 2, t < 2 ? 1 : 2, rcFa.O, 13, t, aO, HTF, [hlO, 0, 0]);
+      // N type 4 on +z: sector 3 (-z) faces C; lone pair = sector 0 at phase tau (+y at twist 0), H's sectors 1,2
+      if (FORM === 3) {
+        // FORM 3 (2026-11-30): form 1's C and O, with a PLANAR N (form 2's frame: type 13 on N->C, two sectors above and
+        // below the plane leaning toward C, two in-plane N-H sectors). The N lone pair is a SPLIT pair, one electron in each
+        // out-of-plane sector, partners (USER_PAIR_ID: free wall between them, Pauli walls to everything else), so it lies
+        // above and below the plane facing both C=O pairs, as a planar amide N's lone pair does. ?freelp=1 releases both halves.
+        var hlN3 = ((180 - 120.6) + (180 - 118.5)) / 2 * dg2;
+        for (var t = 0; t < 4; t++) { ent(PN, 'N' + t, t < 2 ? 1 : 2, 1.25, rcFa.N, 13, t, axN, HTF, [hlN3, tauF, 0]);
+          if (t < 2 && q.get('freelp') === '1') REL.push(atoms.length - 1); }
+        window.USER_PAIR_ID = atoms.map(function (x, n) { return 0; });
+        window.USER_PAIR_ID[atoms.length - 4] = 1; window.USER_PAIR_ID[atoms.length - 3] = 1;
+      } else
+      for (var t = 0; t < 4; t++) { ent(PN, 'N' + t, t === 3 ? 0 : 2, t === 0 ? 2 : 1, rcFa.N, 4, t, axN, tauF, null);
+        // ?freelp=1 (2026-11-30): the N lone pair is the one pair whose owner differs between the two Lewis forms (N lone
+        // pair in form 1, C=N pi pair in form 2). RealQM has one density and no superposition of forms, so that pair is not
+        // assigned: it is seeded in N's lone-pair sector and its sector constraint is dropped at ?rel= (default 500), after
+        // which its walls are free (non-overlap and density continuity only). Same rule at every twist.
+        if (t === 0 && q.get('freelp') === '1') REL.push(atoms.length - 1); }
+      console.log('fa2 form 1: C sector ' + sH + ' -> H, ' + (5 - sH) + ' -> N' + (q.get('freelp') === '1' ? ' | N lone pair FREE from step ' + (q.get('rel') || '500') : ''));
+    } else {
+      var aC2 = [0, 0, 1], hlC2 = ((180 - 124.7) + (180 - 112.2)) / 2 * dg2, sO2 = side13(aC2, hlC2, 0, nrm(sub(PO, PC)));
+      for (var t = 0; t < 4; t++) ent(PC, 'C' + t, 2, 1, rcFa.C, 13, t, aC2, HTF, [hlC2, 0, 0]);    // bent CN x2, C-O, C-H (C owns all)
+      var hlN2 = ((180 - 120.6) + (180 - 118.5)) / 2 * dg2;
+      for (var t = 0; t < 4; t++) ent(PN, 'N' + t, t < 2 ? 0 : 2, 1.25, rcFa.N, 13, t, axN, HTF, [hlN2, tauF, 0]);
+      var aO2 = nrm(sub(PO, PC));                                   // type 4: sector 3 = -axis faces C
+      for (var t = 0; t < 4; t++) ent(PO, 'O' + t, t === 3 ? 0 : 2, t === 3 ? 0.75 : 1.75, rcFa.O, 4, t, aO2, Math.PI / 2, null);
+      console.log('fa2 form 2: C sector ' + sO2 + ' -> O, ' + (5 - sO2) + ' -> H');
+    }
+    [PHC, PHc, PHt].forEach(function (p) { atoms.push({ i: N2 + 0.5 + p[0] / h, j: N2 + 0.5 + p[1] / h, k: N2 + 0.5 + p[2] / h, Z: 0, el: 'H+' });
+      Z.push(0); Znuc.push(1); RC.push(0); });
+    var nE = Z.reduce(function (s, x) { return s + x; }, 0), nK = Znuc.reduce(function (s, x) { return s + x; }, 0);
+    console.log('fa2 form ' + FORM + ' twist ' + (tauF / dg2).toFixed(1) + ': electrons ' + nE + ' kernel ' + nK.toFixed(2) + ' | CO '
+      + Math.hypot.apply(null, sub(PO, PC)).toFixed(4) + ' CN ' + Math.hypot.apply(null, sub(PN, PC)).toFixed(4) + ' CH ' + Math.hypot.apply(null, sub(PHC, PC)).toFixed(4)
+      + ' NHc ' + Math.hypot.apply(null, sub(PHc, PN)).toFixed(4) + ' NHt ' + Math.hypot.apply(null, sub(PHt, PN)).toFixed(4) + ' a0 | OCN ' + ang(sub(PO, PC), sub(PN, PC)).toFixed(2)
+      + ' NCH ' + ang(sub(PN, PC), sub(PHC, PC)).toFixed(2) + ' CNHc ' + ang(sub(PC, PN), sub(PHc, PN)).toFixed(2) + ' CNHt ' + ang(sub(PC, PN), sub(PHt, PN)).toFixed(2)
+      + ' HNH ' + ang(sub(PHc, PN), sub(PHt, PN)).toFixed(2) + ' Hc.y ' + PHc[1].toFixed(3) + ' Ht.y ' + PHt[1].toFixed(3));
+  }
+  // mode=gen (2026-11-30): ANY molecule by the pair-rule generator (pairrule_gen.js, rules stated there; same rules for
+  // every molecule). ?mol=NAME reads molecules/NAME.json: { atoms: [{el, xyz:[x,y,z]}], bonds: [[i,j,order]],
+  // charges?: [...], units?: 'angstrom'|'bohr' (default angstrom), center?: true|false (default true: heavy-atom
+  // centroid at the box centre) }. ?conj=planar (default: amide N planar with a split lone pair) | none (sp3).
+  // ?freelp=1 releases the split lone-pair halves at ?rel= (default 500). Validated: reproduces mode=fa2 form 3 entry by
+  // entry (tools/test_pairrule_gen.js).
+  else if (MODE === 'gen') {
+    var MOLN = q.get('mol') || 'formamide', MJ;
+    // ?mol=@user (2026-12-05): the molecule entered on molecule_simulator.html, handed over in localStorage
+    // 'realqm_user_mol' (same JSON format as molecules/*.json)
+    if (MOLN === '@user') {
+      var UJ = null; try { UJ = localStorage.getItem('realqm_user_mol'); } catch (e) {}
+      if (!UJ) throw new Error('gen: mol=@user but no molecule in localStorage realqm_user_mol');
+      MJ = JSON.parse(UJ); MOLN = 'user_' + String(MJ.name || 'mol').replace(/[^A-Za-z0-9]/g, '').slice(0, 24);
+    } else {
+      var xrG = new XMLHttpRequest();
+      xrG.open('GET', 'molecules/' + MOLN + '.json?' + Date.now(), false); xrG.send();
+      if (xrG.status !== 200) throw new Error('gen: molecules/' + MOLN + '.json not found');
+      MJ = JSON.parse(xrG.responseText);
+    }
+    var UNIT = MJ.units === 'bohr' ? 1 : 1.8897259886;
+    var heavyG = MJ.atoms.filter(function (a) { return a.el !== 'H'; });
+    var cG = MJ.center === false ? [0, 0, 0] : [0, 1, 2].map(function (c) { return heavyG.reduce(function (s, a) { return s + a.xyz[c]; }, 0) / heavyG.length; });
+    var molG = { atoms: MJ.atoms.map(function (a) { return { el: a.el, p: [0, 1, 2].map(function (c) { return (a.xyz[c] - cG[c]) * UNIT; }) }; }),
+                 bonds: MJ.bonds, charges: MJ.charges };
+    // ?rcC=&rcN=&rcO= (2026-12-01): pseudo-core radii in place of the generator's defaults (e.g. the atom model's 1s wall)
+    var RCG = {}; ['C', 'N', 'O'].forEach(function (e) { if (q.get('rc' + e)) RCG[e] = parseFloat(q.get('rc' + e)); });
+    var GO = PairRuleGen.build(molG, { conj: q.get('conj') || 'planar', rc: RCG, amideN: q.get('amideN') || '', sp2: q.get('sp2') || '' }), off0 = atoms.length;
+    window.USER_SPLIT_CYL_ORG = window.USER_SPLIT_CYL_ORG || [];
+    window.USER_PAIR_ID = atoms.map(function () { return 0; });
+    GO.entries.forEach(function (e) {
+      atoms.push({ i: N2 + 0.5 + e.p[0] / h, j: N2 + 0.5 + e.p[1] / h, k: N2 + 0.5 + e.p[2] / h, Z: e.Z, el: e.el + e.atom + (e.spt ? 's' + e.idx : '') });
+      Z.push(e.Z); Znuc.push(e.Znuc); RC.push(e.rc); window.USER_PAIR_ID.push(e.pairId || 0);
+      var nG = atoms.length - 1;
+      if (q.get('betabond') === '1') (window.USER_BETA_BONDPAIR = window.USER_BETA_BONDPAIR || []), window.USER_BETA_BONDPAIR[nG] = e.Z === 2 && !/^LP/.test(e.kind || '') && !!e.kind;
+      // ?betanolp=1 (2026-12-04): the factor on every pair of an atom WITH NO LONE PAIR (C in CH4, formaldehyde, methanol); atoms with
+      // lone pairs (N, O) keep the full Pauli cost on all their pairs
+      // ?betacx=f (2026-12-04): wall class per sector, C = 1, N/O = 2 (molecule.js betaW: weight f on C|X walls)
+      if (q.get('betacx')) { window.USER_BETA_CX = parseFloat(q.get('betacx')); window.USER_WALL_CLS = window.USER_WALL_CLS || []; window.USER_WALL_CLS[nG] = e.el === 'C' ? 1 : (e.el === 'N' || e.el === 'O') ? 2 : 0; }
+      if (q.get('betanolp') === '1') (window.USER_BETA_BONDPAIR = window.USER_BETA_BONDPAIR || []), window.USER_BETA_BONDPAIR[nG] = e.Z === 2 && !GO.entries.some(function (f) { return f.atom === e.atom && /^LP/.test(f.kind || ''); });
+      if (e.spt === 13) { SPT[nG] = 13; SPI[nG] = e.idx; SPA[nG] = e.ax; SPR[nG] = e.hb; window.USER_SPLIT_CYL_ORG[nG] = [e.hl, e.tw, 0]; }
+      // ?amideN=tbp (2026-12-03): a planar N as five cells, splitType 14 (nearest of five directions), as mode=cells does
+      if (e.spt === 14) { SPT[nG] = 14; SPI[nG] = e.idx; SPA[nG] = e.dir; SPR[nG] = 0; window.USER_SPLIT_CYL_ORG[nG] = [off0 + e.first, e.m, 0]; }
+      if (q.get('freelp') === '1' && e.pairId) REL.push(nG);
+      // ?freesec=1 (2026-12-01): ALL heavy-atom sectors released at ?rel= (default 500): the walls between an atom's own
+      // pairs (lone | bond) become free to move; Pauli wall cost (beta) unchanged. Diagnostic of the fixed-sector frame.
+      else if (q.get('freesec') === '1' && (e.spt === 13 || e.spt === 14)) REL.push(nG);
+    });
+    // ?hsplit=1 (2026-12-01, TEST of the house rule): every X-H bond as a SPLIT pair (2split, Heitler-London form): the X
+    // sector keeps ONE electron, the H gets its own electron in a domain around its proton, the two are partners (pairId:
+    // free wall between them, Pauli walls elsewhere). The H is matched to the sector whose direction points at it.
+    if (q.get('hsplit') === '1') {
+      var secDir = function (e) {
+        var a = e.ax, g1 = Math.abs(a[2]) < 0.9 ? [a[1], -a[0], 0] : [0, a[2], -a[1]], L1 = Math.hypot(g1[0], g1[1], g1[2]);
+        g1 = g1.map(function (x) { return x / L1; });
+        var g2 = [a[1] * g1[2] - a[2] * g1[1], a[2] * g1[0] - a[0] * g1[2], a[0] * g1[1] - a[1] * g1[0]], tw = e.tw || 0;
+        var u1 = [0, 1, 2].map(function (c) { return Math.cos(tw) * g1[c] + Math.sin(tw) * g2[c]; }), sg = (e.idx % 2 === 0) ? 1 : -1;
+        var u2 = [0, 1, 2].map(function (c) { return -Math.sin(tw) * g1[c] + Math.cos(tw) * g2[c]; });   // molecule.js type 13
+        if (e.idx >= 2) return [0, 1, 2].map(function (c) { return -Math.cos(e.hl) * a[c] + sg * Math.sin(e.hl) * u2[c]; });
+        return [0, 1, 2].map(function (c) { return Math.cos(e.hb) * a[c] + sg * Math.sin(e.hb) * u1[c]; });
+      };
+      var nxt = 100;
+      GO.entries.forEach(function (e, k) {
+        if (e.kind !== 'XH' || e.Z !== 2) return;
+        var d = secDir(e), best = -1, bd = -2;
+        GO.entries.forEach(function (f, m) { if (f.el !== 'H+') return; var v = [0, 1, 2].map(function (c) { return f.p[c] - e.p[c]; }), L = Math.hypot(v[0], v[1], v[2]);
+          var dd = (v[0] * d[0] + v[1] * d[1] + v[2] * d[2]) / L; if (dd > bd) { bd = dd; best = m; } });
+        // ?hq=<q> (0..1, default 1 = the split pair): q electrons on H's side, 2 - q on the X side (charge transfer between
+        // the shared pair, q -> 0, and the split pair, q = 1); chosen by ENERGY, never by the dipole
+        var HQ = q.get('hq') ? parseFloat(q.get('hq')) : 1;
+        var nE = off0 + k, nH = off0 + best; Z[nE] = 2 - HQ; atoms[nE].Z = 2 - HQ; Z[nH] = HQ; atoms[nH].Z = HQ; atoms[nH].el = 'H';
+        window.USER_PAIR_ID[nE] = nxt; window.USER_PAIR_ID[nH] = nxt; nxt++;
+        console.log('hsplit: sector ' + nE + ' (' + e.el + e.atom + ' idx ' + e.idx + ') <-> H entry ' + nH + ', cos ' + bd.toFixed(4));
+      });
+    }
+    GO.log.forEach(function (l) { console.log('gen ' + MOLN + ': ' + l); });
+    var dG = function (i, j) { var a = molG.atoms[i].p, b = molG.atoms[j].p; return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); };
+    console.log('gen ' + MOLN + ' built: ' + (atoms.length - off0) + ' entries, electrons ' + GO.eTot + ', kernel ' + GO.kTot.toFixed(3) + ', net charge ' +
+      GO.net.toFixed(3) + ', worst frame residual ' + (GO.residual * 180 / Math.PI).toFixed(2) + ' deg | bonds (bohr) ' +
+      MJ.bonds.map(function (b) { return molG.atoms[b[0]].el + b[0] + '-' + molG.atoms[b[1]].el + b[1] + ' ' + dG(b[0], b[1]).toFixed(4); }).join(', '));
+  }
+  // mode=cells (2026-12-01): the molecule from the ATOM MODEL's valence cells. O is 2+6 in the octet cell model: six
+  // one-electron cells (octahedron), three partner pairs. Rules, fixed in advance:
+  //  - the kernel O+6 with r_c (?rcO=, default 0.71 as the generator); each cell kernel share 1;
+  //  - a BOND cell points at its H and holds O's electron plus H's (one 2hom pair, H a bare proton, as the generator);
+  //  - the other cells take the Thomson (minimum Coulomb) directions with the bond directions held fixed (seeded, 40
+  //    starts); for the free atom the octahedron on the grid axes;
+  //  - the non-bond cells pair up as partners (USER_PAIR_ID: free wall between them, Pauli walls elsewhere): floor(m/2)
+  //    pairs, the matching with the smallest summed partner angle (adjacent cells), ties to the first found.
+  // Each cell owns the grid points nearest its direction (molecule.js splitType 14). ?mol=O | oh (?R=, default 1.8324) | water
+  // (molecules/water.json geometry).
+  else if (MODE === 'cells') {
+    // 2026-12-02: SEVERAL waters (?wmol= file with more than one O): each O with its two nearest H is one group, built
+    // exactly as the single water; pair ids offset by 100 per group. ?wabs=1: file coordinates taken as absolute about
+    // the grid centre (not re-centred on the first O), so a dimer and its monomers-in-place share one grid frame.
+    var CM = q.get('mol') || 'O', RCc = parseFloat(q.get('rcO') || '0.71'), GR = [];
+    if (CM === 'oh') GR.push({ O: [0, 0, 0], Hs: [[0, 0, q.get('R') ? R : 1.8324]] });
+    // mol=nh3 (2026-12-02): the same construction for N (kernel N+5, r_c ?rcN= default 0.82 -- the N+5 tetra value from
+    // the same reference rule that gave O+6 its 0.71): each N with its THREE nearest H's is one group; with lay=tet&lp2=1
+    // three 2hom bond cells + one 2hom lone pair along -(sum of bond directions). Default geometry molecules/nh3_exp.
+    else if (CM === 'water' || CM === 'nh3') {
+      var xw = new XMLHttpRequest(); xw.open('GET', 'molecules/' + (q.get('wmol') || (CM === 'nh3' ? 'nh3_exp' : 'water')) + '.json?' + Date.now(), false); xw.send();
+      var WJ = JSON.parse(xw.responseText), UW = WJ.units === 'bohr' ? 1 : 1.8897259886, OA = WJ.atoms.filter(function (a) { return a.el === 'O' || a.el === 'N'; });
+      var HA = WJ.atoms.filter(function (a) { return a.el === 'H'; }), org = q.get('wabs') === '1' ? [0, 0, 0] : OA[0].xyz;
+      OA.forEach(function (o) {
+        var hd = HA.map(function (a) { return [Math.hypot(a.xyz[0] - o.xyz[0], a.xyz[1] - o.xyz[1], a.xyz[2] - o.xyz[2]), a]; }).sort(function (x, y) { return x[0] - y[0]; }).slice(0, o.el === 'N' ? 3 : 2);
+        GR.push({ el: o.el, O: [0, 1, 2].map(function (c) { return (o.xyz[c] - org[c]) * UW; }), Hs: hd.map(function (x) { return [0, 1, 2].map(function (c) { return (x[1].xyz[c] - o.xyz[c]) * UW; }); }) });
+      });
+    } else GR.push({ O: [0, 0, 0], Hs: [] });
+    window.USER_SPLIT_CYL_ORG = window.USER_SPLIT_CYL_ORG || [];
+    window.USER_PAIR_ID = atoms.map(function () { return 0; });
+    window.CELL_GROUPS = [];   // entry indices of each water (cells then its H's), for ?shiftmol=
+    GR.forEach(function (G, gI) {
+    var g0 = atoms.length;
+    var Hs = G.Hs, OG = G.O;   // gI: group index (g is the Thomson gradient below)
+    if (G.el === 'N' && !(q.get('lay') === 'tet' && q.get('lp2') === '1')) throw new Error('cells nh3: needs lay=tet&lp2=1 (else an N+6 kernel with 9 electrons is built)');
+    var XEL = G.el || 'O', RCg = XEL === 'N' ? parseFloat(q.get('rcN') || '0.82') : RCc;
+    var nrm = function (v) { var L = Math.hypot(v[0], v[1], v[2]); return [v[0] / L, v[1] / L, v[2] / L]; };
+    // ?bq=2 (2026-12-01): a bond cell holds TWO electrons, so it counts as charge bq in the Thomson placement (default 1)
+    var MC = 6, fixedD = Hs.map(nrm), dirs, BQ = parseFloat(q.get('bq') || '1'), qc = function (a) { return a < fixedD.length ? BQ : 1; };
+    if (!fixedD.length) dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+    else {
+      var seed = 12345, rnd = function () { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+      var Eth = function (D) { var e = 0; for (var a = 0; a < D.length; a++) for (var b2 = a + 1; b2 < D.length; b2++) e += qc(a) * qc(b2) / Math.hypot(D[a][0] - D[b2][0], D[a][1] - D[b2][1], D[a][2] - D[b2][2]); return e; };
+      var bestE = 1e30;
+      for (var st = 0; st < 40; st++) {
+        var D = fixedD.slice();
+        while (D.length < MC) D.push(nrm([rnd() - 0.5, rnd() - 0.5, rnd() - 0.5]));
+        for (var it = 0; it < 4000; it++) {
+          var stp = 0.02 * (1 - it / 4000) + 0.001;
+          for (var a = fixedD.length; a < MC; a++) {
+            var g = [0, 0, 0];
+            for (var b2 = 0; b2 < MC; b2++) if (b2 !== a) {
+              var dv = [D[a][0] - D[b2][0], D[a][1] - D[b2][1], D[a][2] - D[b2][2]], d3 = Math.pow(Math.hypot(dv[0], dv[1], dv[2]), 3);
+              g[0] += qc(b2) * dv[0] / d3; g[1] += qc(b2) * dv[1] / d3; g[2] += qc(b2) * dv[2] / d3;
+            }
+            D[a] = nrm([D[a][0] + stp * g[0], D[a][1] + stp * g[1], D[a][2] + stp * g[2]]);
+          }
+        }
+        var eD = Eth(D); if (eD < bestE - 1e-9) { bestE = eD; dirs = D; }
+      }
+    }
+    // ?lay=tet (2026-12-01, water only): the FOUR-DOMAIN O (2+2+1+1) written as six one-electron cells: the two bond
+    // directions point at the H's, the two lone pairs complete the tetrahedron (half-angle 54.7356 deg about -bisector,
+    // in the plane normal to the molecule), and each lone pair is SPLIT into two halves d +- delta x (x in the molecular
+    // plane, perpendicular to the bisector; delta ?ld= deg, default 10): the halves are partners (Neumann wall), the
+    // partition outside them stays close to the tetrahedral sectors. ?bsplit=1: each bond SPLIT too -- O's cell keeps one
+    // electron, the H gets its own, partners. All other walls Pauli. The RealQM-native water: every pair 2split.
+    // ?lp2=1 (2026-12-02): lone pairs NOT split -- each one 2hom cell (2 e, kernel share +2), four cells in all; with
+    // bsplit=0 this is the all-2hom water in the cells frame. ?freesec=1: every O cell released at ?rel= (default 500):
+    // all walls inside the O free (sector constraint off), moved by the solver's free-boundary rule (?betanowall=1:
+    // density continuity alone).
+    var LP2 = q.get('lp2') === '1';
+    if (q.get('lay') === 'tet' && Hs.length === 2) {
+      var bisT = nrm([fixedD[0][0] + fixedD[1][0], fixedD[0][1] + fixedD[1][1], fixedD[0][2] + fixedD[1][2]]);
+      var nT = nrm([fixedD[0][1] * fixedD[1][2] - fixedD[0][2] * fixedD[1][1], fixedD[0][2] * fixedD[1][0] - fixedD[0][0] * fixedD[1][2], fixedD[0][0] * fixedD[1][1] - fixedD[0][1] * fixedD[1][0]]);
+      var xT = nrm([nT[1] * bisT[2] - nT[2] * bisT[1], nT[2] * bisT[0] - nT[0] * bisT[2], nT[0] * bisT[1] - nT[1] * bisT[0]]);
+      var HTq = 54.7356 * Math.PI / 180, LD = parseFloat(q.get('ld') || '10') * Math.PI / 180;
+      dirs = fixedD.slice();
+      [1, -1].forEach(function (sg) {
+        var dL = [0, 1, 2].map(function (c) { return -Math.cos(HTq) * bisT[c] + sg * Math.sin(HTq) * nT[c]; });
+        if (LP2) dirs.push(nrm(dL));   // ?lp2=1: the lone pair as ONE 2hom cell
+        else [1, -1].forEach(function (sx) { dirs.push(nrm([0, 1, 2].map(function (c) { return Math.cos(LD) * dL[c] + sx * Math.sin(LD) * xT[c]; }))); });
+      });
+      if (LP2) MC = 4;
+    } else if (q.get('lay') === 'tet' && Hs.length === 3 && LP2) {
+      // N: three bond cells at the H's, the lone pair (one 2hom cell) opposite their sum
+      dirs = fixedD.slice(); dirs.push(nrm([0, 1, 2].map(function (c) { return -(fixedD[0][c] + fixedD[1][c] + fixedD[2][c]); }))); MC = 4;
+    }
+    var nb = fixedD.length, free = []; for (var c = nb; c < MC; c++) free.push(c);
+    var angC = function (a, b2) { return Math.acos(Math.max(-1, Math.min(1, dirs[a][0] * dirs[b2][0] + dirs[a][1] * dirs[b2][1] + dirs[a][2] * dirs[b2][2]))); };
+    var bestM = null, bestS = 1e30, np2 = Math.floor(free.length / 2);
+    (function rec(left, cur, sum) {
+      if (cur.length === np2) { if (sum < bestS - 1e-9) { bestS = sum; bestM = cur.slice(); } return; }
+      if (left.length < 2) return;
+      var a = left[0], rest = left.slice(1);
+      for (var t = 0; t < rest.length; t++) { var r2 = rest.slice(0, t).concat(rest.slice(t + 1)); cur.push([a, rest[t]]); rec(r2, cur, sum + angC(a, rest[t])); cur.pop(); }
+      if (left.length % 2 === 1 && cur.length + Math.floor(rest.length / 2) >= np2) rec(rest, cur, sum);   // a stays single
+    })(free, [], 0);
+    if (LP2) bestM = [];   // two 2hom lone pairs are not partners of each other: Pauli wall between them
+    var pid = {}; (bestM || []).forEach(function (pr, k) { pid[pr[0]] = k + 1 + 100 * gI; pid[pr[1]] = k + 1 + 100 * gI; });
+    var first = atoms.length;
+    var BSPL = q.get('bsplit') === '1';
+    for (var c = 0; c < MC; c++) {
+      var ne = c < nb ? (BSPL ? 1 : 2) : (LP2 ? 2 : 1);
+      if (c < nb && BSPL) pid[c] = 50 + c + 100 * gI;   // partner of its H (below)
+      atoms.push({ i: N2 + 0.5 + OG[0] / h, j: N2 + 0.5 + OG[1] / h, k: N2 + 0.5 + OG[2] / h, Z: ne, el: XEL + 'c' + c + (c < nb ? 'b' : pid[c] ? 'p' + pid[c] : 's') });
+      Z.push(ne); Znuc.push(c >= nb && LP2 ? 2 : 1); RC.push(RCg); window.USER_PAIR_ID.push(pid[c] || 0);
+      var nC = atoms.length - 1; if (q.get('betabond') === '1') (window.USER_BETA_BONDPAIR = window.USER_BETA_BONDPAIR || []), window.USER_BETA_BONDPAIR[nC] = c < nb && ne === 2; SPT[nC] = 14; SPI[nC] = c; SPA[nC] = dirs[c]; SPR[nC] = 0; window.USER_SPLIT_CYL_ORG[nC] = [first, MC, 0];
+      if (q.get('freesec') === '1') REL.push(nC);
+    }
+    Hs.forEach(function (p, m) {
+      atoms.push({ i: N2 + 0.5 + (OG[0] + p[0]) / h, j: N2 + 0.5 + (OG[1] + p[1]) / h, k: N2 + 0.5 + (OG[2] + p[2]) / h, Z: BSPL ? 1 : 0, el: BSPL ? 'H' : 'H+' });
+      Z.push(BSPL ? 1 : 0); Znuc.push(1); RC.push(0); window.USER_PAIR_ID.push(BSPL ? 50 + m + 100 * gI : 0);
+    });
+    window.CELL_GROUPS.push(Array.from({ length: atoms.length - g0 }, function (_, t) { return g0 + t; }));
+    // ?rcfree=1 (2026-12-02): this heavy atom's r_c moves by density continuity with RealQM's own 1s^2 core (molecule.js USER_RC_FREE)
+    if (q.get('rcfree') === '1') { window._RCF_CORES = window._RCF_CORES || []; window._RCF_CORES.push({ entries: Array.from({ length: MC }, function (_, t) { return first + t; }), el: XEL }); }
+    var degs = []; for (var a = 0; a < MC; a++) for (var b2 = a + 1; b2 < MC; b2++) degs.push((angC(a, b2) * 180 / Math.PI).toFixed(1));
+    console.log('cells ' + CM + (GR.length > 1 ? ' group ' + gI + ' O@' + OG.map(function (x) { return x.toFixed(4); }).join(',') : '') + ': ' + MC + ' cells, ' + nb + ' bond (charge ' + BQ + ' in placement), pairs ' + JSON.stringify(bestM) + ' | dirs ' +
+      dirs.map(function (d) { return '[' + d.map(function (x) { return x.toFixed(4); }).join(',') + ']'; }).join(' ') + ' | cell-cell angles ' + degs.join(' ') +
+      (Hs.length >= 2 ? ' | HXH ' + (Math.acos(fixedD[0][0] * fixedD[1][0] + fixedD[0][1] * fixedD[1][1] + fixedD[0][2] * fixedD[1][2]) * 180 / Math.PI).toFixed(2) : '') +
+      ' | kernel ' + XEL + '+' + (nb + (LP2 ? 2 : 1) * (MC - nb)) + ' r_c ' + RCg + ' | ' + XEL + '-H ' + Hs.map(function (p) { return Math.hypot(p[0], p[1], p[2]).toFixed(4); }).join(','));
+    });
   }
   else if (MODE === 'c2h6') {
     var CC6 = parseFloat(q.get('CC') || '2.901'), RH6 = q.get('R') ? R : 2.067, bp6 = q.get('bpair') === '1';
@@ -819,6 +1127,12 @@
         SPT[atoms.length - 1] = 4; SPI[atoms.length - 1] = t4; SPA[atoms.length - 1] = ax; SPR[atoms.length - 1] = rot;
       }
     }
+    // ?vpauli=1 (2026-11-26): soft local Pauli pseudopotential on the four O entries instead of the hard core (use rcX=0);
+    // Gaussian fit of V_P = V_ps + 6/r from runs_cc/pauli_pp.py (GTH-PBE O valence, inner two terms; pauli_pp_O.out).
+    if (q.get('vpauli') === '1') {
+      window.USER_VPAULI = [[86.5917, 0.1722], [10.0057, 0.4401]]; window.USER_VPAULI_ZVAL = 6.0;
+      window.USER_VPAULI_IDX = [atoms.length - 4, atoms.length - 3, atoms.length - 2, atoms.length - 1];
+    }
     if (C2V) console.log('h2_beta c2v O: bond angle ' + (ANG * 180 / Math.PI).toFixed(2) + ', lone-pair angle ' + (LPANG * 180 / Math.PI).toFixed(2));
     if (MODE === 'h2o') {
       [[Math.sin(ANG / 2), Math.cos(ANG / 2)], [-Math.sin(ANG / 2), Math.cos(ANG / 2)]].forEach(function (u) {
@@ -913,15 +1227,37 @@
   // ?betaiso=1 (2026-11-18): wall area from the local normal (|g|_2/|g|_1 per cell) instead of the face count, which
   // over-counts tilted walls up to sqrt3 and made the beta energy depend on the molecule's orientation on the grid.
   if (q.get('betaiso') === '1') window.USER_BETA_ISO = true;
+  // ?betawkb=1 (2026-12-03): LOCAL WKB Pauli wall, beta = sqrt(2 max(V_eff - eps, 0)) per wall cell (needs ?betasc and
+  // ?betanowall=1: the energy-derived wall force reads betaD, which then holds -eps). Nothing fitted.
+  if (q.get('betawkb') === '1') window.USER_BETA_WKB = true;
+  // ?betahalf=1 (2026-12-04): half Pauli cost on walls between 2hom pairs (molecule.js USER_BETA_PAIRFAC); ?betapf=f general factor
+  if (q.get('betahalf') === '1') window.USER_BETA_PAIRFAC = 0.5;
+  if (q.get('betapf')) window.USER_BETA_PAIRFAC = parseFloat(q.get('betapf'));
+  // ?betabond=1 (2026-12-04): half Pauli cost ONLY on BOND pairs (2hom domains marked in USER_BETA_BONDPAIR by the builders);
+  // lone pairs keep the full sqrt(-2 eps). ?betabondf=f other factor.
+  if (q.get('betabond') === '1' || q.get('betanolp') === '1') { window.USER_BETA_PF_BOND = parseFloat(q.get('betabondf') || '0.5'); window.USER_BETA_BONDPAIR = window.USER_BETA_BONDPAIR || []; }
   // ?betacore=1 (2026-11-18): beta only on the core-sphere surface (faces onto r_c-excluded cells); all domain walls free.
   if (q.get('betacore') === '1') window.USER_BETA_CORE = true;
+  // ?betacore=2 (2026-12-03): the core sphere AND every pair wall carry the Pauli beta (core|valence wall costed, pair walls as usual)
+  if (q.get('betacore') === '2') window.USER_BETA_CORE_ALL = true;
   // ?betad=b0,b1,... (2026-11-25): per-domain Robin beta = sqrt(-2 eps_n), one entry per domain in build order
   // (empty entry = global ?beta). ?betanowall=1: no beta wall force; walls move by density continuity only.
   if (q.get('betad')) window.USER_BETA_D = q.get('betad').split(',').map(function (v) { return v === '' ? undefined : parseFloat(v); });
   if (q.get('betanowall') === '1') window.USER_BETA_NOWALL = true;
+  if (q.get('freezeat')) window.FREEZE_AT_STEP = parseInt(q.get('freezeat'));
+  // ?rcfree=1: core tables molecules/core_rho_Z{7,8}.json (realcore.py); ?rcevery= (100) ?rcfrom= (500) ?rcgain= (0.01 bohr per update)
+  if (q.get('rcfree') === '1') {
+    if (!window._RCF_CORES) throw new Error('rcfree=1 needs mode=cells (water/nh3)');
+    if (!q.get('freezeat')) throw new Error('rcfree=1 needs freezeat (r_c moves only while the walls are free)');
+    window.USER_RC_FREE = { every: parseInt(q.get('rcevery') || '100'), from: parseInt(q.get('rcfrom') || '500'), gain: parseFloat(q.get('rcgain') || '0.01'), rmin: 0.2, rmax: 1.5,
+      cores: window._RCF_CORES.map(function (c) { var x = new XMLHttpRequest(); x.open('GET', 'molecules/core_rho_Z' + (c.el === 'N' ? 7 : 8) + '.json?' + Date.now(), false); x.send();
+        var J = JSON.parse(x.responseText); return { entries: c.entries, r: J.r, rho: J.rho }; }) };
+    console.log('rcfree: ' + window.USER_RC_FREE.cores.length + ' core(s), entries ' + window.USER_RC_FREE.cores.map(function (c) { return c.entries.join(','); }).join(' | '));
+  }   // 2026-12-02: walls frozen at this step, then converge
   // ?betasc=N (2026-11-25): self-consistent Pauli-wall beta, each domain's beta = sqrt(-2 eps_n) from its own eigenvalue,
   // refreshed every N steps (molecule.js USER_BETA_SC). Needs ?beta != 0 to switch the surface terms on.
   if (q.get('betasc')) window.USER_BETA_SC = parseInt(q.get('betasc'));
+  if (q.get('betamix')) window.USER_BETA_SC_MIX = parseFloat(q.get('betamix'));   // 2026-12-04: damped betasc update
   // ?snode=1 (2026-11-24): s-NODE -- the l=0 area-mean of each domain's u over its shell on the r_c sphere is projected to
   // zero at every normalisation (2s orthogonality to a frozen 1s^2; set rcX = the 2s node radius). ?fzeta=&fzval=: frozen
   // hydrogenic 1s^2 screening added to K of every r_c entry (zeta; zval = valence charge of the atom). See molecule.js.
@@ -944,7 +1280,13 @@
   // whose V_ee was found 2.5 Ha low in CH4 against an independent FFT recomputation of its own density
   // (scratchpad check_energy.py). ?pot=sic restores it for comparison.
   if (q.get('pot') === 'sic') window.USER_DIRECT_POTHER = false;
-  else if (q.get('pot') === 'local') { window.USER_DIRECT_POTHER = false; window.USER_POT_LOCAL = true; if (q.get('lself') === '0') window.USER_LOCAL_SELF = false; }
+  else if (q.get('pot') === 'local') { window.USER_DIRECT_POTHER = false; window.USER_POT_LOCAL = true; if (q.get('lself') === '0') window.USER_LOCAL_SELF = false;
+    // 2026-12-05 compact self-boxes (molecule.js LOCAL_COMPACT): ?locbox=1 [&locrhocut=1e-6&locstride=2&locwall=5&locseed=1000]
+    if (q.get('locbox') === '1') window.USER_LOCAL_COMPACT = true;
+    if (q.get('locrhocut')) window.USER_LOCAL_RHO_CUT = parseFloat(q.get('locrhocut'));
+    if (q.get('locstride')) window.USER_LOCAL_WSTRIDE = parseInt(q.get('locstride'));
+    if (q.get('locwall')) window.USER_LOCAL_WALL_EVERY = parseInt(q.get('locwall'));
+    if (q.get('locseed')) window.USER_LOCAL_SEED_SWEEPS = parseInt(q.get('locseed')); }
   else window.USER_DIRECT_POTHER = true;
   // rhodiag=1 -> molecule.js reports integral(rho_other) in document.title at step 200.
   // It must be 1.0 (exactly one other electron).
@@ -1017,8 +1359,10 @@
     // A lone atom has no R, beta or curvature, so those are left out of its key entirely.
     var FIXED = q.get('fixed') ? 1 : 0;
     var JAC = parseInt(q.get('jac') || '10');
-    var cfg = (q.get('pot') === 'sic' ? '' : q.get('pot') === 'local' ? '_pl' + (q.get('lself') === '0' ? 'n' : '') : '_pd') + '_h' + h.toFixed(3) + '_j' + JAC + '_x' + BOX.toFixed(1) + '_f' + FIXED + (q.get('weak') ? '_w' + q.get('weak') : '') + (q.get('inner') ? '_i' : '') + (q.get('Hbare') === '1' ? '_Hb0' : '') + (q.get('bpair') === '1' ? '_bp' : '') + (q.get('betainter') === '1' ? '_bI' : '') + (q.get('betaiso') === '1' ? '_bIso' : '') + (q.get('betacore') === '1' ? '_bCore' : '') + (q.get('betad') ? '_bD' + q.get('betad').replace(/,/g, '-') : '') + (q.get('betanowall') === '1' ? '_bNW' : '') + (q.get('betasc') ? '_bSC' + q.get('betasc') : '') + (q.get('snode') === '1' ? '_sn' : '') + (q.get('fzeta') ? '_fz' + q.get('fzeta') : '') + (q.get('coreedge') ? '_ce' + q.get('coreedge') : '') + (q.get('nH') ? '_nH' + q.get('nH') : '') + (q.get('clp') === '1' ? '_clp' : '') + (q.get('cone') ? '_cone' + q.get('cone') : '') + (C2H !== null ? '_c2h' + C2H + 'n' + (q.get('nval') || '1') + 'u' + (q.get('unlock') || 'fix') : '');
-    cfg += (MODE === 'he2' ? '_He2' : '') + ((MODE === 'o4' || MODE === 'o2t') ? '_O4t_rc' + RCX : '') + ((MODE === 'c2h4' || MODE === 'c2h2') ? '_' + MODE.toUpperCase() + '_CC' + (q.get('CC') || (MODE === 'c2h4' ? '2.530' : '2.273')) + (q.get('hch') ? '_hch' + q.get('hch') : '') + (q.get('twist') ? '_tw' + q.get('twist') : '') + (q.get('ccpair') === '1' ? '_ccp' : '') + '_rc' + RCX : '') + (MODE === 'alkane' ? '_alk' + (q.get('nC') || '3') + '_CC' + (q.get('CC') || '2.901') + (q.get('ccc') ? '_ccc' + q.get('ccc') + (q.get('follow') === '1' ? 'f' : '') : '') + '_rc' + RCX : '') + (MODE === 'frag' ? '_frag_' + (q.get('frag') || 'methanol') + (q.get('ROO') ? '_ROO' + q.get('ROO') : '') + (q.get('RFF') ? '_RFF' + q.get('RFF') : '') + (q.get('rcF') ? '_rcF' + q.get('rcF') : '') + (q.get('RO2') ? '_RO2' + q.get('RO2') : '') + (q.get('rcO') && MODE === 'frag' ? '_rcO' + q.get('rcO') : '') + (q.get('o2singlet') === '1' ? '_S' : '') : '') + (MODE === 'formamide' ? '_HCONH2_rc' + (q.get('rcC') || '1.0') + ',' + (q.get('rcO') || '0.71') + ',' + (q.get('rcN') || '0.81') : '') + (MODE === 'c2h6' ? '_C2H6_CC' + (q.get('CC') || '2.901') + '_rc' + RCX + (q.get('half') === '1' ? '_half' : '') + (q.get('ccpair') === '1' ? '_ccp' : '') + (q.get('c4hom') === '1' ? '_C4hom' : '') + (q.get('noH') === '1' ? '_noH' : '') : '') + (q.get('rsing') ? '_s' + q.get('rsing') : '') + ((MODE === 'c' || MODE === 'ch4') ? (q.get('c4hom') === '1' ? '_C4hom' : q.get('c4pair') === '1' ? '_C4pair' : q.get('alpha') ? '_C4free_a' + q.get('alpha') : q.get('planar') === '1' ? '_C4quad' : q.get('c2hom') === '1' ? '_C2hom' : q.get('c2split') === '1' ? '_C2split' : '_C4tet') + '_rc' + RCX : '') + ((MODE === 'n' || MODE === 'nh3') ? (q.get('n5') === '1' ? (q.get('nh4') === '1' ? '_NH4p' + (q.get('R4') || '1.946') : '_N5tet') : '_N3w') + '_rc' + RCX + '_a' + (q.get('ang') || '106.7') : '') + ((MODE === 'o' || MODE === 'h2o') ? (q.get('o3') === '1' ? '_O3w' + (q.get('relO') ? 'r' + q.get('relO') : '') : q.get('c2v') === '1' ? '_O6c2v_lp' + (q.get('lpang') || '109.47') : '_O6tet') + (q.get('half') === '1' ? '_half' : '') + '_rc' + RCX + '_a' + (q.get('ang') || '104.5') : '') + ((MODE === 'x' || MODE === 'xh' || MODE === 'xh2' || MODE === 'x2') ? '_' + ELX + ZX + 'rc' + RCX + (BB.length >= 2 ? '_bb' + BB.join('') : '') : '') + (q.get('bbax') ? '_bbax' + q.get('bbax') : '') + (q.get('relbb') === '1' ? '_relbb' + (q.get('rel') || '500') : '') + (q.get('ZnX') ? '_Zn' + q.get('ZnX') : '') + (q.get('ZH') ? '_ZH' + q.get('ZH') : '') + (q.get('val') === '1' ? '_val' : '') + (q.get('core2') === '1' ? '_c2r' + (q.get('rel') || '500') + (q.get('coreax') || '') : '') + (q.get('pairH') === '1' ? '_pH' + (q.get('relH') || 'fix') + (q.get('pairax') || '') : '') + (q.get('hback') === '1' ? '_hb' + (q.get('relHb') || 'fix') : '') + (XPL !== null ? '_xp' + XPL + (q.get('relX') ? 'r' + q.get('relX') : '') : '');
+    var cfg = (q.get('pot') === 'sic' ? '' : q.get('pot') === 'local' ? '_pl' + (q.get('lself') === '0' ? 'n' : '') + (q.get('locbox') === '1' ? 'c' + (q.get('locrhocut') || '1e-6') : '') : '_pd') + '_h' + h.toFixed(3) + '_j' + JAC + '_x' + BOX.toFixed(1) + '_f' + FIXED + (q.get('weak') ? '_w' + q.get('weak') : '') + (q.get('inner') ? '_i' : '') + (q.get('Hbare') === '1' ? '_Hb0' : '') + (q.get('bpair') === '1' ? '_bp' : '') + (q.get('betainter') === '1' ? '_bI' : '') + (q.get('betaiso') === '1' ? '_bIso' : '') + (q.get('betacore') === '1' ? '_bCore' : q.get('betacore') === '2' ? '_bCoreAll' : '') + (q.get('betad') ? '_bD' + q.get('betad').replace(/,/g, '-') : '') + (q.get('betanowall') === '1' ? '_bNW' : '') + (q.get('betawkb') === '1' ? '_bWKB' : '') + (q.get('betahalf') === '1' ? '_bHalf' : '') + (q.get('betabond') === '1' ? '_bBond' + (q.get('betabondf') || '0.5') : '') + (q.get('betanolp') === '1' ? '_bNoLP' + (q.get('betabondf') || '0.5') : '') + (q.get('betacx') ? '_bCX' + q.get('betacx') : '') + (q.get('betapf') ? '_bPF' + q.get('betapf') : '') + (q.get('freezeat') ? '_frz' + q.get('freezeat') : '') + (q.get('vlag') === '1' ? '_vlag' : '') + (q.get('shiftmol') ? '_shm' + q.get('shiftmol') + 'k' + (q.get('shiftk') || '1') : '') + (q.get('betasc') ? '_bSC' + q.get('betasc') : '') + (q.get('betamix') ? '_bmix' + q.get('betamix') : '') + (q.get('snode') === '1' ? '_sn' : '') + (q.get('vpauli') === '1' ? '_vp' : '') + (q.get('fzeta') ? '_fz' + q.get('fzeta') : '') + (q.get('coreedge') ? '_ce' + q.get('coreedge') : '') + (q.get('nH') ? '_nH' + q.get('nH') : '') + (q.get('clp') === '1' ? '_clp' : '') + (q.get('cone') ? '_cone' + q.get('cone') : '') + (C2H !== null ? '_c2h' + C2H + 'n' + (q.get('nval') || '1') + 'u' + (q.get('unlock') || 'fix') : '');
+    cfg += (MODE === 'he2' ? '_He2' : '') + ((MODE === 'o4' || MODE === 'o2t') ? '_O4t_rc' + RCX : '') + ((MODE === 'c2h4' || MODE === 'c2h2') ? '_' + MODE.toUpperCase() + '_CC' + (q.get('CC') || (MODE === 'c2h4' ? '2.530' : '2.273')) + (q.get('hch') ? '_hch' + q.get('hch') : '') + (q.get('twist') ? '_tw' + q.get('twist') : '') + (q.get('ccpair') === '1' ? '_ccp' : '') + '_rc' + RCX : '') + (MODE === 'alkane' ? '_alk' + (q.get('nC') || '3') + '_CC' + (q.get('CC') || '2.901') + (q.get('ccc') ? '_ccc' + q.get('ccc') + (q.get('follow') === '1' ? 'f' : '') : '') + '_rc' + RCX : '') + (MODE === 'frag' ? '_frag_' + (q.get('frag') || 'methanol') + (q.get('ROO') ? '_ROO' + q.get('ROO') : '') + (q.get('RCC') && MODE === 'frag' ? '_RCC' + q.get('RCC') : '') + (q.get('RFF') ? '_RFF' + q.get('RFF') : '') + (q.get('rcF') ? '_rcF' + q.get('rcF') : '') + (q.get('RO2') ? '_RO2' + q.get('RO2') : '') + (q.get('rcO') && MODE === 'frag' ? '_rcO' + q.get('rcO') : '') + (q.get('o2singlet') === '1' ? '_S' : '') : '') + (MODE === 'fa2' ? '_FA' + (q.get('form') || '1') + (q.get('freelp') === '1' ? 'flp' + (q.get('rel') || '500') : '') + '_tw' + (q.get('twist') || '0') + '_rc' + (q.get('rcC') || '1.0') + ',' + (q.get('rcO') || '0.71') + ',' + (q.get('rcN') || '0.82') : '') + (MODE === 'formamide' ? '_HCONH2_rc' + (q.get('rcC') || '1.0') + ',' + (q.get('rcO') || '0.71') + ',' + (q.get('rcN') || '0.81') : '') + (MODE === 'c2h6' ? '_C2H6_CC' + (q.get('CC') || '2.901') + '_rc' + RCX + (q.get('half') === '1' ? '_half' : '') + (q.get('ccpair') === '1' ? '_ccp' : '') + (q.get('c4hom') === '1' ? '_C4hom' : '') + (q.get('noH') === '1' ? '_noH' : '') : '') + (q.get('rsing') ? '_s' + q.get('rsing') : '') + ((MODE === 'c' || MODE === 'ch4') ? (q.get('c4hom') === '1' ? '_C4hom' : q.get('c4pair') === '1' ? '_C4pair' : q.get('alpha') ? '_C4free_a' + q.get('alpha') : q.get('planar') === '1' ? '_C4quad' : q.get('c2hom') === '1' ? '_C2hom' : q.get('c2split') === '1' ? '_C2split' : '_C4tet') + '_rc' + RCX : '') + ((MODE === 'n' || MODE === 'nh3') ? (q.get('n5') === '1' ? (q.get('nh4') === '1' ? '_NH4p' + (q.get('R4') || '1.946') : '_N5tet') : '_N3w') + '_rc' + RCX + '_a' + (q.get('ang') || '106.7') : '') + ((MODE === 'o' || MODE === 'h2o') ? (q.get('o3') === '1' ? '_O3w' + (q.get('relO') ? 'r' + q.get('relO') : '') : q.get('c2v') === '1' ? '_O6c2v_lp' + (q.get('lpang') || '109.47') : '_O6tet') + (q.get('half') === '1' ? '_half' : '') + '_rc' + RCX + '_a' + (q.get('ang') || '104.5') : '') + ((MODE === 'x' || MODE === 'xh' || MODE === 'xh2' || MODE === 'x2') ? '_' + ELX + ZX + 'rc' + RCX + (BB.length >= 2 ? '_bb' + BB.join('') : '') : '') + (q.get('bbax') ? '_bbax' + q.get('bbax') : '') + (q.get('relbb') === '1' ? '_relbb' + (q.get('rel') || '500') : '') + (q.get('ZnX') ? '_Zn' + q.get('ZnX') : '') + (q.get('ZH') ? '_ZH' + q.get('ZH') : '') + (q.get('val') === '1' ? '_val' : '') + (q.get('core2') === '1' ? '_c2r' + (q.get('rel') || '500') + (q.get('coreax') || '') : '') + (q.get('pairH') === '1' ? '_pH' + (q.get('relH') || 'fix') + (q.get('pairax') || '') : '') + (q.get('hback') === '1' ? '_hb' + (q.get('relHb') || 'fix') : '') + (XPL !== null ? '_xp' + XPL + (q.get('relX') ? 'r' + q.get('relX') : '') : '');
+    if (MODE === 'cells') cfg += '_CELLS_' + (q.get('mol') || 'O') + '_rcO' + (q.get('rcO') || '0.71') + (q.get('R') ? '_R' + q.get('R') : '') + (q.get('bq') ? '_bq' + q.get('bq') : '') + (q.get('wmol') ? '_' + q.get('wmol') : '') + (q.get('lay') ? '_lay' + q.get('lay') + (q.get('ld') || '10') : '') + (q.get('bsplit') === '1' ? '_bspl' : '') + (q.get('lp2') === '1' ? '_lp2' : '') + (q.get('rcN') ? '_rcN' + q.get('rcN') : '') + (q.get('rcfree') === '1' ? '_rcfree_g' + parseFloat(q.get('rcgain') || '0.01') + '_e' + (q.get('rcevery') || '100') + '_f' + (q.get('rcfrom') || '500') : '') + (q.get('wabs') === '1' ? '_wabs' : '') + (q.get('freesec') === '1' ? '_fsec' + (q.get('rel') || '500') : '');
+    if (MODE === 'gen') cfg += '_GEN_' + (q.get('mol') || 'formamide') + '_' + (q.get('conj') || 'planar') + (q.get('freelp') === '1' ? '_flp' + (q.get('rel') || '500') : '') + (q.get('freesec') === '1' ? '_fsec' + (q.get('rel') || '500') : '') + (q.get('amideN') ? '_aN' + q.get('amideN') : '') + (q.get('sp2') ? '_sp2' + q.get('sp2') : '') + (q.get('hsplit') === '1' ? '_hsplit' + (q.get('hq') ? 'q' + q.get('hq') : '') : '') + ['C', 'N', 'O'].map(function (e) { return q.get('rc' + e) ? '_rc' + e + q.get('rc' + e) : ''; }).join('');
     var k = (MODE === 'h' || MODE === 'x' || MODE === 'o' || MODE === 'n' || MODE === 'c') ? (MODE + (ZA > 1 ? 'Z' + ZA : '') + cfg)
           : ('h2_R' + R.toFixed(2) + '_b' + BETA.toFixed(3) + '_c' + CURV.toFixed(2) + cfg);
     if (!Array.isArray(st[k])) st[k] = [];
@@ -1063,15 +1407,64 @@
     } catch (e) { console.log('FORCE readout failed: ' + e); }
     // ?dump=name: post the converged state to a local receiver (scratchpad dump_server.py, port 8767, ?dumpport=) for an
     // energy recomputation independent of molecule.js (2026-11-14). Meta first, then psi, label and K arrays.
+    // ?shiftmol=g&shiftk=k (2026-12-02): after convergence, finite-difference slope dE/dR by rigid shifts of water g
+    // along x by +-k cells with psi held (molecule.js shiftEvalState): E(0) baseline, E(+k), E(-k), then back to 0.
+    var doDump = function () {
     if (q.get('dump') && window.dumpState) {
       var DU = 'http://127.0.0.1:' + (q.get('dumpport') || '8767') + '/dump?name=' + encodeURIComponent(q.get('dump'));
       var meta = { NN: gridN, h: h, box: BOX, E: Number(E), T: Number(E_T), VeK: Number(E_eK), Vee: Number(E_ee), VKK: Number(E_KK),
                    atoms: atoms.map(function (a, n) { return { i: a.i, j: a.j === undefined ? N2 : a.j, k: a.k === undefined ? N2 : a.k,
                      Z: Z[n], Znuc: Znuc[n], rc: RC[n], el: a.el }; }) };
-      fetch(DU + '&part=meta', { method: 'POST', body: JSON.stringify(meta) })
+      return fetch(DU + '&part=meta', { method: 'POST', body: JSON.stringify(meta) })
         .then(function () { return window.dumpState(DU); })
-        .catch(function (e) { console.log('DUMP failed: ' + e); });
+        .catch(function (e) { console.log((window.DUMP_TAG ? 'STATESAVE' : 'DUMP') + ' failed: ' + e); });
     }
+    return Promise.resolve();
+    };
+    // ?vlag=1 (2026-12-02): V_ee-LAG diagnostic. After convergence (state dumped first), psi HELD at dk=0: relax the potentials
+    // 2x2400 steps WITHOUT rewriting the box-wall values, then 2400 WITH the rewrite. If V_ee falls in the first legs the
+    // potentials lag the converged psi; if it falls only after the rewrite, the init wall values were wrong.
+    if (q.get('vlag') === '1' && window.shiftEvalState) {
+      (async function () {
+        window.DUMP_TAG = 'STATESAVED'; await doDump(); window.DUMP_TAG = undefined;
+        console.log('VLAG start E=' + Number(E).toFixed(6) + ' Vee=' + Number(E_ee).toFixed(5));
+        try {
+          var all = atoms.map(function (_, n) { return n; });
+          await window.shiftEvalState(all, [0, 0, 0], 2400, { noBnd: true });
+          await window.shiftEvalState(all, [0, 0, 0], 2400, { noBnd: true });
+          await window.shiftEvalState(all, [0, 0, 0], 2400);
+        } catch (e) { console.log('VLAG failed: ' + e); }
+        if (window._betaScSaved !== undefined) window.USER_BETA_SC = window._betaScSaved;
+        console.log('DUMPED (vlag done; state dumped before)');
+      })();
+    } else
+    if (q.get('shiftmol') && window.shiftEvalState && window.CELL_GROUPS) {
+      var gS = window.CELL_GROUPS[parseInt(q.get('shiftmol'))], kS = parseInt(q.get('shiftk') || '1'), nRL = (q.get('shiftrelax') || '600').split(',').map(function (x) { return parseInt(x); });   // a list: the sequence is repeated per relax length (convergence check)
+      (async function () {
+        // 2026-12-02 (review): the CONVERGED state is dumped BEFORE the shifts (its meta E then matches its psi);
+        // that dump prints STATESAVED, and the run ends on the DUMPED line written after the slope.
+        window.DUMP_TAG = 'STATESAVED'; await doDump(); window.DUMP_TAG = undefined;
+        // sign of the shift relative to the other water(s): +k must INCREASE their separation for the stated convention
+        var xg = function (G) { var s = 0, n = 0; G.forEach(function (e) { if (Znuc[e] > 0 && Z[e] === 0) { s += atoms[e].i; n++; } }); return n ? s / n : atoms[G[0]].i; };
+        var sgS = xg(gS) >= window.CELL_GROUPS.filter(function (G) { return G !== gS; }).map(xg).reduce(function (a, b) { return a + b; }, 0) / Math.max(1, window.CELL_GROUPS.length - 1) ? 1 : -1;
+        if (sgS < 0) kS = -kS;
+        for (var iR = 0; iR < nRL.length; iR++) { var nR = nRL[iR];
+        try {
+          var e0 = await window.shiftEvalState(gS, [0, 0, 0], nR);
+          var ep = await window.shiftEvalState(gS, [kS, 0, 0], nR);
+          var em = await window.shiftEvalState(gS, [-2 * kS, 0, 0], nR);
+          var eb = await window.shiftEvalState(gS, [kS, 0, 0], nR);
+          var dx = Math.abs(kS) * h;   // ep is always the APART state (kS carries the sign)
+          console.log('SHIFTSLOPE relax ' + nR + ' group ' + q.get('shiftmol') + ' k=' + kS + ' (dR ' + dx.toFixed(3) + ') E0 ' + e0.E.toFixed(6) + ' E+ ' + ep.E.toFixed(6) + ' E- ' + em.E.toFixed(6) + ' Eback ' + eb.E.toFixed(6)
+            + ' | dE/dR = ' + ((ep.E - em.E) / (2 * dx)).toFixed(6) + ' Ha/bohr (+ = energy rises as the waters separate: attraction)'
+            + ' | curvature ' + ((ep.E - 2 * e0.E + em.E) / (dx * dx)).toFixed(5) + ' | parts dT ' + ((ep.T - em.T) / (2 * dx)).toFixed(5) + ' dVeK ' + ((ep.VeK - em.VeK) / (2 * dx)).toFixed(5)
+            + ' dVee ' + ((ep.Vee - em.Vee) / (2 * dx)).toFixed(5) + ' dVKK ' + ((ep.VKK - em.VKK) / (2 * dx)).toFixed(5));
+        } catch (e) { console.log('SHIFTEVAL failed: ' + e); }
+        }
+        if (window._betaScSaved !== undefined) window.USER_BETA_SC = window._betaScSaved;
+        console.log('DUMPED (shift sequence done; state dumped before the shifts)');
+      })();
+    } else doDump();
     var st2 = JSON.parse(localStorage.getItem(KEY + '_parts') || '{}');
     st2[k] = [E_T, E_eK, E_ee, E_KK]; localStorage.setItem(KEY + '_parts', JSON.stringify(st2));
   };
