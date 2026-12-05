@@ -3522,9 +3522,11 @@ async function uploadInitialData() {
       device.queue.submit([kEnc2.finish()]);
       await device.queue.onSubmittedWorkDone();
     }
+    await addExtK();
     console.log("Restored nucleus positions — K recomputed at proton locations");
   }
 
+  if (!(initPos && savedPos.length > 0)) await addExtK();   // external charges (restore block adds them itself)
   // Final pass: set U and P from bestR2 (labels already set by accum)
   {
     device.pushErrorScope('validation');
@@ -4269,7 +4271,7 @@ async function initGPU() {
       fillAtomBuf();
       { const e1 = device.createCommandEncoder(); e1.clearBuffer(K_buf); device.queue.submit([e1.finish()]);
         const e2 = device.createCommandEncoder(); const kp = e2.beginComputePass(); kp.setPipeline(recomputeK_PL); kp.setBindGroup(0, recomputeK_BG);
-        dispatchLinear(kp, S3); kp.end(); device.queue.submit([e2.finish()]); await device.queue.onSubmittedWorkDone(); }
+        dispatchLinear(kp, S3); kp.end(); device.queue.submit([e2.finish()]); await device.queue.onSubmittedWorkDone(); } await addExtK();
       // 2026-12-02 (review): the box-wall values of every P_direct are a Dirichlet condition written once at init from the
       // atom positions; after the move they must be rewritten, else the stale walls act as a uniform field linear in the
       // shift (~ -0.03 Ha/bohr spurious slope in the water dimer, box 18). Both ping-pong buffers; interiors untouched.
@@ -5142,7 +5144,7 @@ async function layoutLocalBoxes() {
       const d = lab[base + k]; if (d >= NELEC) continue;
       const b = domBox[d]; if (b === 0xffffffff) continue;
       if (Uc) { const u2 = Uc[base + k] * Uc[base + k]; Qb[b] += u2; Cb[b][0] += u2 * i; Cb[b][1] += u2 * j; Cb[b][2] += u2 * k;
-                if (!(u2 > LOCAL_RHO_CUT)) continue; }
+                if (!(u2 > LOCAL_RHO_CUT) || i === 0 || j === 0 || k === 0 || i >= S - 1 || j >= S - 1 || k >= S - 1) continue; }
       const L = lo[b], H = hi[b];
       if (i < L[0]) L[0] = i; if (j < L[1]) L[1] = j; if (k < L[2]) L[2] = k;
       if (i > H[0]) H[0] = i; if (j > H[1]) H[1] = j; if (k > H[2]) H[2] = k;
@@ -5220,6 +5222,67 @@ async function layoutLocalBoxes() {
   await device.queue.onSubmittedWorkDone();
   console.log('LOCAL boxes #' + LOC.relayouts + ': ' + NB + ' groups, ' + TOT + ' cells (' + (TOT / S3).toFixed(2) + ' x grid), margin ' + M + ' cells, wall stride ' + LOCAL_WSTRIDE +
               (Uc ? ', COMPACT cut ' + LOCAL_RHO_CUT + ' monopole seed, charge outside boxes ' + (qAll > 0 ? qOut / qAll : 0).toExponential(2) : ''));
+}
+
+// ---- EXTERNAL POINT CHARGES (2026-12-05): window.USER_EXT_Q = [[gi, gj, gk, q], ...] (grid coordinates, charge in e),
+// e.g. the rest of a protein around a cut-out region (cluster model). Their potential, added to K (which holds +Z/r),
+// +sum q / sqrt(r^2 + h^2) (softened like the kernels), is computed once on the GPU into EXT.K and added to K_buf
+// every time K is rebuilt (addExtK). The charges are NOT entries: they stay out of the dipole, V_KK, forces and dumps.
+// V_eK therefore includes the electron-external energy; the external-nuclear energy (constant at fixed geometry) is
+// not in E. Positions may lie outside the box.
+const EXT = { K: null, PL: null, BG: null, n: 0 };
+async function addExtK() {
+  const Q = window.USER_EXT_Q; if (!Q || !Q.length) return;
+  if (!EXT.K) {
+    EXT.n = Q.length;
+    EXT.K = device.createBuffer({ size: S3 * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+    const qa = new Float32Array(Q.length * 4); Q.forEach((c, i) => qa.set([c[0], c[1], c[2], c[3]], 4 * i));
+    const qb = device.createBuffer({ size: Math.max(16, qa.byteLength), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(qb, 0, qa);
+    const ub = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const accMod = device.createShaderModule({ code: `
+struct U { first: u32, count: u32, S: u32, pad: u32, h: f32, p1: f32, p2: f32, p3: f32 };
+@group(0) @binding(0) var<uniform> u: U;
+@group(0) @binding(1) var<storage, read> q: array<vec4<f32>>;
+@group(0) @binding(2) var<storage, read_write> ek: array<f32>;
+${cellIdxWGSL}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let id = cellIdx(gid); let S3 = u.S * u.S * u.S; if (id >= S3) { return; }
+  let i = f32(id / (u.S * u.S)); let j = f32((id / u.S) % u.S); let k = f32(id % u.S);
+  var v: f32 = 0.0;
+  for (var c: u32 = u.first; c < u.first + u.count; c++) {
+    let Q = q[c]; let dx = (i - Q.x) * u.h; let dy = (j - Q.y) * u.h; let dz = (k - Q.z) * u.h;
+    v += Q.w / sqrt(dx * dx + dy * dy + dz * dz + u.h * u.h);   // K holds +Z/r (attraction): a positive charge attracts
+  }
+  ek[id] += v;
+}` });
+    const accPL = device.createComputePipeline({ layout: 'auto', compute: { module: accMod, entryPoint: 'main' } });
+    const ub2 = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    const accBG = device.createBindGroup({ layout: accPL.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: { buffer: ub2 } }, { binding: 1, resource: { buffer: qb } }, { binding: 2, resource: { buffer: EXT.K } }] });
+    { const e0 = device.createCommandEncoder(); e0.clearBuffer(EXT.K); device.queue.submit([e0.finish()]); }
+    const CH = 64;
+    for (let f = 0; f < Q.length; f += CH) {
+      const b = new ArrayBuffer(32); new Uint32Array(b, 0, 4).set([f, Math.min(CH, Q.length - f), S, 0]); new Float32Array(b, 16, 4).set([hGrid, 0, 0, 0]);
+      device.queue.writeBuffer(ub2, 0, b);
+      const e = device.createCommandEncoder(); const cp = e.beginComputePass(); cp.setPipeline(accPL); cp.setBindGroup(0, accBG);
+      dispatchLinear(cp, S3); cp.end(); device.queue.submit([e.finish()]); await device.queue.onSubmittedWorkDone();
+    }
+    const addMod = device.createShaderModule({ code: `
+@group(0) @binding(0) var<storage, read> ek: array<f32>;
+@group(0) @binding(1) var<storage, read_write> K: array<f32>;
+${cellIdxWGSL}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let id = cellIdx(gid); if (id >= ${S3}u) { return; } K[id] += ek[id]; }` });
+    EXT.PL = device.createComputePipeline({ layout: 'auto', compute: { module: addMod, entryPoint: 'main' } });
+    EXT.BG = device.createBindGroup({ layout: EXT.PL.getBindGroupLayout(0), entries: [
+      { binding: 0, resource: { buffer: EXT.K } }, { binding: 1, resource: { buffer: K_buf } }] });
+    const qs = Q.reduce((s, c) => s + c[3], 0);
+    console.log('EXT charges: ' + Q.length + ' point charges, total ' + qs.toFixed(3) + ' e, potential added to K (V_eK includes the electron-external energy)');
+  }
+  const e = device.createCommandEncoder(); const cp = e.beginComputePass(); cp.setPipeline(EXT.PL); cp.setBindGroup(0, EXT.BG);
+  dispatchLinear(cp, S3); cp.end(); device.queue.submit([e.finish()]); await device.queue.onSubmittedWorkDone();
 }
 
 async function doSteps(n) {
@@ -5693,6 +5756,7 @@ async function doSteps(n) {
         const T = LOC.tbl; let bad = 0;
         for (let id = 0; id < S3 && bad === 0; id++) { const d = lab[id]; if (d >= NELEC || db[d] === 0xffffffff) continue;
           if (!(Uc[id] * Uc[id] > LOCAL_RHO_CUT)) continue; const b = db[d] * 8, i = Math.floor(id / (S * S)), j = Math.floor(id / S) % S, k = id % S;
+          if (i === 0 || j === 0 || k === 0 || i >= S - 1 || j >= S - 1 || k >= S - 1) continue;   // grid boundary layer: never solved, never in a box interior (2026-12-05: NMA relayout loop)
           if (!(i > T[b] && j > T[b+1] && k > T[b+2] && i < T[b] + T[b+3] - 1 && j < T[b+1] + T[b+4] - 1 && k < T[b+2] + T[b+5] - 1)) bad++; }
         rl.unmap(); ru.unmap(); rl.destroy(); ru.destroy();
         if (bad > 0) { LOC.need = true; console.log('LOCAL boxes: a cell above the cut left its box -> relayout'); }
@@ -6055,7 +6119,7 @@ async function doSteps(n) {
     fillAtomBuf();
     { const e1 = device.createCommandEncoder(); e1.clearBuffer(K_buf); device.queue.submit([e1.finish()]);
       const e2 = device.createCommandEncoder(); const kp = e2.beginComputePass(); kp.setPipeline(recomputeK_PL); kp.setBindGroup(0, recomputeK_BG);
-      dispatchLinear(kp, S3); kp.end(); device.queue.submit([e2.finish()]); await device.queue.onSubmittedWorkDone(); }
+      dispatchLinear(kp, S3); kp.end(); device.queue.submit([e2.finish()]); await device.queue.onSubmittedWorkDone(); await addExtK(); }
     console.log('RCFREE step ' + tStep + ' ' + msg.join(' | '));
     window._rcFreeLast = 'step ' + tStep + ' ' + msg.join(' | ');
   }
@@ -7195,6 +7259,7 @@ async function moveNuclei(gpuForces) {
       device.queue.submit([enc.finish()]);
     }
 
+    await addExtK();
     // Final pass: set U and P from bestR2
     {
       const enc = device.createCommandEncoder();
@@ -7510,6 +7575,7 @@ async function moveNuclei(gpuForces) {
     kp.end();
     device.queue.submit([enc.finish()]);
   }
+  await addExtK();
 }
 
 function draw() {

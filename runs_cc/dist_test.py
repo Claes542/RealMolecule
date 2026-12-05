@@ -23,7 +23,8 @@ for name in names:
     # 2026-12-03: DF=1 -> density-fitted CCSD (NMA in aug-cc-pVTZ needs >37 GB of outcore integrals; disk filled)
     if os.environ.get('DF') == '1': from pyscf.cc import dfccsd; mc = dfccsd.RCCSD(mf)
     else: mc = cc.CCSD(mf)
-    mc.frozen = len(HX); mc.kernel()
+    # frozen core: 1s for C/N/O, 1s2s2p (5 orbitals) for S (2026-12-05) -- the electrons inside the RealQM kernel
+    mc.frozen = sum(5 if e == 'S' else 1 for e in HV.values()); mc.kernel()
     dm = mf.mo_coeff @ mc.make_rdm1() @ mf.mo_coeff.T
     # RealQM charges: electrons on cells, kernels/protons as point charges
     m = (lab < len(A)) & (psi**2 > 1e-9); cells = np.argwhere(m) * h; qe = psi[m]**2 * h**3

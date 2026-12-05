@@ -36,7 +36,9 @@
 (function (root) {
   'use strict';
   const HTF = Math.acos(1 / Math.sqrt(3));                 // 54.7356 deg: half the tetrahedral angle
-  const VAL = { C: 4, N: 5, O: 6 }, EN = { H: 2.20, C: 2.55, N: 3.04, O: 3.44 }, RC = { C: 1.0, N: 0.82, O: 0.71 };
+  // S (2026-12-05): +6 kernel over the 1s2 2s2 2p6 core, r_c 0.888 = core|valence wall of the 1D atom 2+8+6 (base walls,
+  // NG 8000; 0.900/0.894 at NG 2000/4000), the rule that gives C 0.684, N 0.549, O 0.453; Pauling EN 2.58
+  const VAL = { C: 4, N: 5, O: 6, S: 6 }, EN = { H: 2.20, C: 2.55, N: 3.04, O: 3.44, S: 2.58 }, RC = { C: 1.0, N: 0.82, O: 0.71, S: 0.888 };
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
   const scl = (a, s) => [a[0] * s, a[1] * s, a[2] * s];

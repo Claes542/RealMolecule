@@ -82,6 +82,18 @@ def main():
         j = min(heavy, key=lambda m: dist(a, A[m]))
         if dist(a, A[j]) > 1.25: raise SystemExit('H %s %s %d has no heavy atom within 1.25 A' % (a['name'], a['res'], a['resi']))
         bonds[(j, k)] = 1
+    # histidine tautomers (2026-12-05): the CCD template puts the ring double bond as ND1=CE1; when the H sits on ND1
+    # only (HID, the neutral form PDB2PQR gives) that makes a false ND1+/NE2- pair -> move it to CE1=NE2 (and the
+    # mirror case HIE: H on NE2 only keeps ND1=CE1). Doubly protonated HIP stays +1.
+    Hon = lambda k: any(A[m]['el'] == 'H' for (i, j) in bonds for m in (i, j) if k in (i, j) and m != k)
+    for key, ks in byres.items():
+        if A[ks[0]]['res'] != 'HIS': continue
+        nm = {A[k]['name']: k for k in ks}
+        if not all(x in nm for x in ('ND1', 'CE1', 'NE2')): continue
+        d1, ce, e2 = nm['ND1'], nm['CE1'], nm['NE2']
+        bk = lambda i, j: (i, j) if (i, j) in bonds else (j, i)
+        if Hon(d1) and not Hon(e2): bonds[bk(d1, ce)] = 1; bonds[bk(ce, e2)] = 2
+        elif Hon(e2) and not Hon(d1): bonds[bk(d1, ce)] = 2; bonds[bk(ce, e2)] = 1
     # formal charges from the bond-order sums
     osum = [0] * len(A)
     for (i, j), o in bonds.items(): osum[i] += o; osum[j] += o
@@ -96,7 +108,7 @@ def main():
     seq = '-'.join(A[byres[k][0]]['res'] for k in keys)
     mol = dict(name=os.path.basename(out)[:-5], source='%s model %d; bonds and orders from the PDB Chemical Component Dictionary; H by distance; charges by counting' % (os.path.basename(pdb), model),
                sequence=seq, units='angstrom', center=True, net_charge=sum(charges),
-               atoms=[dict(el=a['el'], xyz=a['xyz'], name=a['name'], res=a['res'], resi=a['resi']) for a in A],
+               atoms=[dict(el=a['el'], xyz=a['xyz'], name=a['name'], res=a['res'], resi=a['resi'], chain=a['chain']) for a in A],
                bonds=[[i, j, o] for (i, j), o in sorted(bonds.items())], charges=charges)
     json.dump(mol, open(out, 'w'), indent=None)
     nH = sum(a['el'] == 'H' for a in A)

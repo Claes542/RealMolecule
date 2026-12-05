@@ -10,7 +10,7 @@
 // orders should be pasted instead. Pure JS: browser (window.MolInput) and jsc/node.
 (function (root) {
   'use strict';
-  const RCOV = { H: 0.31, C: 0.76, N: 0.71, O: 0.66 }, VALENCE = { H: 1, C: 4, N: 3, O: 2 };
+  const RCOV = { H: 0.31, C: 0.76, N: 0.71, O: 0.66, S: 1.05 }, VALENCE = { H: 1, C: 4, N: 3, O: 2, S: 2 };
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
   function parseSDF(text) {
@@ -57,7 +57,7 @@
 
   function inferBonds(atoms) {
     const n = atoms.length, bonds = [], warnings = [];
-    atoms.forEach((a, i) => { if (!(a.el in RCOV)) throw new Error('element ' + a.el + ' (atom ' + (i + 1) + '): only H, C, N, O are covered'); });
+    atoms.forEach((a, i) => { if (!(a.el in RCOV)) throw new Error('element ' + a.el + ' (atom ' + (i + 1) + '): only H, C, N, O, S are covered'); });
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
       const d = Math.hypot(atoms[i].xyz[0] - atoms[j].xyz[0], atoms[i].xyz[1] - atoms[j].xyz[1], atoms[i].xyz[2] - atoms[j].xyz[2]);
       if (d < 1.25 * (RCOV[atoms[i].el] + RCOV[atoms[j].el]) && !(atoms[i].el === 'H' && atoms[j].el === 'H')) bonds.push([i, j, 1]);
@@ -80,7 +80,7 @@
       const d = deficit(i), el = atoms[i].el;
       if (d === 0) continue;
       if (el === 'N' && d === -1) { charges[i] = 1; warnings.push('N ' + (i + 1) + ' has four bonds: taken as N+'); continue; }
-      if (el === 'O' && d === 1 && sum(i) === 1) { charges[i] = -1; warnings.push('O ' + (i + 1) + ' has one bond: taken as O-'); continue; }
+      if ((el === 'O' || el === 'S') && d === 1 && sum(i) === 1) { charges[i] = -1; warnings.push(el + ' ' + (i + 1) + ' has one bond: taken as ' + el + '-'); continue; }
       throw new Error(el + ' ' + (i + 1) + ': bonds by distance leave valence ' + (VALENCE[el] - d) + ' of ' + VALENCE[el] +
                       ' -- check the geometry, or paste an SDF/MOL with bond orders');
     }
