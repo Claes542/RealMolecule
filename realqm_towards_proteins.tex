@@ -1,0 +1,222 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{authblk}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+
+\title{RealQM: Towards Proteins\\[0.3em]\large Work in progress}
+
+\author[1]{Claes Johnson}
+\affil[1]{KTH Royal Institute of Technology, Stockholm, Sweden \\
+\texttt{claesjohnson@gmail.com}}
+\date{Version of 5 December 2026. A working outline, updated as the runs come in. \\[0.4em]
+\small\textit{Mathematical formulation by the author; implementation and numerical} \\
+\small\textit{experiments developed with AI assistance (Claude, Anthropic).}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+RealQM~\cite{realqm} represents the electrons of a molecule as non-overlapping charge densities on a uniform
+three-dimensional grid, each domain holding one electron or one opposite-spin pair. Between pairs the boundary
+carries a Pauli cost set by the domain's own eigenvalue, $\beta=\sqrt{-2\varepsilon}$; nothing is fitted to
+observation. The question asked here is the electron distribution of a protein at a given geometry, judged by the
+electrostatic potential (ESP) on the $\rho=0.001$ surface, the quantity that sets how a protein meets water, ions
+and ligands. On eight small molecules, compared with CCSD, the shape of the surface potential is right
+(correlation $0.84$--$0.97$) in all but methane; its size is $11$--$22\%$ low for water and ammonia and about
+$1.7\times$ too large wherever carbon bonds to nitrogen or oxygen. That shortfall is mesh-stable and has been
+located by a series of tests, though not yet explained. A one-grid repulsion path, validated against the direct
+path, carries the model to a ten-residue protein (chignolin, 138 atoms) on a single GPU; that run and its
+comparison with HF/6-31G* are in progress.
+\end{abstract}
+
+\section*{Status}
+\begin{itemize}
+\item \textbf{Settled:} the pair-rule construction with Pauli walls; fixed sectors; the surface test against CCSD
+  and HF; eight small molecules at $h=0.1$, mesh-checked at $h=0.07$; a repulsion path that needs one grid instead of
+  one per domain, validated on formaldehyde and $N$-methylacetamide (NMA).
+\item \textbf{Running:} the carbon core-radius scan; compact self-boxes for the one-grid path; chignolin at $300^3$.
+\item \textbf{Open:} why molecules with C bonded to N or O come out about $1.7\times$ too polar; the methane
+  pattern; Trp-cage and villin.
+\end{itemize}
+
+\section{Introduction}
+The question is the electron distribution of a protein at a given geometry, not its folding or its energy. That
+distribution sets the electrostatic potential a protein shows to its surroundings; force fields fit point charges to
+it, as in the RESP charges of AMBER, fitted to the HF/6-31G* potential~\cite{resp}.
+
+\begin{itemize}
+\item \textbf{Why a real-space model:} every quantity is a density on a grid that can be inspected cell by cell;
+  cost grows with the grid, not with a basis.
+\item \textbf{What is asked of it:} the right shape and size of the surface potential, checked first on molecules
+  small enough for CCSD.
+\item \textbf{Two levels:} the basic model has nothing fitted and documents its shortfalls; any fitted version is
+  declared and must transfer to molecules it was not fitted on.
+\item \textbf{Yardstick:} experiment. CCSD and HF serve as proxies and diagnostics, not as the model.
+\item \textbf{Scope:} geometry is taken from experiment or the PDB; forces and dynamics are treated in the
+  molecular-forces article~\cite{forces}.
+\end{itemize}
+
+\section{The model}
+Every electron pair of the Lewis structure is one domain on the grid; domains do not overlap.
+\begin{enumerate}
+\item \textbf{Pair rule.} A domain holds one electron or one opposite-spin pair (2hom), never more. Bond pairs,
+  lone pairs and C--H pairs are each one domain, set up from the bond list.
+\item \textbf{Heavy atoms as pseudo-kernels.} The $1s^2$ core is replaced by a kernel of charge $Z-2$ with an inner
+  cutoff $r_c$ from the one-dimensional atom model: C $0.684$, N $0.549$, O $0.453$ bohr.
+\item \textbf{Hydrogen} is a bare proton inside its bond pair.
+\item \textbf{Pauli walls.} Between pairs the boundary is a Robin condition $\partial_n u+\beta u=0$ with
+  $\beta=\sqrt{-2\varepsilon}$, $\varepsilon$ the domain's own eigenvalue, updated self-consistently with damping.
+  Within a pair the wall carries the homogeneous Neumann condition.
+\item \textbf{Sectors.} Wall positions start from the Lewis geometry and are held fixed after a set step. Free walls
+  can settle in a different state of higher energy, so all comparisons use fixed sectors.
+\end{enumerate}
+
+\section{Computation}
+One uniform grid on one GPU (WebGPU). Small molecules: $h=0.1$ bohr, box $16$ bohr. Chignolin: $300^3$ cells,
+$h=0.115$, box $34.5$ bohr.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{p{4.6cm}p{4.4cm}p{5.6cm}}
+\toprule
+Repulsion path & Memory & Status \\
+\midrule
+Direct: one potential grid per domain & $369\times300^3\times4$\,B $\approx 40$\,GB for chignolin &
+  Accurate; out of memory beyond small molecules \\
+One grid: total potential minus each domain's self-potential on a local box & One grid ($108$\,MB) plus the boxes &
+  Matches direct: formaldehyde $E$ within $0.7$\,mHa, dipole $0.2\%$; NMA dipole $0.4\%$, $E$ $29$\,mHa \\
+\bottomrule
+\end{tabular}
+\end{table}
+Every number is preceded by a step ladder and a mesh ladder ($h=0.1$ and $0.07$).
+
+\section{Yardstick and tests}
+The test compares surface potentials, not energies.
+\begin{table}[H]
+\centering\small
+\begin{tabular}{ll}
+\toprule
+Measure & What it tells \\
+\midrule
+ESP correlation & shape of the surface potential \\
+ESP slope (mean removed) & size: $1.0$ = right, above $1$ = too polar \\
+Dipole and its direction & overall charge separation \\
+Electrons beyond 1 bohr of every heavy atom & whether charge sits at the right distance \\
+\bottomrule
+\end{tabular}
+\end{table}
+References: CCSD/aug-cc-pVTZ for small molecules (density-fitted for NMA), HF/6-31G* for chignolin, both computed
+with PySCF~\cite{pyscf}. For a protein the reference surface is found on a $0.4$-bohr grid and thinned to $3000$
+points.
+
+\section{Results on small molecules}
+The pattern of the surface potential is right in every molecule but methane; its size is $11$--$22\%$ low for water
+and ammonia and about $1.7\times$ too large wherever C bonds to N or O (Table~\ref{tab:small}, Figure~\ref{fig:slope}).
+Fixed sectors, full Pauli cost, against CCSD.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+Molecule & $h$ (bohr) & Dipole RealQM (D) & Dipole CCSD (D) & ESP corr \\
+\midrule
+Water & 0.07 & 1.487 & 1.848 & 0.970 \\
+Ammonia & 0.07 & 1.490 & 1.521 & 0.951 \\
+Methane & 0.1 & 0.161 & 0 & $-0.552$ \\
+Formaldehyde & 0.1 & 4.523 & 2.467 & 0.956 \\
+Methanol & 0.1 & 3.103 & 1.702 & 0.962 \\
+Methylamine & 0.1 & 2.990 & 1.367 & 0.938 \\
+Formamide & 0.1 & 7.950 & 3.863 & 0.859 \\
+$N$-methylacetamide & 0.1 & 8.223 & 3.873 & 0.844 \\
+\bottomrule
+\end{tabular}
+\caption{Surface test against CCSD, fixed sectors, full Pauli cost.}\label{tab:small}
+\end{table}
+
+\begin{figure}[H]
+\centering\includegraphics[width=0.8\textwidth]{figs_proteins/esp_slope.pdf}
+\caption{ESP slope against CCSD on the $\rho=0.001$ surface. Blue: molecules with a C--N or C--O bond.
+Methane's negative slope is a reversed pattern.}\label{fig:slope}
+\end{figure}
+
+At $h=0.07$ formaldehyde gives $4.585$\,D and methanol $3.082$\,D, so the C--N/O overshoot is mesh-stable. Electrons
+beyond 1 bohr of the heavy atoms agree with CCSD to within about $4\%$ in every molecule: the charge is at the right
+distance, but too much of it has moved from carbon toward its neighbours.
+
+\section{Documented shortfalls}
+Two shortfalls remain at the basic level: the C--N/O overshoot and the reversed methane pattern. Each test below
+rules out one explanation.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{p{3.2cm}p{2.4cm}p{5.0cm}p{3.6cm}}
+\toprule
+Test & Change & Outcome & Rules out \\
+\midrule
+Mesh & $h$ $0.1\to0.07$ & formaldehyde, methanol unchanged & discretisation \\
+Half Pauli cost on all pairs & $\beta\times0.5$ & methane pattern right (corr $0.92$); water, ammonia $+60\%$ too polar & one global cost \\
+Half cost on bond pairs only, or on C only & per-wall factor & every C--N/O molecule more polar & a bond-pair or lone-pair rule \\
+C--O wall factor & $\times0.5/\times1/\times2$ & slope $2.03/1.82/1.65$ & the C--O wall as the seat \\
+Free vs fixed sectors & walls free & free walls land in other states (methanol corr $0.007$) & comparing free-wall runs \\
+Smaller C core & $r_C$ $0.684\to0.567$ & formaldehyde slope unchanged ($1.82$); methane corr $-0.55\to-0.09$ & $r_C$ as the cause of the overshoot ($0.45$ running) \\
+\bottomrule
+\end{tabular}
+\end{table}
+Open hypothesis: the cost of moving carbon's valence toward N or O is too low, through how the carbon pseudo-kernel
+and its four sectors share charge. Nothing has been tuned to remove the shortfall.
+
+\section{Towards proteins}
+Chignolin~\cite{chignolin} is the first protein: 10 residues (GYDPETGTWG, PDB 1UAO), 138 atoms, 572 electrons, net
+charge $-2$, 369 domains at the PDB geometry. Its reference is done: HF/6-31G*, 1200 basis functions.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{llp{8.2cm}}
+\toprule
+System & Atoms & Status \\
+\midrule
+Alanine dipeptide & 22 & geometry built; not yet run \\
+Chignolin & 138 & reference done; RealQM run queued on the one-grid path, $300^3$ \\
+Trp-cage (1L2Y)~\cite{trpcage} & about 300 & to come \\
+Villin headpiece (1YRF)~\cite{villin} & about 600 & to come; may exceed $300^3$ at $h=0.115$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+Chignolin will show whether the surface pattern holds at protein size (correlation), and whether the size factor
+carries over unchanged from NMA (slope). A protein ESP of the right shape and a known, uniform scale would already
+rank binding sites; absolute interaction energies would need the scale removed at its source.
+
+\section{Open items}
+\begin{itemize}
+\item $r_C=0.45$ result (formaldehyde, methane).
+\item Compact self-boxes validated against the direct path.
+\item Chignolin surface test against HF/6-31G*.
+\item Trp-cage in this article or the next.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{realqm} C.\ Johnson. The RealQM programme is set out in three submitted articles:
+\emph{Quantum Mechanics as Multiphase 3D Continuum Mechanics} (RealQM), submitted to the
+\emph{Annales de la Fondation Louis de Broglie}; \emph{A 3D Multiphase Continuum Computational
+Model for Atoms}, submitted to the \emph{International Journal of Quantum Chemistry}; and
+\emph{RealNucleus: Nuclear Binding as Dual Coulomb Confinement, without a Strong or Weak Force},
+submitted to \emph{Physics Essays}.
+\bibitem{forces} C.\ Johnson, \emph{RealQM for Molecules: Validation in Progress}, living document (2026).
+\bibitem{resp} C.\ I.\ Bayly, P.\ Cieplak, W.\ D.\ Cornell and P.\ A.\ Kollman, A well-behaved electrostatic
+  potential based method using charge restraints for deriving atomic charges: the RESP model,
+  \emph{J.\ Phys.\ Chem.}\ \textbf{97}, 10269 (1993).
+\bibitem{pyscf} Q.\ Sun \emph{et al.}, Recent developments in the PySCF program package, \emph{J.\ Chem.\
+  Phys.}\ \textbf{153}, 024109 (2020).
+\bibitem{chignolin} S.\ Honda, K.\ Yamasaki, Y.\ Sawada and H.\ Morii, 10 residue folded peptide designed by
+  segment statistics, \emph{Structure} \textbf{12}, 1507 (2004).
+\bibitem{trpcage} J.\ W.\ Neidigh, R.\ M.\ Fesinmeyer and N.\ H.\ Andersen, Designing a 20-residue protein,
+  \emph{Nat.\ Struct.\ Biol.}\ \textbf{9}, 425 (2002).
+\bibitem{villin} J.\ Kubelka, T.\ K.\ Chiu, D.\ R.\ Davies, W.\ A.\ Eaton and J.\ Hofrichter, Sub-microsecond
+  protein folding, \emph{J.\ Mol.\ Biol.}\ \textbf{359}, 546 (2006).
+\end{thebibliography}
+\end{document}
