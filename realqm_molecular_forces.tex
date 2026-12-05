@@ -1056,6 +1056,59 @@ within about $10$--$25\%$ of measurement; the depth, $-1.2754\,E_h$ against $-1.
 \section{RealQM, Hartree--Fock, Heitler--London and density functional theory}
 \label{sec:compare}
 
+\subsection{Modelling, computation and understanding since 1926}
+\label{sec:history}
+
+The comparison below is easier to place against the history of the field, kept here to clear advances.
+
+\paragraph{Modelling.} Lewis's electron pair~\cite{lewis} predates quantum mechanics. Schr\"odinger's
+equation~\cite{schrodinger} and the separation of nuclear and electronic motion by Born and
+Oppenheimer~\cite{bo} (1926--27) gave the frame. Within five years the two pictures of the bond that
+chemistry still uses were in place: the valence-bond pair of Heitler and London~\cite{hl}, extended by
+Pauling~\cite{pauling}, and the molecular orbital of Hund and Mulliken~\cite{mulliken32} with H\"uckel's
+$\pi$ theory~\cite{huckel}; Hartree and Fock~\cite{hartree,fock} supplied the self-consistent field. Two
+later steps changed what is computed: density functional theory~\cite{hk,ks} (1964--65), which puts the
+density in place of the wavefunction, and coupled-cluster theory~\cite{cizek} (1966), which with
+perturbative triples~\cite{ccsdt} (1989) became the reference method for small molecules.
+
+\paragraph{Computation.} James and Coolidge's H$_2$~\cite{jamescoolidge} (1933) showed that the equation
+gives a bond energy to within experimental error when it can be solved. Roothaan's matrix form of the
+self-consistent field~\cite{roothaan} (1951) and Boys's Gaussian functions~\cite{boys} (1950) made
+molecules programmable; Ko\l{}os and Wolniewicz's H$_2$ dissociation energy of 1968 disagreed with the measured
+value, and the measurement was revised to agree~\cite{kw68,herzberg70}. The
+program packages that followed~\cite{pople} and the functionals of Kohn--Sham DFT~\cite{kohnnobel,b3lyp}
+made electronic structure a routine laboratory tool by the 1990s.
+
+\paragraph{The present step: learning.} Since about 2017 the advances have come from machine learning.
+AlphaFold predicts protein structures from sequence~\cite{alphafold}, and with its third version the
+complexes they form with ligands and nucleic acids~\cite{alphafold3}, without solving an electronic
+equation. Neural-network potentials reproduce DFT forces at the cost of a classical force
+field~\cite{ani1}; trained on very large sets of DFT calculations~\cite{omol25} they are used as general
+potentials across chemistry and materials~\cite{macemp0}, and have proposed new crystals by the
+million~\cite{gnome}. Learned exchange-correlation functionals~\cite{dm21,skala} repair known failures
+of DFT, and neural networks used as trial wavefunctions~\cite{ferminet,paulinet} reach near-exact energies
+for small molecules. Closest to the present work, a learned kinetic functional~\cite{mofdft} makes
+orbital-free DFT usable for molecules: it learns the Pauli kinetic energy of a density, the term that
+RealQM's wall cost stands in for. Every one of these methods is trained on stdQM results or on measured
+structures, and is reliable where its training data are. They have extended computation by orders of
+magnitude in speed; they have not added a concept, and a functional with millions of fitted parameters
+is further from a picture than the one with three that it improves on.
+
+\paragraph{Understanding.} Here the record is thinner. Hellmann~\cite{hellmann} and Feynman~\cite{feynman}
+made the force on a nucleus the electrostatic pull of the electron density, and Ruedenberg~\cite{ruedenberg}
+traced the covalent bond to the kinetic energy of the bonding electrons; how the kinetic and potential
+parts share the work is still argued~\cite{bacskay}. As early as 1929 Dirac declared the laws needed for
+``a large part of physics and the whole of chemistry'' to be ``completely known'', the rest being
+equations ``much too complicated to be soluble''~\cite{dirac29}. By 1960 Coulson saw the field dividing
+into those who computed ever more accurately and those who sought chemical concepts~\cite{coulson60}, and in
+1965 Mulliken observed that ``the more accurate the calculations became, the more the concepts tended to
+vanish into thin air''~\cite{mulliken65}. Computation has since grown by many orders of magnitude; the
+concepts chemists use---the pair, the lone pair, the polar bond, the tetrahedral carbon---are still those
+of 1916--1931, and none of them is an object of the accurate methods, which compute orbitals in a basis or
+amplitudes in a space of $3N$ dimensions. Accurate numbers and a computable picture have not come
+together. RealQM is an attempt to make the 1916 pair itself the computed object, in three dimensions, and
+to see how far that goes.
+
 \subsection{Two pair constructions, two classical methods}
 
 RealQM represents an electron pair in one of two ways. In the \emph{2hom} construction both electrons
@@ -1233,6 +1286,26 @@ atom's measured ionisation energy). Its present accuracy on energies is below th
 DFT. Its case rests on two things DFT does not offer: a physical picture in which a failure points to
 the missing physics, and a model whose objects can be computed and interpreted in three dimensions as
 they stand.
+
+\paragraph{Real-space relatives.}
+Dividing a molecule's space into regions that each hold an electron pair is an old idea in quantum
+chemistry, but there it has been a way of reading a computed wavefunction, not a way of computing one.
+Daudel's \emph{loges} \cite{daudel} are regions chosen so that a given number of electrons, typically a
+pair, is most probably found in each: core, bond and lone-pair loges. Bader's atoms in molecules
+\cite{bader} divide the density into atomic basins bounded by surfaces of zero flux of its gradient. The
+electron localisation function of Becke and Edgecombe \cite{elf} and its topological analysis by Silvi and
+Savin \cite{silvisavin} divide space into core, bonding and lone-pair basins whose shapes are close to
+RealQM's pair cells. Interacting quantum atoms \cite{iqa} splits the energy into kinetic, Coulomb and
+exchange terms per basin, as RealQM keeps its terms local. In each case the regions are found
+\emph{after} a calculation in orbitals; RealQM makes the division part of the model and lets the
+calculation place the walls. Two computational methods come closer. Orbital-free density functional
+theory \cite{ofdft} works with the density alone; RealQM with free walls is its von Weizs\"acker level,
+and the Pauli kinetic energy that the wall cost stands in for is what orbital-free theory supplies with
+fitted kinetic functionals. Partition density functional theory \cite{pdft} computes separate fragment
+densities coupled by a partition potential; its fragments overlap and the potential is constructed,
+where RealQM's domains are disjoint and meet at free or Pauli walls. The basin analyses also say where
+the RealQM picture is only approximate: the basins of a stdQM density are not sharp, and the exchange
+across their boundaries is the quantity the Pauli wall cost replaces.
 
 \paragraph{What remains to be shown.}
 RealQM keeps this standing only if each added rule is itself three-dimensional physics. The
@@ -1896,6 +1969,40 @@ functional theory is straying from the path toward the exact functional, \emph{S
 \bibitem{cohen} A.\ J.\ Cohen, P.\ Mori-S\'anchez and W.\ Yang, Insights into current limitations of density
 functional theory, \emph{Science} \textbf{321}, 792 (2008).
 \bibitem{burke} K.\ Burke, Perspective on density functional theory, \emph{J.\ Chem.\ Phys.}\ \textbf{136}, 150901 (2012).
+\bibitem{daudel} R.\ Daudel, H.\ Brion and S.\ Odiot, Localizability of electrons in atoms and molecules---application to the study of the notion of shell and of the nature of chemical bonds, \emph{J.\ Chem.\ Phys.}\ \textbf{23}, 2080 (1955).
+\bibitem{bader} R.\ F.\ W.\ Bader, \emph{Atoms in Molecules: A Quantum Theory} (Clarendon Press, Oxford, 1990).
+\bibitem{elf} A.\ D.\ Becke and K.\ E.\ Edgecombe, A simple measure of electron localization in atomic and molecular systems, \emph{J.\ Chem.\ Phys.}\ \textbf{92}, 5397 (1990).
+\bibitem{silvisavin} B.\ Silvi and A.\ Savin, Classification of chemical bonds based on topological analysis of electron localization functions, \emph{Nature} \textbf{371}, 683 (1994).
+\bibitem{iqa} M.\ A.\ Blanco, \'A.\ Mart\'{\i}n Pend\'as and E.\ Francisco, Interacting quantum atoms: a correlated energy decomposition scheme based on the quantum theory of atoms in molecules, \emph{J.\ Chem.\ Theory Comput.}\ \textbf{1}, 1096 (2005).
+\bibitem{ofdft} W.\ C.\ Witt, B.\ G.\ del Rio, J.\ M.\ Dieterich and E.\ A.\ Carter, Orbital-free density functional theory for materials research, \emph{J.\ Mater.\ Res.}\ \textbf{33}, 777 (2018).
+\bibitem{pdft} P.\ Elliott, K.\ Burke, M.\ H.\ Cohen and A.\ Wasserman, Partition density-functional theory, \emph{Phys.\ Rev.\ A} \textbf{82}, 024501 (2010).
+\bibitem{lewis} G.\ N.\ Lewis, The atom and the molecule, \emph{J.\ Am.\ Chem.\ Soc.}\ \textbf{38}, 762 (1916).
+\bibitem{schrodinger} E.\ Schr\"odinger, Quantisierung als Eigenwertproblem, \emph{Ann.\ Phys.}\ \textbf{384}, 361 (1926).
+\bibitem{bo} M.\ Born and R.\ Oppenheimer, Zur Quantentheorie der Molekeln, \emph{Ann.\ Phys.}\ \textbf{389}, 457 (1927).
+\bibitem{pauling} L.\ Pauling, The nature of the chemical bond. Application of results obtained from the quantum mechanics and from a theory of paramagnetic susceptibility to the structure of molecules, \emph{J.\ Am.\ Chem.\ Soc.}\ \textbf{53}, 1367 (1931).
+\bibitem{mulliken32} R.\ S.\ Mulliken, Electronic structures of polyatomic molecules and valence, \emph{Phys.\ Rev.}\ \textbf{40}, 55 (1932).
+\bibitem{huckel} E.\ H\"uckel, Quantentheoretische Beitr\"age zum Benzolproblem, \emph{Z.\ Phys.}\ \textbf{70}, 204 (1931).
+\bibitem{cizek} J.\ \v{C}\'{\i}\v{z}ek, On the correlation problem in atomic and molecular systems, \emph{J.\ Chem.\ Phys.}\ \textbf{45}, 4256 (1966).
+\bibitem{ccsdt} K.\ Raghavachari, G.\ W.\ Trucks, J.\ A.\ Pople and M.\ Head-Gordon, A fifth-order perturbation comparison of electron correlation theories, \emph{Chem.\ Phys.\ Lett.}\ \textbf{157}, 479 (1989).
+\bibitem{jamescoolidge} H.\ M.\ James and A.\ S.\ Coolidge, The ground state of the hydrogen molecule, \emph{J.\ Chem.\ Phys.}\ \textbf{1}, 825 (1933).
+\bibitem{roothaan} C.\ C.\ J.\ Roothaan, New developments in molecular orbital theory, \emph{Rev.\ Mod.\ Phys.}\ \textbf{23}, 69 (1951).
+\bibitem{boys} S.\ F.\ Boys, Electronic wave functions. I. A general method of calculation for the stationary states of any molecular system, \emph{Proc.\ R.\ Soc.\ Lond.\ A} \textbf{200}, 542 (1950).
+\bibitem{pople} J.\ A.\ Pople, Nobel lecture: Quantum chemical models, \emph{Rev.\ Mod.\ Phys.}\ \textbf{71}, 1267 (1999).
+\bibitem{kohnnobel} W.\ Kohn, Nobel lecture: Electronic structure of matter---wave functions and density functionals, \emph{Rev.\ Mod.\ Phys.}\ \textbf{71}, 1253 (1999).
+\bibitem{alphafold} J.\ Jumper \emph{et al.}, Highly accurate protein structure prediction with AlphaFold, \emph{Nature} \textbf{596}, 583 (2021).
+\bibitem{ferminet} D.\ Pfau, J.\ S.\ Spencer, A.\ G.\ D.\ G.\ Matthews and W.\ M.\ C.\ Foulkes, Ab initio solution of the many-electron Schr\"odinger equation with deep neural networks, \emph{Phys.\ Rev.\ Research} \textbf{2}, 033429 (2020).
+\bibitem{dirac29} P.\ A.\ M.\ Dirac, Quantum mechanics of many-electron systems, \emph{Proc.\ R.\ Soc.\ Lond.\ A} \textbf{123}, 714 (1929).
+\bibitem{coulson60} C.\ A.\ Coulson, Present state of molecular structure calculations, \emph{Rev.\ Mod.\ Phys.}\ \textbf{32}, 170 (1960).
+\bibitem{mulliken65} R.\ S.\ Mulliken, Molecular scientists and molecular science: some reminiscences, \emph{J.\ Chem.\ Phys.}\ \textbf{43}, S2 (1965).
+\bibitem{alphafold3} J.\ Abramson \emph{et al.}, Accurate structure prediction of biomolecular interactions with AlphaFold 3, \emph{Nature} \textbf{630}, 493 (2024).
+\bibitem{ani1} J.\ S.\ Smith, O.\ Isayev and A.\ E.\ Roitberg, ANI-1: an extensible neural network potential with DFT accuracy at force field computational cost, \emph{Chem.\ Sci.}\ \textbf{8}, 3192 (2017).
+\bibitem{omol25} D.\ S.\ Levine \emph{et al.}, The Open Molecules 2025 (OMol25) dataset, evaluations, and models, arXiv:2505.08762 (2025).
+\bibitem{macemp0} I.\ Batatia \emph{et al.}, A foundation model for atomistic materials chemistry, arXiv:2401.00096 (2023).
+\bibitem{gnome} A.\ Merchant, S.\ Batzner, S.\ S.\ Schoenholz, M.\ Aykol, G.\ Cheon and E.\ D.\ Cubuk, Scaling deep learning for materials discovery, \emph{Nature} \textbf{624}, 80 (2023).
+\bibitem{dm21} J.\ Kirkpatrick \emph{et al.}, Pushing the frontiers of density functionals by solving the fractional electron problem, \emph{Science} \textbf{374}, 1385 (2021).
+\bibitem{skala} G.\ Luise \emph{et al.}, Accurate and scalable exchange-correlation with deep learning, arXiv:2506.14665 (2025).
+\bibitem{paulinet} J.\ Hermann, Z.\ Sch\"atzle and F.\ No\'e, Deep-neural-network solution of the electronic Schr\"odinger equation, \emph{Nat.\ Chem.}\ \textbf{12}, 891 (2020).
+\bibitem{mofdft} H.\ Zhang \emph{et al.}, Overcoming the barrier of orbital-free density functional theory for molecular systems using deep learning, \emph{Nat.\ Comput.\ Sci.}\ \textbf{4}, 210 (2024).
 \end{thebibliography}
 
 \end{document}
