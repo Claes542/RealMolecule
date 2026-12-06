@@ -59,10 +59,59 @@
   if (MODE !== 'h2' && MODE !== 'h') {
     var info = document.getElementById('info');
     var el0 = q.get('el') || 'X';
-    info.innerHTML = '<div style="color:#9f9;font-weight:bold">'
-      + (MODE === 'xh' ? el0 + 'H at R = ' + (q.get('R') || '2.0') + ' a0' : MODE === 'h2o' ? 'H2O, O-H ' + (q.get('R') || '1.809') + ' a0, ' + (q.get('ang') || '104.5') + ' deg' : 'Atom ' + el0)
-      + ' &mdash; molecule.js</div>'
-      + '<div style="color:#aaa;font-size:11px;word-break:break-all">' + location.search.slice(1) + '</div>'
+    // 2026-12-06: the card names the system actually run (it said "Atom X" for every mode but xh/h2o) and spells out
+    // the settings in words; the raw query string stays available under "URL".
+    var g = function (k, d) { return q.get(k) !== null ? q.get(k) : d; };
+    var Rs = g('R', null);
+    var molName = (g('mol', '') || '').split('/').pop();
+    var TITLES = {
+      gen: (molName || 'formamide') + ' (general molecule input)',
+      cells: 'O as six cells' + (molName ? ', ' + molName : ''),
+      x: 'Atom ' + el0, xh: el0 + 'H at R = ' + (Rs || '2.0') + ' a0', xh2: el0 + 'H2' + (Rs ? ', R = ' + Rs + ' a0' : ''),
+      x2: el0 + '2 at R = ' + (Rs || '2.0') + ' a0',
+      h2o: 'H2O, O-H ' + (Rs || '1.809') + ' a0, ' + g('ang', '104.5') + ' deg', nh3: 'NH3' + (Rs ? ', N-H ' + Rs + ' a0' : ''),
+      ch4: 'CH' + g('nH', '4') + (Rs ? ', C-H ' + Rs + ' a0' : ''), c2h2: 'Ethyne C2H2', c2h4: 'Ethene C2H4', c2h6: 'Ethane C2H6',
+      alkane: 'Alkane chain, ' + g('nC', '3') + ' C', formamide: 'Formamide', fa2: 'Formamide dimer', he2: 'He2' + (Rs ? ' at R = ' + Rs + ' a0' : ''),
+      o: 'Atom O', n: 'Atom N', c: 'Atom C', o4: 'O, four-domain valence', o2t: 'O2 (triplet construction)', frag: 'Fragment' + (molName ? ' ' + molName : '')
+    };
+    var title = TITLES[MODE] || (MODE + ' (mode not described)');
+    var parts = [];
+    var add2 = function (label, txt) { if (txt) parts.push('<b>' + label + '</b> ' + txt); };
+    add2('Grid', 'h ' + g('h', '0.10') + ', box ' + g('box', '16') + ' a0' + (q.get('nmax') ? ', cap ' + q.get('nmax') + ' cells' : ''));
+    add2('V_ee', q.get('pot') === 'local' ? 'local (total potential + self boxes' + (q.get('locbox') === '1' ? ', compact' : '') + ')'
+      : q.get('pot') === 'sic' ? 'total+SIC (V_ee under-counted, not validated)' : 'direct per-domain potentials');
+    var rc = ['C', 'N', 'O', 'X'].filter(function (e) { return q.get('rc' + e); }).map(function (e) { return e + ' ' + q.get('rc' + e); });
+    add2('Inner cut-off r_c', rc.join(', ') + (q.get('inner') === '1' ? (rc.length ? '' : 'on') : ''));
+    var w = [];
+    if (+g('beta', '0') !== 0) {
+      w.push('Pauli wall cost' + (q.get('betasc') ? ' beta = sqrt(-2 eps), updated every ' + q.get('betasc') + ' steps' : ' beta ' + q.get('beta'))
+        + (q.get('betamix') ? ', damped ' + q.get('betamix') : ''));
+      if (q.get('betaiso') === '1') w.push('isotropic wall area');
+      if (q.get('betanowall') === '1') w.push('no wall force');
+      if (q.get('betahalf') === '1') w.push('half cost between pairs');
+      if (q.get('betad')) w.push('fixed per-domain beta ' + q.get('betad'));
+    } else w.push('free walls (no Pauli cost)');
+    add2('Walls', w.join('; '));
+    var pr = [];
+    if (q.get('freezeat')) pr.push('walls frozen at step ' + q.get('freezeat'));
+    if (q.get('win')) pr.push('converged when the mean E over ' + q.get('win') + ' steps moves < ' + g('conv', '?') + ' Ha');
+    else if (q.get('conv')) pr.push('converged when E moves < ' + q.get('conv') + ' Ha');
+    add2('Protocol', pr.join('; '));
+    var sp = [];
+    if (q.get('seed')) sp.push('seeded from ' + q.get('seed') + (q.get('seedmode') === 'psi' ? ' (density only)' : ' (density + walls)'));
+    sp.push('step dv ' + g('dv', 'default'));
+    if (q.get('pc')) sp.push('preconditioned, ' + q.get('pc') + ' sweeps');
+    if (q.get('pevery')) sp.push('potentials every ' + q.get('pevery') + ' steps');
+    if (q.get('jac')) sp.push(q.get('jac') + ' potential sweeps per step');
+    if (q.get('chg')) sp.push('change monitor every ' + q.get('chg') + ' steps');
+    if (q.get('stopdrho')) sp.push('stops when the density change rate < ' + q.get('stopdrho'));
+    if (q.get('normint')) sp.push('normalised every ' + q.get('normint') + ' steps');
+    add2('Speed', sp.join('; '));
+    if (q.get('extq') || q.get('extpt')) add2('External charges', q.get('extq') || 'point charges');
+    if (q.get('dump')) add2('Saved as', q.get('dump'));
+    info.innerHTML = '<div style="color:#9f9;font-weight:bold">' + title + ' &mdash; molecule.js</div>'
+      + '<div style="color:#bbb;font-size:11px;line-height:1.45">' + parts.join('<br>') + '</div>'
+      + '<details style="color:#888;font-size:10px;margin-top:4px"><summary>URL</summary><div style="word-break:break-all">' + location.search.slice(1) + '</div></details>'
       + '<div id="mon" style="margin-top:8px;color:#9f9">relaxing&hellip;</div>'
       + '<div id="tab" style="margin-top:8px;color:#9c9;font-size:11px"></div>';
   }
@@ -1270,6 +1319,14 @@
   // refreshed every N steps (molecule.js USER_BETA_SC). Needs ?beta != 0 to switch the surface terms on.
   if (q.get('betasc')) window.USER_BETA_SC = parseInt(q.get('betasc'));
   if (q.get('betamix')) window.USER_BETA_SC_MIX = parseFloat(q.get('betamix'));   // 2026-12-04: damped betasc update
+  if (q.get('chg')) window.USER_CHG_EVERY = parseInt(q.get('chg'));
+  // 2026-12-06: PRECONDITIONED density update (molecule.js USER_PC): ?pc=K Chebyshev sweeps of M = 1 - dt/2 Lap on the
+  // shifted residual -dt (H - sigma) psi; sigma per domain driven by the norm growth (?pcgamma, ?pcsig0). Use with ?dv > 1/6.
+  if (q.get('pc')) window.USER_PC = parseInt(q.get('pc'));
+  if (q.get('stopdrho')) { window.USER_STOP_DRHO = parseFloat(q.get('stopdrho')); if (!q.get('chg')) window.USER_CHG_EVERY = 100; }   // 2026-12-06: stop on the density change rate
+  if (q.get('normint')) window.USER_NORM_INTERVAL = parseInt(q.get('normint'));   // 2026-12-06: normalise every k steps (default 20)
+  if (q.get('pcgamma')) window.USER_PC_GAMMA = parseFloat(q.get('pcgamma'));
+  if (q.get('pcsig0')) window.USER_PC_SIGMA0 = parseFloat(q.get('pcsig0'));   // 2026-12-06: relative-change monitor (drho, dlab, dbeta, dE)
   // ?snode=1 (2026-11-24): s-NODE -- the l=0 area-mean of each domain's u over its shell on the r_c sphere is projected to
   // zero at every normalisation (2s orthogonality to a frozen 1s^2; set rcX = the 2s node radius). ?fzeta=&fzval=: frozen
   // hydrogenic 1s^2 screening added to K of every r_c entry (zeta; zval = valence charge of the atom). See molecule.js.
@@ -1314,7 +1371,80 @@
   // speed: ?pevery=k solves the per-electron potentials every k steps; ?cheb=1 Chebyshev, ?lobpcg=1 LOBPCG inner solver
   if (q.get('pevery')) window.USER_POT_EVERY = parseInt(q.get('pevery'));
   if (q.get('cheb') === '1') window.USER_CHEB = true;
+  // ?dv= (2026-12-05): imaginary-time step factor, dt = dv*h^2 (molecule.js default 0.12; explicit limit ~0.33 for KIN 0.5)
+  if (q.get('dv')) window.USER_DV = parseFloat(q.get('dv'));
   if (q.get('lobpcg') === '1') window.USER_LOBPCG = true;
+  // ?seed=NAME (2026-12-06): COARSE-TO-FINE. Start from the converged state of a run on a coarser grid (same molecule,
+  // same construction), dumped with ?dump=NAME and copied to runs_cc/seeds/NAME.{meta,psi,lab}. Per fine cell: label of
+  // the NEAREST coarse cell; psi trilinear over the coarse corners that carry THAT label only (no mixing across walls);
+  // then each domain scaled to its electron count. The grids are matched through the nuclear positions (meta atoms vs
+  // nucPos, in cell units), so a different box or half-cell offset is handled; every entry must map within 0.01 cells.
+  if (q.get('seed')) {
+    var SEEDN = q.get('seed'), SEEDB = 'runs_cc/seeds/' + encodeURIComponent(SEEDN);
+    window.SEED_PROMISE = Promise.all([
+      fetch(SEEDB + '.meta').then(function (r) { if (!r.ok) throw new Error('seed meta ' + r.status); return r.json(); }),
+      fetch(SEEDB + '.psi').then(function (r) { if (!r.ok) throw new Error('seed psi ' + r.status); return r.arrayBuffer(); }),
+      fetch(SEEDB + '.lab').then(function (r) { if (!r.ok) throw new Error('seed lab ' + r.status); return r.arrayBuffer(); })
+    ]).then(function (a) {
+      var M = a[0], PC = new Float32Array(a[1]), LC = new Uint32Array(a[2]), Sc = M.NN + 1;
+      // the self-consistent wall beta of the coarse run (per domain) starts the fine run, unless ?betad= gives one
+      if (M.betaD && M.betaD.length && !q.get('betad')) window.USER_BETA_D = M.betaD.map(function (v) { return v === null ? undefined : v; });
+      if (PC.length !== Sc * Sc * Sc || LC.length !== PC.length) throw new Error('seed: arrays ' + PC.length + ' vs S^3 ' + Sc * Sc * Sc);
+      // ?seedmode=psi: density only. The solver keeps its default labels (walls start where an unseeded run starts them);
+      // psi = trilinear over ALL eight coarse corners, then each default domain scaled to its electron count.
+      if (q.get('seedmode') === 'psi') {
+        window.CUSTOM_PSI_SEED = function (S, hG, lab, NE) {
+          var P = atoms.map(function (a) { return [a.i, a.j === undefined ? N2 : a.j, a.k === undefined ? N2 : a.k]; });
+          var r = hG / M.h, o = [M.atoms[0].i - r * P[0][0], M.atoms[0].j - r * P[0][1], M.atoms[0].k - r * P[0][2]], worst = 0;
+          M.atoms.forEach(function (A, n) { if (!A.el && !A.Znuc && !A.Z) return;
+            worst = Math.max(worst, Math.abs(o[0] + r * P[n][0] - A.i), Math.abs(o[1] + r * P[n][1] - A.j), Math.abs(o[2] + r * P[n][2] - A.k)); });
+          if (worst > 0.01) throw new Error('seed: nuclei do not map, worst ' + worst.toFixed(4) + ' coarse cells');
+          var u = new Float32Array(S * S * S), nrm = {}, S2c = Sc * Sc, dV = hG * hG * hG;
+          var cl = function (v) { return v < 0 ? 0 : v > Sc - 1 ? Sc - 1 : v; };
+          for (var i = 0; i < S; i++) { var x = cl(o[0] + r * i), i0 = Math.min(Math.floor(x), Sc - 2), fx = x - i0;
+            for (var j = 0; j < S; j++) { var y = cl(o[1] + r * j), j0 = Math.min(Math.floor(y), Sc - 2), fy = y - j0;
+              for (var k = 0; k < S; k++) { var zz = cl(o[2] + r * k), k0 = Math.min(Math.floor(zz), Sc - 2), fz = zz - k0, sv = 0;
+                for (var c = 0; c < 8; c++) { var di = c >> 2, dj = (c >> 1) & 1, dk = c & 1;
+                  sv += (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) * (dk ? fz : 1 - fz) * Math.abs(PC[(i0 + di) * S2c + (j0 + dj) * Sc + (k0 + dk)]); }
+                var id = i * S * S + j * S + k, L = lab[id]; u[id] = sv; if (L < NE) nrm[L] = (nrm[L] || 0) + sv * sv * dV;
+              } } }
+          for (var n = 0; n < u.length; n++) { var L2 = lab[n]; if (L2 < NE && nrm[L2] > 0 && Z[L2] > 0) u[n] *= Math.sqrt(Z[L2] / nrm[L2]); else if (!(L2 < NE && Z[L2] > 0)) u[n] = 0; }
+          console.log('SEED (density only) from ' + SEEDN + ' on default labels, nuclei map worst ' + worst.toFixed(5) + ', norms before scaling ' + Object.keys(nrm).map(function (L) { return L + ':' + nrm[L].toFixed(3); }).join(' '));
+          return u;
+        };
+        return;
+      }
+      window.CUSTOM_INIT_FULL = function (S, hG, nucPos, NE) {
+        // positions in the page's own cell units on BOTH sides (the coarse meta was written from this list), same fallback
+        var P = atoms.map(function (a) { return [a.i, a.j === undefined ? N2 : a.j, a.k === undefined ? N2 : a.k]; });
+        if (M.atoms.length !== P.length) throw new Error('seed: ' + M.atoms.length + ' entries in seed, ' + P.length + ' here');
+        var r = hG / M.h, o = [M.atoms[0].i - r * P[0][0], M.atoms[0].j - r * P[0][1], M.atoms[0].k - r * P[0][2]], worst = 0;
+        M.atoms.forEach(function (A, n) {
+          if (!A.el && !A.Znuc && !A.Z) return;   // padding entries (no nucleus) sit at the default centre: no position to match
+          worst = Math.max(worst, Math.abs(o[0] + r * P[n][0] - A.i), Math.abs(o[1] + r * P[n][1] - A.j), Math.abs(o[2] + r * P[n][2] - A.k));
+          if (A.Z !== Z[n]) throw new Error('seed: entry ' + n + ' Z ' + A.Z + ' vs ' + Z[n]);
+        });
+        if (worst > 0.01) throw new Error('seed: nuclei do not map, worst ' + worst.toFixed(4) + ' coarse cells');
+        var u = new Float32Array(S * S * S), l = new Uint32Array(S * S * S), nrm = {}, S2c = Sc * Sc, dV = hG * hG * hG;
+        var cl = function (v) { return v < 0 ? 0 : v > Sc - 1 ? Sc - 1 : v; };
+        for (var i = 0; i < S; i++) { var x = cl(o[0] + r * i), i0 = Math.min(Math.floor(x), Sc - 2), fx = x - i0;
+          for (var j = 0; j < S; j++) { var y = cl(o[1] + r * j), j0 = Math.min(Math.floor(y), Sc - 2), fy = y - j0;
+            for (var k = 0; k < S; k++) { var zz = cl(o[2] + r * k), k0 = Math.min(Math.floor(zz), Sc - 2), fz = zz - k0;
+              var lab = LC[Math.round(x) * S2c + Math.round(y) * Sc + Math.round(zz)], sw = 0, sv = 0;
+              for (var c = 0; c < 8; c++) {
+                var di = c >> 2, dj = (c >> 1) & 1, dk = c & 1, p = (i0 + di) * S2c + (j0 + dj) * Sc + (k0 + dk);
+                if (LC[p] !== lab) continue;
+                var w = (di ? fx : 1 - fx) * (dj ? fy : 1 - fy) * (dk ? fz : 1 - fz); sw += w; sv += w * PC[p];
+              }
+              var id = i * S * S + j * S + k, v = sw > 1e-12 ? sv / sw : 0;
+              l[id] = lab; u[id] = v; if (lab < NE) nrm[lab] = (nrm[lab] || 0) + v * v * dV;
+            } } }
+        for (var n = 0; n < u.length; n++) { var L = l[n]; if (L < NE && nrm[L] > 0 && Z[L] > 0) u[n] *= Math.sqrt(Z[L] / nrm[L]); }
+        console.log('SEED init from ' + SEEDN + ' (h ' + M.h + ' -> ' + hG.toFixed(4) + ', nuclei map worst ' + worst.toFixed(5) + ' coarse cells, seed E ' + Number(M.E).toFixed(5) + ') norms before scaling ' + Object.keys(nrm).map(function (L) { return L + ':' + nrm[L].toFixed(3); }).join(' '));
+        return { u: u, l: l };
+      };
+    });
+  }
   // ?win=W -> windowed-mean convergence over W steps (molecule.js CONVERGENCE_WINDOW); needed with a free boundary
   if (q.get('win')) window.CONVERGENCE_WINDOW = parseInt(q.get('win'));
   // ?weak=n -> molecule.js weak interface (mol_fast's w u^2 update, per-electron fields), n smoothing passes of w
@@ -1371,7 +1501,7 @@
     // A lone atom has no R, beta or curvature, so those are left out of its key entirely.
     var FIXED = q.get('fixed') ? 1 : 0;
     var JAC = parseInt(q.get('jac') || '10');
-    var cfg = (q.get('pot') === 'sic' ? '' : q.get('pot') === 'local' ? '_pl' + (q.get('lself') === '0' ? 'n' : '') + (q.get('locbox') === '1' ? 'c' + (q.get('locrhocut') || '1e-6') : '') : '_pd') + '_h' + h.toFixed(3) + '_j' + JAC + '_x' + BOX.toFixed(1) + '_f' + FIXED + (q.get('weak') ? '_w' + q.get('weak') : '') + (q.get('inner') ? '_i' : '') + (q.get('Hbare') === '1' ? '_Hb0' : '') + (q.get('bpair') === '1' ? '_bp' : '') + (q.get('betainter') === '1' ? '_bI' : '') + (q.get('betaiso') === '1' ? '_bIso' : '') + (q.get('betacore') === '1' ? '_bCore' : q.get('betacore') === '2' ? '_bCoreAll' : '') + (q.get('betad') ? '_bD' + q.get('betad').replace(/,/g, '-') : '') + (q.get('betanowall') === '1' ? '_bNW' : '') + (q.get('betawkb') === '1' ? '_bWKB' : '') + (q.get('betahalf') === '1' ? '_bHalf' : '') + (q.get('betabond') === '1' ? '_bBond' + (q.get('betabondf') || '0.5') : '') + (q.get('betanolp') === '1' ? '_bNoLP' + (q.get('betabondf') || '0.5') : '') + (q.get('betacx') ? '_bCX' + q.get('betacx') : '') + (q.get('betapf') ? '_bPF' + q.get('betapf') : '') + (q.get('freezeat') ? '_frz' + q.get('freezeat') : '') + (q.get('vlag') === '1' ? '_vlag' : '') + (q.get('shiftmol') ? '_shm' + q.get('shiftmol') + 'k' + (q.get('shiftk') || '1') : '') + (q.get('betasc') ? '_bSC' + q.get('betasc') : '') + (q.get('betamix') ? '_bmix' + q.get('betamix') : '') + (q.get('extq') ? '_xq' + q.get('extq').replace(/[^A-Za-z0-9]/g, '') : '') + (q.get('extpt') ? '_xpt' : '') + (q.get('snode') === '1' ? '_sn' : '') + (q.get('vpauli') === '1' ? '_vp' : '') + (q.get('fzeta') ? '_fz' + q.get('fzeta') : '') + (q.get('coreedge') ? '_ce' + q.get('coreedge') : '') + (q.get('nH') ? '_nH' + q.get('nH') : '') + (q.get('clp') === '1' ? '_clp' : '') + (q.get('cone') ? '_cone' + q.get('cone') : '') + (C2H !== null ? '_c2h' + C2H + 'n' + (q.get('nval') || '1') + 'u' + (q.get('unlock') || 'fix') : '');
+    var cfg = (q.get('pot') === 'sic' ? '' : q.get('pot') === 'local' ? '_pl' + (q.get('lself') === '0' ? 'n' : '') + (q.get('locbox') === '1' ? 'c' + (q.get('locrhocut') || '1e-6') : '') : '_pd') + '_h' + h.toFixed(3) + '_j' + JAC + '_x' + BOX.toFixed(1) + '_f' + FIXED + (q.get('weak') ? '_w' + q.get('weak') : '') + (q.get('inner') ? '_i' : '') + (q.get('Hbare') === '1' ? '_Hb0' : '') + (q.get('bpair') === '1' ? '_bp' : '') + (q.get('betainter') === '1' ? '_bI' : '') + (q.get('betaiso') === '1' ? '_bIso' : '') + (q.get('betacore') === '1' ? '_bCore' : q.get('betacore') === '2' ? '_bCoreAll' : '') + (q.get('betad') ? '_bD' + q.get('betad').replace(/,/g, '-') : '') + (q.get('betanowall') === '1' ? '_bNW' : '') + (q.get('betawkb') === '1' ? '_bWKB' : '') + (q.get('betahalf') === '1' ? '_bHalf' : '') + (q.get('betabond') === '1' ? '_bBond' + (q.get('betabondf') || '0.5') : '') + (q.get('betanolp') === '1' ? '_bNoLP' + (q.get('betabondf') || '0.5') : '') + (q.get('betacx') ? '_bCX' + q.get('betacx') : '') + (q.get('betapf') ? '_bPF' + q.get('betapf') : '') + (q.get('freezeat') ? '_frz' + q.get('freezeat') : '') + (q.get('vlag') === '1' ? '_vlag' : '') + (q.get('shiftmol') ? '_shm' + q.get('shiftmol') + 'k' + (q.get('shiftk') || '1') : '') + (q.get('betasc') ? '_bSC' + q.get('betasc') : '') + (q.get('betamix') ? '_bmix' + q.get('betamix') : '') + (q.get('extq') ? '_xq' + q.get('extq').replace(/[^A-Za-z0-9]/g, '') : '') + (q.get('extpt') ? '_xpt' : '') + (q.get('dv') ? '_dv' + q.get('dv') : '') + (q.get('pc') ? '_pc' + q.get('pc') : '') + (q.get('normint') ? '_ni' + q.get('normint') : '') + (q.get('cheb') === '1' ? '_cheb' : '') + (q.get('lobpcg') === '1' ? '_lobpcg' : '') + (q.get('snode') === '1' ? '_sn' : '') + (q.get('vpauli') === '1' ? '_vp' : '') + (q.get('fzeta') ? '_fz' + q.get('fzeta') : '') + (q.get('coreedge') ? '_ce' + q.get('coreedge') : '') + (q.get('nH') ? '_nH' + q.get('nH') : '') + (q.get('clp') === '1' ? '_clp' : '') + (q.get('cone') ? '_cone' + q.get('cone') : '') + (C2H !== null ? '_c2h' + C2H + 'n' + (q.get('nval') || '1') + 'u' + (q.get('unlock') || 'fix') : '');
     cfg += (MODE === 'he2' ? '_He2' : '') + ((MODE === 'o4' || MODE === 'o2t') ? '_O4t_rc' + RCX : '') + ((MODE === 'c2h4' || MODE === 'c2h2') ? '_' + MODE.toUpperCase() + '_CC' + (q.get('CC') || (MODE === 'c2h4' ? '2.530' : '2.273')) + (q.get('hch') ? '_hch' + q.get('hch') : '') + (q.get('twist') ? '_tw' + q.get('twist') : '') + (q.get('ccpair') === '1' ? '_ccp' : '') + '_rc' + RCX : '') + (MODE === 'alkane' ? '_alk' + (q.get('nC') || '3') + '_CC' + (q.get('CC') || '2.901') + (q.get('ccc') ? '_ccc' + q.get('ccc') + (q.get('follow') === '1' ? 'f' : '') : '') + '_rc' + RCX : '') + (MODE === 'frag' ? '_frag_' + (q.get('frag') || 'methanol') + (q.get('ROO') ? '_ROO' + q.get('ROO') : '') + (q.get('RCC') && MODE === 'frag' ? '_RCC' + q.get('RCC') : '') + (q.get('RFF') ? '_RFF' + q.get('RFF') : '') + (q.get('rcF') ? '_rcF' + q.get('rcF') : '') + (q.get('RO2') ? '_RO2' + q.get('RO2') : '') + (q.get('rcO') && MODE === 'frag' ? '_rcO' + q.get('rcO') : '') + (q.get('o2singlet') === '1' ? '_S' : '') : '') + (MODE === 'fa2' ? '_FA' + (q.get('form') || '1') + (q.get('freelp') === '1' ? 'flp' + (q.get('rel') || '500') : '') + '_tw' + (q.get('twist') || '0') + '_rc' + (q.get('rcC') || '1.0') + ',' + (q.get('rcO') || '0.71') + ',' + (q.get('rcN') || '0.82') : '') + (MODE === 'formamide' ? '_HCONH2_rc' + (q.get('rcC') || '1.0') + ',' + (q.get('rcO') || '0.71') + ',' + (q.get('rcN') || '0.81') : '') + (MODE === 'c2h6' ? '_C2H6_CC' + (q.get('CC') || '2.901') + '_rc' + RCX + (q.get('half') === '1' ? '_half' : '') + (q.get('ccpair') === '1' ? '_ccp' : '') + (q.get('c4hom') === '1' ? '_C4hom' : '') + (q.get('noH') === '1' ? '_noH' : '') : '') + (q.get('rsing') ? '_s' + q.get('rsing') : '') + ((MODE === 'c' || MODE === 'ch4') ? (q.get('c4hom') === '1' ? '_C4hom' : q.get('c4pair') === '1' ? '_C4pair' : q.get('alpha') ? '_C4free_a' + q.get('alpha') : q.get('planar') === '1' ? '_C4quad' : q.get('c2hom') === '1' ? '_C2hom' : q.get('c2split') === '1' ? '_C2split' : '_C4tet') + '_rc' + RCX : '') + ((MODE === 'n' || MODE === 'nh3') ? (q.get('n5') === '1' ? (q.get('nh4') === '1' ? '_NH4p' + (q.get('R4') || '1.946') : '_N5tet') : '_N3w') + '_rc' + RCX + '_a' + (q.get('ang') || '106.7') : '') + ((MODE === 'o' || MODE === 'h2o') ? (q.get('o3') === '1' ? '_O3w' + (q.get('relO') ? 'r' + q.get('relO') : '') : q.get('c2v') === '1' ? '_O6c2v_lp' + (q.get('lpang') || '109.47') : '_O6tet') + (q.get('half') === '1' ? '_half' : '') + '_rc' + RCX + '_a' + (q.get('ang') || '104.5') : '') + ((MODE === 'x' || MODE === 'xh' || MODE === 'xh2' || MODE === 'x2') ? '_' + ELX + ZX + 'rc' + RCX + (BB.length >= 2 ? '_bb' + BB.join('') : '') : '') + (q.get('bbax') ? '_bbax' + q.get('bbax') : '') + (q.get('relbb') === '1' ? '_relbb' + (q.get('rel') || '500') : '') + (q.get('ZnX') ? '_Zn' + q.get('ZnX') : '') + (q.get('ZH') ? '_ZH' + q.get('ZH') : '') + (q.get('val') === '1' ? '_val' : '') + (q.get('core2') === '1' ? '_c2r' + (q.get('rel') || '500') + (q.get('coreax') || '') : '') + (q.get('pairH') === '1' ? '_pH' + (q.get('relH') || 'fix') + (q.get('pairax') || '') : '') + (q.get('hback') === '1' ? '_hb' + (q.get('relHb') || 'fix') : '') + (XPL !== null ? '_xp' + XPL + (q.get('relX') ? 'r' + q.get('relX') : '') : '');
     if (MODE === 'cells') cfg += '_CELLS_' + (q.get('mol') || 'O') + '_rcO' + (q.get('rcO') || '0.71') + (q.get('R') ? '_R' + q.get('R') : '') + (q.get('bq') ? '_bq' + q.get('bq') : '') + (q.get('wmol') ? '_' + q.get('wmol') : '') + (q.get('lay') ? '_lay' + q.get('lay') + (q.get('ld') || '10') : '') + (q.get('bsplit') === '1' ? '_bspl' : '') + (q.get('lp2') === '1' ? '_lp2' : '') + (q.get('rcN') ? '_rcN' + q.get('rcN') : '') + (q.get('rcfree') === '1' ? '_rcfree_g' + parseFloat(q.get('rcgain') || '0.01') + '_e' + (q.get('rcevery') || '100') + '_f' + (q.get('rcfrom') || '500') : '') + (q.get('wabs') === '1' ? '_wabs' : '') + (q.get('freesec') === '1' ? '_fsec' + (q.get('rel') || '500') : '');
     if (MODE === 'gen') cfg += '_GEN_' + (q.get('mol') || 'formamide') + '_' + (q.get('conj') || 'planar') + (q.get('freelp') === '1' ? '_flp' + (q.get('rel') || '500') : '') + (q.get('freesec') === '1' ? '_fsec' + (q.get('rel') || '500') : '') + (q.get('amideN') ? '_aN' + q.get('amideN') : '') + (q.get('sp2') ? '_sp2' + q.get('sp2') : '') + (q.get('hsplit') === '1' ? '_hsplit' + (q.get('hq') ? 'q' + q.get('hq') : '') : '') + ['C', 'N', 'O'].map(function (e) { return q.get('rc' + e) ? '_rc' + e + q.get('rc' + e) : ''; }).join('');
@@ -1425,6 +1555,7 @@
     if (q.get('dump') && window.dumpState) {
       var DU = 'http://127.0.0.1:' + (q.get('dumpport') || '8767') + '/dump?name=' + encodeURIComponent(q.get('dump'));
       var meta = { NN: gridN, h: h, box: BOX, E: Number(E), T: Number(E_T), VeK: Number(E_eK), Vee: Number(E_ee), VKK: Number(E_KK),
+                   betaD: (window.USER_BETA_D || []).map(function (v) { return (v === undefined || v === null) ? null : Number(v); }),   // 2026-12-06: for ?seed=
                    atoms: atoms.map(function (a, n) { return { i: a.i, j: a.j === undefined ? N2 : a.j, k: a.k === undefined ? N2 : a.k,
                      Z: Z[n], Znuc: Znuc[n], rc: RC[n], el: a.el }; }) };
       return fetch(DU + '&part=meta', { method: 'POST', body: JSON.stringify(meta) })
@@ -1633,7 +1764,9 @@ s.onload = function() {
   p.src = 'https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js';
   document.body.appendChild(p);
 };
-document.body.appendChild(s);
+// ?seed= (coarse-to-fine): the solver starts only once the coarse state is loaded
+(window.SEED_PROMISE || Promise.resolve()).then(function () { document.body.appendChild(s); },
+  function (e) { console.log('SEED failed: ' + e); });
 </script>
 <script src="boundary3d.js"></script>
 </body></html>

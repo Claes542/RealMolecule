@@ -80,6 +80,24 @@ reaches but how much of it has moved from carbon toward its neighbours.
 These numbers replace the dipoles of polar groups given earlier in Chapter~\ref{ch:hydrides}, which came from
 other constructions (formamide $1.90$\,D with the nitrogen $\pi$ lone pair in the core).
 
+\paragraph{Sulfur.} Sulfur, which enters cysteine and methionine, has a $+6$ kernel over a $1s^22s^22p^6$ core and
+the core radius $r_S = 0.888\,a_0$ from the same rule as carbon, nitrogen and oxygen: the core--valence wall of the
+one-dimensional RealQM atom. Nothing is fitted. Against CCSD:
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+molecule & dipole RealQM (D) & dipole CCSD (D) & surface corr. & slope \\
+\midrule
+H$_2$S & $4.548$ & $0.994$ & $0.801$ & $2.53$ \\
+methanethiol & $4.601$ & $1.550$ & $0.844$ & $2.25$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The pattern is right and the charge reaches as far as in CCSD ($7.58$ against $7.66$ electrons beyond $1\,a_0$ of S in
+H$_2$S), but the size is $2.3$ to $2.5$ times too large: the same kind of shortfall as for carbon bonded to nitrogen
+or oxygen, and a larger one.
+
 \section{The shortfall located}\label{sec:tp-shortfall}
 
 Each test below removes one explanation of the overshoot.
@@ -111,14 +129,63 @@ On a grid of $300^3$ cells ($h = 0.115\,a_0$, box $34.5\,a_0$) the direct repuls
 needs about $40$\,GB and does not fit on one GPU. A second path keeps one grid for the total potential and subtracts
 each domain's own potential on a box around it. It agrees with the direct path on formaldehyde (energy within
 $0.7$\,m$E_h$, dipole within $0.2\%$, the same surface correlation and slope) and on $N$-methylacetamide (dipole within
-$0.4\%$). Boxes sized by where each domain's density is appreciable, rather than by its whole region, are being
-checked on the same two molecules; chignolin follows on that path.
+$0.4\%$). Boxes cut where a domain's density falls below $10^{-6}$ keep that agreement: formaldehyde $4.515$ against
+$4.523$\,D with the same correlation and slope, $N$-methylacetamide $8.196$ against $8.223$\,D.
 
-Two questions will be answered: whether the shape of the surface potential holds at protein size, and whether the
-size factor carries over unchanged from $N$-methylacetamide. A protein potential of the right shape and a known,
-uniform scale would already show which faces of a protein attract a charged or polar partner; ranking binding sites
-by strength would need the scale removed at its source. Trp-cage~\cite{Neidigh02} and the villin
-headpiece~\cite{Kubelka06} are next; villin may need a finer grid than $300^3$ allows.
+\subsection{Taken apart}
+A whole-protein run takes many hours, and the surface test does not need one. Each residue becomes a
+fragment~\cite{Zhang03mfcc}: the residue with caps cut from its neighbours (C, O and C$_\alpha$ of the residue before,
+N and the carbons of the one after), the cut bonds closed with hydrogens. The overlapping caps are subtracted as small
+$N$-methylacetamide-like pieces, so a property of the whole is the sum over fragments minus the sum over caps. The rest
+of the protein can enter each piece as point charges. Every piece fits the direct path at $h = 0.1$, and a larger
+protein means more pieces, not a larger grid.
+
+The first two chignolin pieces, each against Hartree--Fock of the same piece:
+\begin{center}
+\small
+\begin{tabular}{lccccc}
+\toprule
+piece & atoms & charge & dipole RealQM / HF (D) & surface corr. & slope \\
+\midrule
+Gly1 (N-terminus) & $15$ & $+1$ & $38.61 / 37.46$ & $0.915$ & $1.16$ \\
+Gly10 (C-terminus) & $14$ & $-1$ & $45.21 / 39.89$ & $0.950$ & $1.39$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The pattern holds at fragment size. The dipoles of charged pieces depend on the origin and are given only for
+comparison. The slopes are below $N$-methylacetamide's $1.74$, but the net charge shapes these potentials and the
+reference is Hartree--Fock, so the size factor of the neutral backbone at protein size is not yet measured.
+
+\subsection{A binding pocket}
+The streptavidin--biotin complex (PDB 1STP~\cite{Weber89}) tests a binding site. The tetramer, $6976$ atoms with
+hydrogens and net charge $-8$, carries AMBER charges from PDB2PQR~\cite{Dolinsky04}. The pocket is every residue within
+$4$\,\AA\ of biotin: seventeen residues, among them Trp120 of a neighbouring subunit, giving seventeen fragments and two
+caps, each embedded in the charges of all other atoms. The potential is taken at $790$ points on biotin's van der
+Waals surface, the potential the ligand sees.
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+method & mean ($E_h$) & max ($E_h$) & corr.\ vs $\omega$B97X & slope \\
+\midrule
+$\omega$B97X/def2-TZVP & $-0.1554$ & $+0.3951$ & $1$ & $1$ \\
+HF/6-31G* & $-0.1556$ & $+0.3965$ & $0.998$ & $1.05$ \\
+AMBER point charges & $-0.1497$ & $+0.1774$ & $0.952$ & $0.95$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+The two quantum references agree closely. Point charges get the pattern but reach less than half of the strongest
+positive potential, $+0.18$ against $+0.40\,E_h$. That is the bar for RealQM in a pocket: reach the point charges'
+correlation, and do better where they fall short. The RealQM run of the nineteen pieces is next; Trp-cage~\cite{Neidigh02}
+and the villin headpiece~\cite{Kubelka06} follow.
+
+\subsection{Cost}
+Formaldehyde takes about $17$ minutes at $h = 0.1$ and a fifteen-atom fragment about an hour, where density
+functional theory does the alanine dipeptide in $18$ seconds. A larger imaginary-time step diverges beyond
+$0.16\,h^2$; Chebyshev acceleration takes as many steps as the plain iteration; LOBPCG costs about twenty times more per
+step. The number of steps is set by the protocol, not by the relaxation rate. The next step is coarse-to-fine:
+converge on a grid twice as coarse, where steps are four times longer and cells eight times fewer, and finish on the
+fine one.
 
 \section{A folding question the model can answer}\label{sec:tp-decoys}
 

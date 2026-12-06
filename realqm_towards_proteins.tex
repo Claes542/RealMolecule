@@ -13,7 +13,7 @@
 \author[1]{Claes Johnson}
 \affil[1]{KTH Royal Institute of Technology, Stockholm, Sweden \\
 \texttt{claesjohnson@gmail.com}}
-\date{Version of 5 December 2026. A working outline, updated as the runs come in. \\[0.4em]
+\date{Version of 6 December 2026. A working outline, updated as the runs come in. \\[0.4em]
 \small\textit{Mathematical formulation by the author; implementation and numerical} \\
 \small\textit{experiments developed with AI assistance (Claude, Anthropic).}}
 
@@ -30,18 +30,23 @@ and ligands. On eight small molecules, compared with CCSD, the shape of the surf
 (correlation $0.84$--$0.97$) in all but methane; its size is $11$--$22\%$ low for water and ammonia and about
 $1.7\times$ too large wherever carbon bonds to nitrogen or oxygen. That shortfall is mesh-stable and has been
 located by a series of tests, though not yet explained. A one-grid repulsion path, validated against the direct
-path, carries the model to a ten-residue protein (chignolin, 138 atoms) on a single GPU; that run and its
-comparison with HF/6-31G* are in progress.
+path, carries the model to protein size. Proteins are taken piece by piece: capped one-residue fragments (MFCC), each
+in the point charges of the rest. The first two chignolin fragments, compared with HF/6-31G* of the same piece, have
+surface correlations $0.915$ and $0.950$. Sulfur, with nothing fitted, gives the right pattern ($0.80$--$0.84$) and
+a size $2.3$--$2.5\times$ too large. A binding-pocket test (streptavidin--biotin) is set up with its references; the
+RealQM side is the next run.
 \end{abstract}
 
 \section*{Status}
 \begin{itemize}
 \item \textbf{Settled:} the pair-rule construction with Pauli walls; fixed sectors; the surface test against CCSD
   and HF; eight small molecules at $h=0.1$, mesh-checked at $h=0.07$; a repulsion path that needs one grid instead of
-  one per domain, validated on formaldehyde and $N$-methylacetamide (NMA).
-\item \textbf{Running:} the carbon core-radius scan; compact self-boxes for the one-grid path; chignolin at $300^3$.
+  one per domain, with compact self-boxes, validated on formaldehyde and $N$-methylacetamide (NMA); the carbon
+  core-radius scan; sulfur (H$_2$S, methanethiol); protein fragments with point-charge embedding.
+\item \textbf{Done in part:} chignolin fragments, two of nineteen pieces; the streptavidin--biotin pocket, references
+  only.
 \item \textbf{Open:} why molecules with C bonded to N or O come out about $1.7\times$ too polar; the methane
-  pattern; Trp-cage and villin.
+  pattern; the RealQM pocket run; speed; Trp-cage and villin.
 \end{itemize}
 
 \section{Introduction}
@@ -90,10 +95,23 @@ Direct: one potential grid per domain & $369\times300^3\times4$\,B $\approx 40$\
   Accurate; out of memory beyond small molecules \\
 One grid: total potential minus each domain's self-potential on a local box & One grid ($108$\,MB) plus the boxes &
   Matches direct: formaldehyde $E$ within $0.7$\,mHa, dipole $0.2\%$; NMA dipole $0.4\%$, $E$ $29$\,mHa \\
+One grid with compact boxes: each box cut where the domain's density falls below $10^{-6}$ & smaller boxes &
+  Formaldehyde $4.515$ vs $4.523$\,D, surface corr $0.955$ vs $0.956$, slope $1.82$; NMA $8.196$ vs $8.223$\,D,
+  corr $0.837$, slope $1.74$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 Every number is preceded by a step ladder and a mesh ladder ($h=0.1$ and $0.07$).
+
+\paragraph{Cost.} Formaldehyde takes $1028$\,s at $h=0.1$, about $16{,}000$ imaginary-time steps; a peptide
+fragment of fifteen atoms takes about an hour. Density functional theory (\,$\omega$B97X/def2-TZVP) does the alanine
+dipeptide in $18$\,s on the same laptop. Three accelerations already in the code were tested on formaldehyde
+against the reference run. A larger step works only up to $0.16\,h^2$ (from $0.12\,h^2$); from $0.20\,h^2$ the
+iteration diverges, and at $0.16\,h^2$ the run stops with the energy $51$\,mHa high although dipole and surface
+pattern agree. Chebyshev acceleration takes the same number of steps ($1108$\,s; $E$ $-22.34290$, $4.524$\,D, corr
+$0.957$, slope $1.82$). LOBPCG costs about twenty times more per step and is not usable as implemented. The number of
+steps is set by the protocol (walls frozen at step $10{,}000$, then a $2000$-step window), not by the relaxation
+rate. The next step is coarse-to-fine: converge at $h=0.2$ and finish at $h=0.1$.
 
 \section{Yardstick and tests}
 The test compares surface potentials, not energies.
@@ -148,6 +166,25 @@ At $h=0.07$ formaldehyde gives $4.585$\,D and methanol $3.082$\,D, so the C--N/O
 beyond 1 bohr of the heavy atoms agree with CCSD to within about $4\%$ in every molecule: the charge is at the right
 distance, but too much of it has moved from carbon toward its neighbours.
 
+\paragraph{Sulfur.} Sulfur enters cysteine and methionine. Its kernel is $+6$ over a $1s^22s^22p^6$ core, with core
+radius $r_S=0.888$ bohr from the same rule as C, N and O (the core--valence wall of the 1D RealQM atom), and nothing
+fitted. Against CCSD/aug-cc-pVTZ:
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+Molecule & Dipole RealQM (D) & Dipole CCSD (D) & ESP corr & ESP slope \\
+\midrule
+H$_2$S & 4.548 & 0.994 & 0.801 & 2.53 \\
+Methanethiol & 4.601 & 1.550 & 0.844 & 2.25 \\
+\bottomrule
+\end{tabular}
+\caption{Sulfur, fixed sectors, full Pauli cost, $h=0.1$.}\label{tab:sulfur}
+\end{table}
+The pattern is right, the size too large by more than for C--N/O, and the charge beyond 1 bohr of S agrees with CCSD
+within $1\%$ ($7.58$ vs $7.66$ electrons in H$_2$S). Sulfur has the same kind of shortfall as the C--N/O molecules,
+and a larger one.
+
 \section{Documented shortfalls}
 Two shortfalls remain at the basic level: the C--N/O overshoot and the reversed methane pattern. Each test below
 rules out one explanation.
@@ -163,7 +200,7 @@ Half Pauli cost on all pairs & $\beta\times0.5$ & methane pattern right (corr $0
 Half cost on bond pairs only, or on C only & per-wall factor & every C--N/O molecule more polar & a bond-pair or lone-pair rule \\
 C--O wall factor & $\times0.5/\times1/\times2$ & slope $2.03/1.82/1.65$ & the C--O wall as the seat \\
 Free vs fixed sectors & walls free & free walls land in other states (methanol corr $0.007$) & comparing free-wall runs \\
-Smaller C core & $r_C$ $0.684\to0.567$ & formaldehyde slope unchanged ($1.82$); methane corr $-0.55\to-0.09$ & $r_C$ as the cause of the overshoot ($0.45$ running) \\
+Smaller C core & $r_C$ $0.684\to0.567\to0.45$ & formaldehyde slope $1.82/1.82/1.83$; methane corr $-0.55/-0.09/+0.28$, its residual dipole $0.16/0.21/0.33$\,D & $r_C$ as the cause of the overshoot \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -172,7 +209,61 @@ and its four sectors share charge. Nothing has been tuned to remove the shortfal
 
 \section{Towards proteins}
 Chignolin~\cite{chignolin} is the first protein: 10 residues (GYDPETGTWG, PDB 1UAO), 138 atoms, 572 electrons, net
-charge $-2$, 369 domains at the PDB geometry. Its reference is done: HF/6-31G*, 1200 basis functions.
+charge $-2$, 369 domains at the PDB geometry. Its reference is done: HF/6-31G*, 1200 basis functions. Run whole, it
+needs a $300^3$ grid and many hours per run. For a test of the surface potential it is taken apart instead.
+
+\subsection{Fragments}
+Each residue becomes a fragment (MFCC~\cite{mfcc}): the residue with caps cut from its neighbours (C, O and C$_\alpha$
+of residue $r-1$; N and the carbons of residue $r+1$), the cut bonds closed with hydrogens at $1.09$\,\AA. Overlapping
+caps are subtracted as $N$-methylacetamide-like pieces, so a property of the whole is the sum over fragments minus the
+sum over caps: chignolin gives ten fragments and nine caps. The rest of the protein can enter each piece as point
+charges. Each piece is small enough for the direct repulsion path at $h=0.1$, and any protein size is reached by more
+pieces, not a larger grid.
+
+Two fragments have been run, each compared with HF/6-31G* of the same piece on its own $\rho=0.001$ surface:
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+Piece & Atoms & Net charge & Dipole RealQM / HF (D) & ESP corr & ESP slope \\
+\midrule
+Gly1 (N-terminus) & 15 & $+1$ & 38.61 / 37.46 & 0.915 & 1.16 \\
+Gly10 (C-terminus) & 14 & $-1$ & 45.21 / 39.89 & 0.950 & 1.39 \\
+\bottomrule
+\end{tabular}
+\caption{Chignolin fragments against HF/6-31G*. Dipoles of charged pieces are taken about the origin of the molecule
+file and are not intrinsic; the correlation and slope are of the surface potential with its mean removed.}
+\label{tab:frag}
+\end{table}
+The pattern holds at fragment size. The slopes are lower than for NMA ($1.74$), but these are charged pieces whose
+potential is shaped by the net charge, and the reference is Hartree--Fock, not CCSD; the size factor of the neutral
+backbone is not yet measured at protein size.
+
+\subsection{A binding pocket}
+The streptavidin--biotin complex (PDB 1STP~\cite{stp}) is the test of a binding site. The tetramer (6976 atoms with
+hydrogens, net charge $-8$) carries AMBER charges from PDB2PQR~\cite{pdb2pqr}. The pocket is every residue within
+$4$\,\AA\ of biotin: seventeen residues, including Trp120 of a neighbouring subunit, giving seventeen fragments and two
+caps. Each piece is embedded in the charges of all other atoms, and the potential is evaluated at $790$ points on
+biotin's van der Waals surface, the potential the ligand sees. The references (PySCF~\cite{pyscf}, electrostatic
+embedding):
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+Method & Mean (Ha) & Max (Ha) & corr vs $\omega$B97X & slope vs $\omega$B97X \\
+\midrule
+$\omega$B97X/def2-TZVP & $-0.1554$ & $+0.3951$ & 1 & 1 \\
+HF/6-31G* & $-0.1556$ & $+0.3965$ & 0.998 & 1.05 \\
+AMBER point charges & $-0.1497$ & $+0.1774$ & 0.952 & 0.95 \\
+\bottomrule
+\end{tabular}
+\caption{Potential on the biotin surface from the pocket pieces plus the rest of the protein as point charges.}
+\label{tab:pocket}
+\end{table}
+The two quantum references agree closely. The point charges get the pattern ($0.952$) but miss the strongest positive
+region, $+0.18$ against $+0.40$\,Ha. That is the bar for RealQM: to be useful in a pocket it must at least reach the
+point charges' correlation, and its value lies where they fail. The RealQM side of the pocket, nineteen pieces, is
+the next run.
 
 \begin{table}[H]
 \centering\small
@@ -180,26 +271,24 @@ charge $-2$, 369 domains at the PDB geometry. Its reference is done: HF/6-31G*, 
 \toprule
 System & Atoms & Status \\
 \midrule
-Alanine dipeptide & 22 & geometry built; not yet run \\
-Chignolin & 138 & reference done; RealQM run queued on the one-grid path, $300^3$ \\
+Chignolin & 138 & reference done; two of nineteen pieces run \\
+Streptavidin--biotin pocket & 6976 & references done; RealQM run next \\
 Trp-cage (1L2Y)~\cite{trpcage} & about 300 & to come \\
-Villin headpiece (1YRF)~\cite{villin} & about 600 & to come; may exceed $300^3$ at $h=0.115$ \\
+Villin headpiece (1YRF)~\cite{villin} & about 600 & to come \\
 \bottomrule
 \end{tabular}
 \end{table}
-Chignolin will show whether the surface pattern holds at protein size (correlation), and whether the size factor
-carries over unchanged from NMA (slope). A protein ESP of the right shape and a known, uniform scale would already
-rank binding sites; absolute interaction energies would need the scale removed at its source.
 
 \section{Open items}
 \begin{itemize}
-\item $r_C=0.45$ result (formaldehyde, methane).
-\item Compact self-boxes validated against the direct path.
-\item Chignolin surface test against HF/6-31G*.
-\item Trp-cage in this article or the next.
+\item The RealQM run of the streptavidin--biotin pocket.
+\item The remaining chignolin pieces, and the assembled protein against HF/6-31G*.
+\item Coarse-to-fine iteration, to bring a fragment from about an hour to minutes.
+\item The C--N/O and S size factor: a rule stated in advance, tested for transfer from small molecules to fragments
+  and the pocket.
 \end{itemize}
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{99}
 \bibitem{realqm} C.\ Johnson. The RealQM programme is set out in three submitted articles:
 \emph{Quantum Mechanics as Multiphase 3D Continuum Mechanics} (RealQM), submitted to the
 \emph{Annales de la Fondation Louis de Broglie}; \emph{A 3D Multiphase Continuum Computational
@@ -218,5 +307,13 @@ submitted to \emph{Physics Essays}.
   \emph{Nat.\ Struct.\ Biol.}\ \textbf{9}, 425 (2002).
 \bibitem{villin} J.\ Kubelka, T.\ K.\ Chiu, D.\ R.\ Davies, W.\ A.\ Eaton and J.\ Hofrichter, Sub-microsecond
   protein folding, \emph{J.\ Mol.\ Biol.}\ \textbf{359}, 546 (2006).
+\bibitem{mfcc} D.\ W.\ Zhang and J.\ Z.\ H.\ Zhang, Molecular fractionation with conjugate caps for full
+quantum mechanical calculation of protein--molecule interaction energy, \emph{J.\ Chem.\ Phys.} \textbf{119}, 3599
+(2003).
+\bibitem{stp} P.\ C.\ Weber, D.\ H.\ Ohlendorf, J.\ J.\ Wendoloski and F.\ R.\ Salemme, Structural origins of
+high-affinity biotin binding to streptavidin, \emph{Science} \textbf{243}, 85 (1989).
+\bibitem{pdb2pqr} T.\ J.\ Dolinsky, J.\ E.\ Nielsen, J.\ A.\ McCammon and N.\ A.\ Baker, PDB2PQR: an automated
+pipeline for the setup of Poisson--Boltzmann electrostatics calculations, \emph{Nucleic Acids Res.} \textbf{32},
+W665 (2004).
 \end{thebibliography}
 \end{document}

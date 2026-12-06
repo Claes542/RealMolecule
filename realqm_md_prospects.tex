@@ -1,0 +1,253 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\title{Molecular Dynamics with Standard Quantum Mechanics and with RealQM: Prospects}
+\author{Claes Johnson}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Molecular dynamics moves atoms by the forces between them, one femtosecond at a time. The forces come from the
+electrons, so the question is how much of quantum mechanics a simulation can afford at every step. This note
+follows the answer from the first simulations of the 1950s to the present. Classical force fields, fitted to
+experiment and to quantum calculations, reach milliseconds and fold small proteins. Dynamics with density
+functional theory, since Car and Parrinello in 1985, computes the electrons at every step and reaches about a
+thousand atoms for tens of picoseconds, with the errors of its functional. Machine-learned potentials trained on
+density functional theory now carry its accuracy to millions of atoms and nanoseconds, and inherit its errors. In
+every case the long time scales are reached by a fitted or learned stand-in for the electrons, with standard
+quantum mechanics as the source of reference data. RealQM is set beside these: a three-dimensional many-electron
+model with no fitted parameters in its basic form, whose forces come from densities on non-overlapping domains.
+It is not yet able to run dynamics. What it lacks, what it costs today, and the routes by which it could take part
+are stated.
+\end{abstract}
+
+\section{What molecular dynamics needs}
+
+A molecular dynamics simulation integrates Newton's equations for the nuclei,
+\begin{equation}
+M_I\,\ddot{\mathbf R}_I=\mathbf F_I(\mathbf R_1,\dots,\mathbf R_M),
+\end{equation}
+with the force $\mathbf F_I$ supplied by the electrons. The time step is set by the fastest motion, the vibration
+of bonds to hydrogen, about $10$\,fs per period, so steps of $0.5$--$2$\,fs are used. The phenomena of interest
+lie far above that: conformational changes in picoseconds to nanoseconds, the folding of a small protein in
+microseconds to milliseconds, of larger ones in seconds. A nanosecond is about a million force evaluations; a
+millisecond is a billion. Whatever computes the force must therefore be very cheap, or the simulation must be
+short.
+
+The force is the gradient of the electronic ground-state energy with respect to the nuclear positions
+(Born--Oppenheimer), and by the Hellmann--Feynman theorem it is the electrostatic force of the electron density and
+the other nuclei on each nucleus, when the density is exact. The whole difficulty is to obtain the density, or the
+energy surface, accurately enough and often enough.
+
+\section{Classical molecular dynamics}
+
+The first simulations used no electrons at all. Alder and Wainwright simulated hard spheres in
+1957~\cite{alder}, Rahman liquid argon with a Lennard-Jones potential in 1964~\cite{rahman}, Stillinger and Rahman
+liquid water in 1974~\cite{stillinger}, and McCammon, Gelin and Karplus the first protein, the bovine pancreatic
+trypsin inhibitor, for $9$\,ps in 1977~\cite{mccammon}. The model was the force field: bonds and angles as
+springs, torsions as cosine series, atoms as point charges with van der Waals terms, every parameter fitted to
+experiment and to quantum calculations of small molecules. The 2013 Nobel Prize in chemistry went to Karplus,
+Levitt and Warshel for this programme, including the coupling of quantum and classical regions introduced by
+Warshel and Levitt in 1976~\cite{warshel}.
+
+With special-purpose hardware the force-field route reaches the folding time scale. Anton ran millisecond
+simulations~\cite{anton}, and Lindorff-Larsen, Piana, Dror and Shaw folded twelve small fast-folding proteins,
+among them chignolin, Trp-cage and villin, in 2011~\cite{lindorff}. The force field had first to be adjusted: the
+torsion terms were refitted until the balance of helix and sheet came out right against experiment, and results
+remain sensitive to such choices~\cite{piana}. The electrons enter only through the fitted parameters. Charges are
+fixed, so polarisation and charge transfer are absent unless added as further fitted terms, and bonds cannot break.
+
+\section{Molecular dynamics with density functional theory}
+
+In 1985 Car and Parrinello computed the electrons along with the nuclei~\cite{carparrinello}. Their method
+propagates the Kohn--Sham orbitals of density functional theory~\cite{hk,ks} as fictitious classical variables
+next to the nuclei, so that the orbitals follow the moving nuclei without a full self-consistent solution at each
+step. The alternative, Born--Oppenheimer dynamics, solves the electronic ground state at every step and is now
+equally common~\cite{marx}. Either way the force is computed from the electrons as the atoms move, so bonds can
+form and break and polarisation is automatic.
+
+The cost limits the reach. A step costs a self-consistent (or nearly self-consistent) calculation with a
+plane-wave or Gaussian basis, so typical simulations hold $100$--$1000$ atoms for $10$--$100$\,ps; nanoseconds
+need very large budgets. Within that reach the method has been the standard tool for liquid water and ice, proton
+transfer, reactions in solution and catalysis at surfaces~\cite{marx}.
+
+The accuracy is that of the functional. Water is the best-studied case~\cite{gillan}. With the common gradient
+functional PBE, liquid water is over-structured, diffuses too slowly and ice melts at about $417$\,K instead of
+$273$\,K~\cite{yoo}. Dispersion corrections, hybrid functionals with part of the exact exchange, and the quantum
+motion of the protons each move the result toward experiment, and each adds cost or a fitted term. The structural
+errors of approximate functionals, self-interaction and excessive delocalisation of charge~\cite{cohen}, appear
+in dynamics as in static calculations, most strongly where bonds stretch and charge moves, which are the events
+the method was meant for.
+
+\section{Learned potentials}
+
+From 2007 the force has been learned. Behler and Parrinello represented the energy as a sum of atomic
+contributions, each a neural network of the local environment, trained on density functional
+calculations~\cite{behler}. Deep potential molecular dynamics~\cite{deepmd} and its parallel implementation
+reached $100$ million atoms~\cite{deepmd100m}; equivariant networks such as MACE~\cite{mace} improved accuracy and
+data efficiency; and foundation models trained on very large data sets cover much of the periodic
+table~\cite{macemp}, with molecular data sets of about $10^8$ calculations at the $\omega$B97M-V level now
+available~\cite{omol25}. For proteins, AI2BMD fragments a protein into dipeptides, learns their energies and
+forces from density functional theory, and runs dynamics of proteins of up to about $10^4$ atoms, including
+chignolin, at that level~\cite{ai2bmd}.
+
+The gain is three or more orders of magnitude in cost at near-reference accuracy, and with it nanoseconds to
+microseconds for systems of realistic size. The limits are those of learning. A learned potential inherits the
+errors of its reference: trained on density functional theory, it has the water structure and the delocalisation
+error of the functional. It is reliable in the region of its training data and can fail without warning outside
+it, which matters most for reactive and unusual configurations. And it is a fit: it says what the force is, not
+why. Reference data from coupled-cluster theory~\cite{omol25} raise the ceiling, at the cost of a reference that
+can be computed only for small pieces.
+
+\section{The time-scale gap}
+
+Table~\ref{tab:reach} summarises the routes. The pattern is the same in every row below the first: the electrons
+are computed where they are affordable, and long times are reached by replacing them with something fitted or
+learned.
+
+\begin{table}[ht]
+\centering\small
+\begin{tabularx}{\textwidth}{lccX}
+\toprule
+Route & Atoms & Time reached & What carries the electrons \\
+\midrule
+Force fields (special hardware) & $10^4$--$10^6$ & $\mu$s--ms & fitted parameters, fixed charges \\
+DFT dynamics (Car--Parrinello, BO) & $10^2$--$10^3$ & $10$--$100$\,ps & approximate functional, computed each step \\
+Learned potentials (DFT-trained) & $10^3$--$10^8$ & ns--$\mu$s & network fitted to DFT data \\
+Protein fragments, learned (AI2BMD) & up to $\sim10^4$ & ns & network fitted to DFT on dipeptides \\
+\bottomrule
+\end{tabularx}
+\caption{Reach of the routes to molecular dynamics (orders of magnitude, from the cited work).}
+\label{tab:reach}
+\end{table}
+
+Folding is the extreme case. It needs microseconds or more, and it is reached by fitted force fields; structure
+prediction, which skips the dynamics altogether, is learned from known structures~\cite{alphafold}. Standard
+quantum mechanics takes part as the source of parameters and training data, not as the dynamics itself.
+
+\section{RealQM}
+
+RealQM describes $N$ electrons by densities in ordinary three-dimensional space: one-electron densities, or
+pairs sharing one density, on non-overlapping domains, coupled through their Coulomb potentials and the walls
+between them, with a homogeneous Neumann condition on walls within a pair and a Pauli cost $\sqrt{-2\varepsilon}$
+on walls between pairs~\cite{realqm,forces}. Its basic form has no fitted parameters. The force on a nucleus is
+the electrostatic force of the densities, as in the Hellmann--Feynman theorem, together with terms from the walls
+that move with a heavy atom's core~\cite{forces}. The model is computed as it stands, on a uniform mesh, with no
+basis set and no functional.
+
+\paragraph{What it would bring.} Polarisation and charge transfer are in the model, as in density functional
+dynamics, since the densities respond to every move of the nuclei. The mechanism is stated: Coulomb between
+domains, kinetic energy within each, and the walls in place of exchange. And nothing is fitted at the basic level,
+so a success would not be inherited from a reference.
+
+\paragraph{What it does not yet have.} The state of the model for molecules at given geometry is reported
+in~\cite{proteinswp}. Three gaps stand between it and dynamics.
+\begin{itemize}
+\item \emph{Forces.} The force on hydrogen is computed correctly, but the solver's force on heavy atoms with
+several domains is not: in NH$_3$ it reads $-1.79$ where a recomputation from the same density gives
+$-0.43$~\cite{forces}. The wall terms that close the force balance are known and checked, but not yet in the
+solver.
+\item \emph{Polarity.} The pattern of the electrostatic potential on molecular surfaces is right (correlation
+$0.92$--$0.96$ with reference calculations, from formaldehyde to protein fragments), but its strength is $1.2$ to
+$1.8$ times too large~\cite{proteinswp}. Forces between polar groups would be too strong by a similar factor.
+\item \emph{Energies.} Relative energies of conformations, the quantity that decides which structure a dynamics
+visits, are being tested now on the four standard conformers of the alanine dipeptide, against references that
+order them C7eq, C5 ($+2$\,kcal/mol), C7ax and $\alpha_R$ ($+7$\,kcal/mol).
+\end{itemize}
+
+\paragraph{What it costs.} A converged RealQM state of formaldehyde on a mesh of spacing $0.1$\,bohr takes
+$156$\,s on one GPU with the present solver, which uses a preconditioned step and a stopping rule on the density.
+A step of the alanine dipeptide (22 atoms, $58$ valence electrons, $260^3\approx1.8\times10^7$ cells) takes
+$0.75$\,s, about twice that with the periodic readouts, and a full ground state some thousands of steps. As a force for molecular dynamics started from scratch at every
+time step, that is far too slow: a picosecond would take months.
+
+\paragraph{Routes by which it could take part.} Four are open, in increasing distance from the present state.
+\begin{enumerate}
+\item \emph{Structure, not dynamics.} Folding can be approached as relaxation of the structure in pseudo-time
+toward low energy, which needs forces and energies but no physical time scale. This is the natural use of an
+iterative ground-state solver.
+\item \emph{Following the nuclei.} As in Car--Parrinello dynamics, the densities need not be solved from scratch
+at each time step: a few relaxation steps per nuclear step keep them close to the ground state, since the nuclei
+move little in a femtosecond. The solver already moves nuclei this way. Whether a few steps suffice, and what
+that costs per picosecond, has not been measured.
+\item \emph{Electrostatics for fitted models.} The surface potential of a fragment or a binding pocket is within
+reach now. Once its strength is right, it can supply the electrostatics of a classical force field or a learned
+model, where fixed charges fail: in a streptavidin--biotin pocket, point charges miss the strongest positive
+region by a factor of two~\cite{proteinswp}.
+\item \emph{Reference data.} A computable model with no fitted parameters could supply training data of a
+different kind from density functional theory, wherever its accuracy is shown to suffice.
+\end{enumerate}
+
+\section{Conclusion}
+
+Molecular dynamics has always reached long times by replacing the electrons with something cheaper: a force field
+fitted to experiment and to quantum calculations, or a network trained on density functional theory. Dynamics
+that computes the electrons at every step exists, but stops at picoseconds and carries the errors of its
+functional, and the learned potentials that extend it carry the same errors further. Standard quantum mechanics
+takes part as the source of data, not as the dynamics.
+
+RealQM would take part in the same way at first: through structures, electrostatics and reference data, not as
+the force in long simulations. Its distinguishing feature is not speed but that its forces come from a stated
+three-dimensional model with nothing fitted. For that to count, three things must be shown first: correct forces
+on heavy atoms, the right strength of polarity, and conformational energies at the level of a few kcal/mol. The
+alanine dipeptide is the first test of the last.
+
+\begin{thebibliography}{99}
+\bibitem{alder} B.\ J.\ Alder and T.\ E.\ Wainwright, Phase transition for a hard sphere system, J.\ Chem.\ Phys.\
+27, 1208 (1957).
+\bibitem{rahman} A.\ Rahman, Correlations in the motion of atoms in liquid argon, Phys.\ Rev.\ 136, A405 (1964).
+\bibitem{stillinger} F.\ H.\ Stillinger and A.\ Rahman, Improved simulation of liquid water by molecular dynamics,
+J.\ Chem.\ Phys.\ 60, 1545 (1974).
+\bibitem{mccammon} J.\ A.\ McCammon, B.\ R.\ Gelin and M.\ Karplus, Dynamics of folded proteins, Nature 267, 585
+(1977).
+\bibitem{warshel} A.\ Warshel and M.\ Levitt, Theoretical studies of enzymic reactions, J.\ Mol.\ Biol.\ 103, 227
+(1976).
+\bibitem{anton} D.\ E.\ Shaw et al., Millisecond-scale molecular dynamics simulations on Anton, Proc.\ SC09 (2009).
+\bibitem{lindorff} K.\ Lindorff-Larsen, S.\ Piana, R.\ O.\ Dror and D.\ E.\ Shaw, How fast-folding proteins fold,
+Science 334, 517 (2011).
+\bibitem{piana} S.\ Piana, K.\ Lindorff-Larsen and D.\ E.\ Shaw, How robust are protein folding simulations with
+respect to force field parameterization?, Biophys.\ J.\ 100, L47 (2011).
+\bibitem{carparrinello} R.\ Car and M.\ Parrinello, Unified approach for molecular dynamics and density-functional
+theory, Phys.\ Rev.\ Lett.\ 55, 2471 (1985).
+\bibitem{hk} P.\ Hohenberg and W.\ Kohn, Inhomogeneous electron gas, Phys.\ Rev.\ 136, B864 (1964).
+\bibitem{ks} W.\ Kohn and L.\ J.\ Sham, Self-consistent equations including exchange and correlation effects,
+Phys.\ Rev.\ 140, A1133 (1965).
+\bibitem{marx} D.\ Marx and J.\ Hutter, \emph{Ab Initio Molecular Dynamics: Basic Theory and Advanced Methods},
+Cambridge University Press (2009).
+\bibitem{gillan} M.\ J.\ Gillan, D.\ Alf\`e and A.\ Michaelides, Perspective: How good is DFT for water?, J.\
+Chem.\ Phys.\ 144, 130901 (2016).
+\bibitem{yoo} S.\ Yoo, X.\ C.\ Zeng and S.\ S.\ Xantheas, On the phase diagram of water with density functional
+theory potentials: the melting temperature of ice I$_h$ with the Perdew--Burke--Ernzerhof and
+Becke--Lee--Yang--Parr functionals, J.\ Chem.\ Phys.\ 130, 221102 (2009).
+\bibitem{cohen} A.\ J.\ Cohen, P.\ Mori-S\'anchez and W.\ Yang, Insights into current limitations of density
+functional theory, Science 321, 792 (2008).
+\bibitem{behler} J.\ Behler and M.\ Parrinello, Generalized neural-network representation of high-dimensional
+potential-energy surfaces, Phys.\ Rev.\ Lett.\ 98, 146401 (2007).
+\bibitem{deepmd} L.\ Zhang, J.\ Han, H.\ Wang, R.\ Car and W.\ E, Deep potential molecular dynamics: a scalable
+model with the accuracy of quantum mechanics, Phys.\ Rev.\ Lett.\ 120, 143001 (2018).
+\bibitem{deepmd100m} W.\ Jia et al., Pushing the limit of molecular dynamics with ab initio accuracy to 100 million
+atoms with machine learning, Proc.\ SC20 (2020).
+\bibitem{mace} I.\ Batatia, D.\ P.\ Kov\'acs, G.\ N.\ C.\ Simm, C.\ Ortner and G.\ Cs\'anyi, MACE: higher order
+equivariant message passing neural networks for fast and accurate force fields, NeurIPS (2022).
+\bibitem{macemp} I.\ Batatia et al., A foundation model for atomistic materials chemistry,
+\url{https://arxiv.org/abs/2401.00096} (2023).
+\bibitem{omol25} D.\ S.\ Levine et al., The Open Molecules 2025 (OMol25) dataset, evaluations, and models,
+\url{https://arxiv.org/abs/2505.08762} (2025).
+\bibitem{ai2bmd} T.\ Wang et al., Ab initio characterization of protein molecular dynamics with AI2BMD, Nature 635,
+1019 (2024).
+\bibitem{alphafold} J.\ Jumper et al., Highly accurate protein structure prediction with AlphaFold, Nature 596,
+583 (2021).
+\bibitem{realqm} C.\ Johnson, Quantum Mechanics as Multiphase 3D Continuum Mechanics (RealQM), submitted.
+\bibitem{forces} C.\ Johnson, RealQM: molecular forces and geometry, report on work in progress (2026).
+\bibitem{proteinswp} C.\ Johnson, RealQM: towards proteins, working paper (2026).
+\end{thebibliography}
+
+\end{document}

@@ -282,6 +282,11 @@ const dv = window.USER_DV || (NELEC > 500 ? 0.01 : NELEC > 100 ? 0.03 : 0.12);  
 // own copy (KIN_C below) and both must move together or the reported energy will not belong to
 // the state produced. Default 0.5 reproduces the standard operator exactly.
 let dtv = dv * h2v, half_dv = ((window.USER_KIN !== undefined) ? window.USER_KIN : 0.5) * dv;
+// 2026-12-06 (review of ?pc): the potential relaxations (relaxPdirect, localBoxRelax: P += dt (lap/h^2 + 2 pi rho)) used the
+// SAME dt as psi. Their checkerboard factor is 1 - 12 dv per sweep: divergent above dv = 1/6, 10 sweeps per step -- that,
+// not psi, is why dv 0.24 / 0.30 went NaN at step 50 (psi itself is stable to dv 1/3). The potentials now get their own
+// step, capped at dv 0.16; identical to before for every dv <= 0.16 (all earlier runs).
+const DTP = Math.min(dv, 0.16) * h2v;
 const CANVAS_SIZE = window.USER_CANVAS || 700;
 const PX = CANVAS_SIZE / NN;
 const INTERIOR = (NN - 1) * (NN - 1) * (NN - 1);
@@ -412,7 +417,11 @@ function dispatchLinear(pass, totalCells) {
 const STEPS_PER_FRAME = window.USER_STEPS_PER_FRAME || (NELEC <= 5 ? 50 : NELEC <= 15 ? 50 : NELEC <= 30 ? 50 : NELEC <= 100 ? 5 : 2);
 const W_STEPS_PER_FRAME = Math.max(1, STEPS_PER_FRAME);  // match U steps per frame
 const BOUNDARY_INTERVAL = 20;
-const NORM_INTERVAL = 20;
+// 2026-12-06: ?normint=k (USER_NORM_INTERVAL). Between normalisations the plain update grows psi by (1 - dt eps) per step
+// (~3% in density over 20 steps); the potentials relax from that grown density and the run settles with P ~1-2% high
+// (the V_ee over-count, ~0.37 Ha in formaldehyde, that check_energy finds and a psi-held relax removes). The ?pc step
+// has no growth (sigma shift) and showed 0.03 Ha. normint=1 tests the same cure on the plain path (mol_fast: normint=1).
+const NORM_INTERVAL = Math.max(1, (window.USER_NORM_INTERVAL | 0) || 20);
 const POISSON_INTERVAL = window.USER_POISSON_INTERVAL || 50;
 // Direct per-electron Poisson solve is the default up to 30 entries (2026-11-14). The total-Poisson+SIC path
 // under-counts V_ee by several Ha (CH4 ~2.5): P_total walls held at 0 (initPdirect's far-field fix never
@@ -1582,7 +1591,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   if (a == 0u || bb == 0u || c == 0u || a == B.nx - 1u || bb == B.ny - 1u || c == B.nz - 1u) { Pout[t] = Pc; return; }
   let sy = B.nz; let sx = B.nz * B.ny;
   let lap = Pin[t + sx] + Pin[t - sx] + Pin[t + sy] + Pin[t - sy] + Pin[t + 1u] + Pin[t - 1u] - 6.0 * Pc;
-  Pout[t] = Pc + p.dt * (lap * p.inv_h2 + p.TWO_PI * rhoBox[t]);
+  Pout[t] = Pc + ${DTP.toExponential(8)} * (lap * p.inv_h2 + p.TWO_PI * rhoBox[t]);
 }
 `;
 const localScatterWGSL = `
@@ -1749,7 +1758,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let lap = Pin[id + p.S2] + Pin[id - p.S2]
           + Pin[id + p.S]  + Pin[id - p.S]
           + Pin[id + 1u]   + Pin[id - 1u] - 6.0 * Pc;
-  Pout[id] = Pc + p.dt * (lap * p.inv_h2 + p.TWO_PI * rhoTotal[id]);
+  Pout[id] = Pc + ${DTP.toExponential(8)} * (lap * p.inv_h2 + p.TWO_PI * rhoTotal[id]);
 }
 `;
 
@@ -3630,6 +3639,17 @@ async function uploadInitialData() {
     console.log("Custom label init complete");
   }
 
+  // Density-only seed (2026-12-06, h2_beta ?seed=NAME&seedmode=psi): keep the DEFAULT labels just computed on the GPU
+  // (the walls start where an unseeded run starts them) and take only psi from the driver, which fills it per default
+  // label, e.g. interpolated from a coarse-grid run. Returns Float32Array(S3).
+  if (window.CUSTOM_PSI_SEED) {
+    const rbL = device.createBuffer({ size: S3 * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+    const eL = device.createCommandEncoder(); eL.copyBufferToBuffer(labelBuf, 0, rbL, 0, S3 * 4); device.queue.submit([eL.finish()]);
+    await rbL.mapAsync(GPUMapMode.READ); const labD = new Uint32Array(rbL.getMappedRange().slice(0)); rbL.unmap(); rbL.destroy();
+    device.queue.writeBuffer(U_buf[0], 0, window.CUSTOM_PSI_SEED(S, hGrid, labD, NELEC));
+    console.log("Density-only seed applied on the default labels");
+  }
+
   // Full custom initialisation: labels AND psi from the driver, e.g. a core domain seeded with a tabulated 1D
   // radial density inside a fixed sphere (h2_beta.html ?core2hom=). Returns { u: Float32Array(S3), l: Uint32Array(S3) }.
   if (window.CUSTOM_INIT_FULL) {
@@ -5285,7 +5305,156 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) { let id = cellIdx(gid); 
   dispatchLinear(cp, S3); cp.end(); device.queue.submit([e.finish()]); await device.queue.onSubmittedWorkDone();
 }
 
+// PRECONDITIONED DENSITY UPDATE (2026-12-06, window.USER_PC = K, ?pc=K; use with a larger ?dv).
+// The explicit step dt = dv h^2 is capped near dv = 1/6 by the KINETIC term alone: the checkerboard mode is multiplied by
+// 1 - 6 dv, which turns negative above 1/6 (sign flips cell to cell; labels and walls break). The potential is
+// irrelevant (dt |V| ~ 0.02). Preconditioned step, per domain m:
+//     psi <- psi - M^{-1} dt (H - sigma_m) psi,     M = 1 + dt T = 1 + a L   (a = HD_C = 0.5 dv, L = graph Laplacian
+// over same-label, non-excluded neighbours: the Neumann walls of the solver). Every mode then gets a positive factor
+// 1/(1 + dt lambda_T) at the high end, for any dv. The SHIFT sigma_m keeps the fixed point exact: (H - sigma)psi = 0 is
+// the eigenproblem of H whatever M is (without it the iteration would converge to H x = mu M x instead). sigma_m is
+// driven by the norm growth between normalisations, sigma += -GAMMA ln(N/Z) / (2 I dt), so at convergence (no growth)
+// sigma_m = eps_m. M^{-1} by K Chebyshev sweeps on the known spectrum [1, 1 + 12 a] (rate ~0.45 per sweep at dv = 1);
+// plain Jacobi was rejected: it converges worst exactly on the checkerboard mode and a few sweeps are unstable at dv = 1.
+// Standard update path only (not WEAK, Chebyshev-ITP, LOBPCG); the explicit update still runs first and supplies -dt H psi.
+const PC_K = Math.max(0, (window.USER_PC | 0));
+const PC_GAMMA = window.USER_PC_GAMMA !== undefined ? window.USER_PC_GAMMA : 0.5;
+let PC = null, pcSinceNorm = 0, pcFrameStart = true;
+function buildPC() {
+  if (WEAK || useCheb) console.warn('PC: ?pc is IGNORED on the ' + (WEAK ? 'WEAK' : 'Chebyshev-ITP') + ' path -- the bare update runs at dv ' + dv);
+  const A = HD_C, TH = 1 + 6 * A, DL = 6 * A;               // spectrum of M in [1, 1 + 12 A]: centre TH, half-width DL
+  const ST = GPUBufferUsage.STORAGE, bsz = S3 * 4;
+  const mk = () => device.createBuffer({ size: bsz, usage: ST });
+  const B = { b: mk(), x: [mk(), mk()], d: [mk(), mk()], mask: device.createBuffer({ size: bsz, usage: ST }),
+    sigma: device.createBuffer({ size: MAX_ATOMS * 4, usage: ST | GPUBufferUsage.COPY_DST }),
+    istep: device.createBuffer({ size: 16, usage: ST | GPUBufferUsage.COPY_DST }),
+    iconst: device.createBuffer({ size: 4 * (NORM_INTERVAL + 2), usage: ST | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST }) };
+  device.queue.writeBuffer(B.iconst, 0, new Float32Array(Array.from({ length: NORM_INTERVAL + 2 }, (_, i) => i)));
+  const s0 = window.USER_PC_SIGMA0 !== undefined ? window.USER_PC_SIGMA0 : -0.5;
+  device.queue.writeBuffer(B.sigma, 0, new Float32Array(MAX_ATOMS).fill(s0));
+  const rcFns = updateU_WGSL.slice(updateU_WGSL.indexOf('fn distToAtom'), updateU_WGSL.indexOf('fn isInsideAnalytical'));
+  const head = (b) => `${paramStructWGSL}\n${atomStructWGSL}\n@group(0) @binding(0) var<uniform> p: P;\n${b}\n${cellIdxWGSL}`;
+  const cellIJK = `let NM = p.NN - 1u; let cell = cellIdx(gid); if (cell >= NM * NM * NM) { return; }
+  let k = (cell % NM) + 1u; let j = ((cell / NM) % NM) + 1u; let i = (cell / (NM * NM)) + 1u; let id = i * p.S2 + j * p.S + k;`;
+  const initW = head(`@group(0) @binding(1) var<storage, read> Uc: array<f32>;
+@group(0) @binding(2) var<storage, read> Un: array<f32>;
+@group(0) @binding(3) var<storage, read> label: array<u32>;
+@group(0) @binding(4) var<storage, read> atoms: array<Atom>;
+@group(0) @binding(5) var<storage, read> sigma: array<f32>;
+@group(0) @binding(6) var<storage, read_write> bb: array<f32>;
+@group(0) @binding(7) var<storage, read_write> x0: array<f32>;
+@group(0) @binding(8) var<storage, read_write> mask: array<u32>;
+${rcFns}`) + `
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  ${cellIJK}
+  let myL = label[id];
+  if (isInsideRc(i, j, k, myL)) { bb[id] = 0.0; x0[id] = 0.0; mask[id] = 0u; return; }
+  var m: u32 = 64u;
+  let l0 = label[id + p.S2]; if (l0 == myL && !isInsideRc(i+1u, j, k, l0)) { m |= 1u; }
+  let l1 = label[id - p.S2]; if (l1 == myL && !isInsideRc(i-1u, j, k, l1)) { m |= 2u; }
+  let l2 = label[id + p.S];  if (l2 == myL && !isInsideRc(i, j+1u, k, l2)) { m |= 4u; }
+  let l3 = label[id - p.S];  if (l3 == myL && !isInsideRc(i, j-1u, k, l3)) { m |= 8u; }
+  let l4 = label[id + 1u];   if (l4 == myL && !isInsideRc(i, j, k+1u, l4)) { m |= 16u; }
+  let l5 = label[id - 1u];   if (l5 == myL && !isInsideRc(i, j, k-1u, l5)) { m |= 32u; }
+  mask[id] = m;
+  let r = Un[id] - Uc[id] + p.dt * sigma[myL] * Uc[id];      // -dt (H - sigma) psi
+  bb[id] = r; x0[id] = r / ${TH.toFixed(8)};                 // x_1 = d_0 = r / theta (d_0 read from x0: 8-buffer limit)
+}`;
+  const iterW = head(`override ALPHA: f32; override BETA: f32;
+@group(0) @binding(1) var<storage, read> mask: array<u32>;
+@group(0) @binding(2) var<storage, read> bb: array<f32>;
+@group(0) @binding(3) var<storage, read> xi: array<f32>;
+@group(0) @binding(4) var<storage, read> di: array<f32>;
+@group(0) @binding(5) var<storage, read_write> xo: array<f32>;
+@group(0) @binding(6) var<storage, read_write> dout: array<f32>;`) + `
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  ${cellIJK}
+  let m = mask[id];
+  if ((m & 64u) == 0u) { xo[id] = 0.0; dout[id] = 0.0; return; }
+  var s: f32 = 0.0;
+  if ((m & 1u) != 0u) { s += xi[id + p.S2]; }  if ((m & 2u) != 0u) { s += xi[id - p.S2]; }
+  if ((m & 4u) != 0u) { s += xi[id + p.S]; }   if ((m & 8u) != 0u) { s += xi[id - p.S]; }
+  if ((m & 16u) != 0u) { s += xi[id + 1u]; }   if ((m & 32u) != 0u) { s += xi[id - 1u]; }
+  let nc = f32(countOneBits(m & 63u));
+  let Ax = (1.0 + ${A.toFixed(8)} * nc) * xi[id] - ${A.toFixed(8)} * s;
+  let d = ALPHA * di[id] + BETA * (bb[id] - Ax);
+  dout[id] = d; xo[id] = xi[id] + d;
+}`;
+  const finW = head(`@group(0) @binding(1) var<storage, read> mask: array<u32>;
+@group(0) @binding(2) var<storage, read> Uc: array<f32>;
+@group(0) @binding(3) var<storage, read> xx: array<f32>;
+@group(0) @binding(4) var<storage, read_write> Un: array<f32>;`) + `
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  ${cellIJK}
+  if ((mask[id] & 64u) != 0u) { Un[id] = Uc[id] + xx[id]; }
+}`;
+  const sigW = `${atomStructWGSL}
+@group(0) @binding(0) var<storage, read> normFloat: array<f32>;
+@group(0) @binding(1) var<storage, read> atoms: array<Atom>;
+@group(0) @binding(2) var<storage, read_write> sigma: array<f32>;
+@group(0) @binding(3) var<storage, read> istep: array<f32>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let n = gid.x; if (n >= ${MAX_ATOMS}u) { return; }
+  let Z = atoms[n].Z; let N = normFloat[n]; let I = max(istep[0], 1.0);
+  if (Z <= 0.0 || N <= 0.0) { return; }
+  let ds = -${PC_GAMMA.toFixed(4)} * log(N / Z) / (2.0 * I * ${dtv.toExponential(8)});
+  sigma[n] = sigma[n] + clamp(ds, -0.5, 0.5);
+}`;
+  const mod = (c, nm) => { const m = device.createShaderModule({ code: c, label: nm }); return m; };
+  const P = { init: device.createComputePipeline({ layout: 'auto', compute: { module: mod(initW, 'pcInit'), entryPoint: 'main' } }),
+    fin: device.createComputePipeline({ layout: 'auto', compute: { module: mod(finW, 'pcFin'), entryPoint: 'main' } }),
+    sig: device.createComputePipeline({ layout: 'auto', compute: { module: mod(sigW, 'pcSig'), entryPoint: 'main' } }), it: [] };
+  const iterMod = mod(iterW, 'pcIter');
+  let rho = DL / TH;                                          // Chebyshev (Saad, Alg. 12.1): rho_0 = 1/sigma_1 = delta/theta
+  for (let q = 1; q < PC_K; q++) {
+    const rn = 1 / (2 * TH / DL - rho);
+    P.it.push(device.createComputePipeline({ layout: 'auto', compute: { module: iterMod, entryPoint: 'main', constants: { ALPHA: rn * rho, BETA: 2 * rn / DL } } }));
+    rho = rn;
+  }
+  const G = { init: [], fin: [], it: [] };
+  const e = (bufs) => bufs.map((b, i) => ({ binding: i, resource: { buffer: b } }));
+  for (let c = 0; c < 2; c++) {
+    const nx = 1 - c, xf = B.x[(PC_K - 1) % 2];
+    G.init[c] = device.createBindGroup({ layout: P.init.getBindGroupLayout(0), entries: e([paramsBuf, U_buf[c], U_buf[nx], labelBuf, atomBuf, B.sigma, B.b, B.x[0], B.mask]) });
+    G.fin[c] = device.createBindGroup({ layout: P.fin.getBindGroupLayout(0), entries: e([paramsBuf, B.mask, U_buf[c], xf, U_buf[nx]]) });
+  }
+  for (let q = 1; q < PC_K; q++) {
+    const a = (q - 1) % 2, b = q % 2;
+    G.it.push(device.createBindGroup({ layout: P.it[q - 1].getBindGroupLayout(0), entries: e([paramsBuf, B.mask, B.b, B.x[a], q === 1 ? B.x[0] : B.d[a], B.x[b], B.d[b]]) }));
+  }
+  G.sig = device.createBindGroup({ layout: P.sig.getBindGroupLayout(0), entries: e([normFloatBuf, atomBuf, B.sigma, B.istep]) });
+  PC = { B, P, G, U0: U_buf[0], U1: U_buf[1] };
+  console.log('PC: preconditioned density update, ' + PC_K + ' Chebyshev sweeps, a = ' + A.toFixed(4) + ' (dv ' + dv + '), M spectrum [1, ' + (1 + 12 * A).toFixed(3) + '], gamma ' + PC_GAMMA + ', sigma0 ' + s0);
+}
+function encodePC(enc, c) {
+  let cp = enc.beginComputePass(); cp.setPipeline(PC.P.init); cp.setBindGroup(0, PC.G.init[c]); dispatchLinear(cp, INTERIOR); cp.end();
+  for (let q = 0; q < PC.P.it.length; q++) {
+    cp = enc.beginComputePass(); cp.setPipeline(PC.P.it[q]); cp.setBindGroup(0, PC.G.it[q]); dispatchLinear(cp, INTERIOR); cp.end();
+  }
+  cp = enc.beginComputePass(); cp.setPipeline(PC.P.fin); cp.setBindGroup(0, PC.G.fin[c]); dispatchLinear(cp, INTERIOR); cp.end();
+}
+function encodePCSigma(enc) {                                   // after decodeNorms: normFloat = norms after pcSinceNorm steps
+  const I = Math.min(Math.max(pcSinceNorm, 1), NORM_INTERVAL + 1);
+  enc.copyBufferToBuffer(PC.B.iconst, 4 * I, PC.B.istep, 0, 4);
+  // the first normalisation of a frame follows evolveBoundary (labels flipped at the end of the last frame): the mass that
+  // moved with the flipped cells is not eigenvalue error, so that interval is skipped (review 2026-12-06)
+  if (!pcFrameStart) { const cp = enc.beginComputePass(); cp.setPipeline(PC.P.sig); cp.setBindGroup(0, PC.G.sig); cp.dispatchWorkgroups(Math.ceil(MAX_ATOMS / 64)); cp.end(); }
+  pcFrameStart = false; pcSinceNorm = 0;
+}
+window.readPCSigma = async function () {
+  if (!PC) return null;
+  const rb = device.createBuffer({ size: MAX_ATOMS * 4, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const en = device.createCommandEncoder(); en.copyBufferToBuffer(PC.B.sigma, 0, rb, 0, MAX_ATOMS * 4); device.queue.submit([en.finish()]);
+  await rb.mapAsync(GPUMapMode.READ); const a = new Float32Array(rb.getMappedRange().slice(0)); rb.unmap(); rb.destroy(); return a;
+};
+
 async function doSteps(n) {
+  if (PC_K > 0 && (!PC || PC.U0 !== U_buf[0] || PC.U1 !== U_buf[1])) buildPC();
+  pcFrameStart = true;
   if (USE_LOCAL_POT && LOCAL_SELF && N_ELECTRONS > 1 && LOC.need) await layoutLocalBoxes();
   const t0 = performance.now();
   device.pushErrorScope('validation');
@@ -5543,6 +5712,7 @@ async function doSteps(n) {
       cp.setBindGroup(0, updateBG[cur]);
       dispatchLinear(cp, INTERIOR);
       cp.end();
+      if (PC_K > 0 && !window.PSI_HOLD) { encodePC(enc, cur); pcSinceNorm++; }   // preconditioned step (2026-12-06)
     }
 
     if (window.PSI_HOLD) { /* held: no normalisation */ }
@@ -5571,6 +5741,7 @@ async function doSteps(n) {
       cp.setBindGroup(0, decodeNormsBG);
       cp.dispatchWorkgroups(Math.ceil(NELEC / 64));
       cp.end();
+      if (PC_K > 0 && PC && pcSinceNorm > 0) encodePCSigma(enc);   // sigma_m from the norm growth
 
       cp = enc.beginComputePass();
       cp.setPipeline(normalizePL);
@@ -6085,6 +6256,44 @@ async function doSteps(n) {
     console.log('BETASC step ' + tStep + ' eps ' + rr.perDomain.map(o => o.dom + ':' + o.eps.toFixed(4)).join(' ') +
                 ' beta ' + rr.perDomain.map(o => bD[o.dom].toFixed(3)).join(',') +
                 (rr.terms ? ' | readout norm ' + rr.terms.norm.toFixed(3) + ' T ' + rr.terms.Tgrad.toFixed(4) + ' VeK ' + rr.terms.Ven.toFixed(4) + ' Vee ' + rr.terms.Vee.toFixed(4) : ''));
+  }
+  // CHANGE MONITOR (2026-12-06, window.USER_CHG_EVERY = N, ?chg=N): every N steps, relative change since the last report of
+  //   drho = int |rho - rho_prev| / int rho   (rho = psi^2 over domain cells; = fraction of the charge that moved)
+  //   dlab = fraction of domain cells whose label changed (wall motion)
+  //   dbeta = max_n |beta_n - beta_n,prev| / beta_n,prev   (the wall cost; 0 when no beta update happened)
+  //   dE = |E - E_prev| / |E|
+  // so the β update and the density/wall relaxation can be compared on one scale. Diagnostic only; reads back 2 buffers.
+  if (window.USER_CHG_EVERY > 0 && window.readLabelsPsi && tStep - (window._chgStep || 0) >= window.USER_CHG_EVERY) {
+    window._chgStep = tStep;
+    const rl = await window.readLabelsPsi(), lab = rl.lab, psi = rl.psi, NE = rl.NELEC, prev = window._chgPrev;
+    const bNow = (window.USER_BETA_D || []).slice();
+    if (prev) {
+      let num = 0, den = 0, flips = 0, cells = 0;
+      for (let c = 0; c < psi.length; c++) {
+        const inN = lab[c] < NE, inP = prev.lab[c] < NE;
+        if (!inN && !inP) continue;
+        const r = inN ? psi[c] * psi[c] : 0, rp = inP ? prev.psi[c] * prev.psi[c] : 0;
+        num += Math.abs(r - rp); den += r; cells++;
+        if (lab[c] !== prev.lab[c]) flips++;
+      }
+      let db = 0;
+      for (let n = 0; n < bNow.length; n++) {
+        const a = bNow[n], b = prev.beta[n];
+        if (a !== undefined && a !== null && b !== undefined && b !== null && b > 0) db = Math.max(db, Math.abs(a - b) / b);
+      }
+      // ?stopdrho=tol (USER_STOP_DRHO, 2026-12-06): stop when the charge moved per unit pseudo-time, drho / (steps * dt),
+      // stays below tol for two reports with the walls frozen (or never freed). Independent of the step size, unlike the
+      // energy window, which counts steps. Plain dv 0.12 formaldehyde: 3.3e-4 at step ~4500 (dipole within 0.007 D).
+      const rate = (num / den) / ((tStep - prev.step) * dtv);
+      if (window.USER_STOP_DRHO > 0 && (window._frozenAt || !window.FREEZE_AT_STEP) && flips === 0) {
+        window._stopDrhoCount = rate < window.USER_STOP_DRHO ? (window._stopDrhoCount || 0) + 1 : 0;
+        if (window._stopDrhoCount >= 2) window._stopDrhoHit = true;
+      }
+      console.log('CHG step ' + tStep + ' (' + (tStep - prev.step) + ' steps) rate ' + rate.toExponential(2) + ' drho ' + (num / den).toExponential(2)
+        + ' dlab ' + (flips / Math.max(cells, 1)).toExponential(2) + ' dbeta ' + db.toExponential(2)
+        + ' dE ' + (Math.abs(E - prev.E) / Math.abs(E)).toExponential(2) + (window._frozenAt ? ' [walls frozen]' : ''));
+    }
+    window._chgPrev = { step: tStep, lab: lab, psi: psi, beta: bNow, E: E };
   }
   // FREE r_c BY DENSITY CONTINUITY WITH A COMPUTED CORE (2026-12-02, window.USER_RC_FREE = {every, from, gain, rmin, rmax,
   // cores: [{entries: [n...], r: [...], rho: [...]}]}). The pseudo-kernel's cut-off sphere is a wall like any other: it is
@@ -7660,6 +7869,13 @@ function draw() {
         console.log("=== Dynamics auto-enabled at step " + phaseSteps + " ===");
       }
 
+      if (!dynamicsEnabled && window._stopDrhoHit && phase === 0) {
+        window._stopDrhoHit = false;
+        console.log("=== CONVERGED (density rate < " + window.USER_STOP_DRHO + ") at step " + phaseSteps + ": <E>=" + E.toFixed(6)
+          + " ===  T=" + E_T.toFixed(5) + " V_eK=" + E_eK.toFixed(5) + " V_ee=" + E_ee.toFixed(5) + " V_KK=" + E_KK.toFixed(5));
+        phase = 1; window._cwin = [];
+        if (window.onSweepDone) window.onSweepDone(E, phaseSteps, E_T, E_eK, E_ee, E_KK);
+      } else
       // WINDOWED convergence (opt-in: window.CONVERGENCE_WINDOW = W steps). A free boundary never stops
       // flickering -- cells flip back and forth at the interface -- so E jumps ~1e-3 Ha every ~1000 steps
       // forever (H2 R=2 h=0.1: -1.1437..-1.1457 over 73k steps). The step-to-step test below then either
