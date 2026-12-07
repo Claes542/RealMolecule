@@ -13,7 +13,7 @@
 \author[1]{Claes Johnson}
 \affil[1]{KTH Royal Institute of Technology, Stockholm, Sweden \\
 \texttt{claesjohnson@gmail.com}}
-\date{Version of 6 December 2026. A working outline, updated as the runs come in. \\[0.4em]
+\date{Version of 7 December 2026. A working outline, updated as the runs come in. \\[0.4em]
 \small\textit{Mathematical formulation by the author; implementation and numerical} \\
 \small\textit{experiments developed with AI assistance (Claude, Anthropic).}}
 
@@ -30,7 +30,9 @@ and ligands. On eight small molecules, compared with CCSD, the shape of the surf
 (correlation $0.84$--$0.97$) in all but methane; its size is $11$--$22\%$ low for water and ammonia and about
 $1.7\times$ too large wherever carbon bonds to nitrogen or oxygen. That shortfall is mesh-stable and has been
 located by a series of tests, though not yet explained. A one-grid repulsion path, validated against the direct
-path, carries the model to protein size. Proteins are taken piece by piece: capped one-residue fragments (MFCC), each
+path on small molecules, was meant to carry the model to protein size; on the alanine dipeptide (31 domains) it
+converges to a different state, so the direct path is used there. A preconditioned step with a density stopping rule
+brings formaldehyde from $1028$ to $156$\,s. Proteins are taken piece by piece: capped one-residue fragments (MFCC), each
 in the point charges of the rest. The first two chignolin fragments, compared with HF/6-31G* of the same piece, have
 surface correlations $0.915$ and $0.950$. Sulfur, with nothing fitted, gives the right pattern ($0.80$--$0.84$) and
 a size $2.3$--$2.5\times$ too large. A binding-pocket test (streptavidin--biotin) is set up with its references; the
@@ -41,12 +43,14 @@ RealQM side is the next run.
 \begin{itemize}
 \item \textbf{Settled:} the pair-rule construction with Pauli walls; fixed sectors; the surface test against CCSD
   and HF; eight small molecules at $h=0.1$, mesh-checked at $h=0.07$; a repulsion path that needs one grid instead of
-  one per domain, with compact self-boxes, validated on formaldehyde and $N$-methylacetamide (NMA); the carbon
-  core-radius scan; sulfur (H$_2$S, methanethiol); protein fragments with point-charge embedding.
+  one per domain, with compact self-boxes, validated on formaldehyde and $N$-methylacetamide (NMA) but not on the
+  alanine dipeptide; the carbon core-radius scan; sulfur (H$_2$S, methanethiol); protein fragments with point-charge
+  embedding; a preconditioned step and a density stopping rule ($6.6\times$ faster on formaldehyde).
 \item \textbf{Done in part:} chignolin fragments, two of nineteen pieces; the streptavidin--biotin pocket, references
-  only.
+  only; the four alanine-dipeptide conformers, three of four run, energy readout not yet reliable.
 \item \textbf{Open:} why molecules with C bonded to N or O come out about $1.7\times$ too polar; the methane
-  pattern; the RealQM pocket run; speed; Trp-cage and villin.
+  pattern; the electron--electron repulsion read about $0.5\%$ high on 31 domains; the RealQM pocket run; Trp-cage
+  and villin.
 \end{itemize}
 
 \section{Introduction}
@@ -92,26 +96,27 @@ $h=0.115$, box $34.5$ bohr.
 Repulsion path & Memory & Status \\
 \midrule
 Direct: one potential grid per domain & $369\times300^3\times4$\,B $\approx 40$\,GB for chignolin &
-  Accurate; out of memory beyond small molecules \\
+  Accurate; fits the alanine dipeptide ($261^3$ cells, 31 domains), not whole chignolin \\
 One grid: total potential minus each domain's self-potential on a local box & One grid ($108$\,MB) plus the boxes &
   Matches direct: formaldehyde $E$ within $0.7$\,mHa, dipole $0.2\%$; NMA dipole $0.4\%$, $E$ $29$\,mHa \\
 One grid with compact boxes: each box cut where the domain's density falls below $10^{-6}$ & smaller boxes &
   Formaldehyde $4.515$ vs $4.523$\,D, surface corr $0.955$ vs $0.956$, slope $1.82$; NMA $8.196$ vs $8.223$\,D,
-  corr $0.837$, slope $1.74$ \\
+  corr $0.837$, slope $1.74$. Alanine dipeptide (C7eq): a different state, see Section~\ref{sec:ala} \\
 \bottomrule
 \end{tabular}
 \end{table}
 Every number is preceded by a step ladder and a mesh ladder ($h=0.1$ and $0.07$).
 
-\paragraph{Cost.} Formaldehyde takes $1028$\,s at $h=0.1$, about $16{,}000$ imaginary-time steps; a peptide
-fragment of fifteen atoms takes about an hour. Density functional theory (\,$\omega$B97X/def2-TZVP) does the alanine
-dipeptide in $18$\,s on the same laptop. Three accelerations already in the code were tested on formaldehyde
-against the reference run. A larger step works only up to $0.16\,h^2$ (from $0.12\,h^2$); from $0.20\,h^2$ the
-iteration diverges, and at $0.16\,h^2$ the run stops with the energy $51$\,mHa high although dipole and surface
-pattern agree. Chebyshev acceleration takes the same number of steps ($1108$\,s; $E$ $-22.34290$, $4.524$\,D, corr
-$0.957$, slope $1.82$). LOBPCG costs about twenty times more per step and is not usable as implemented. The number of
-steps is set by the protocol (walls frozen at step $10{,}000$, then a $2000$-step window), not by the relaxation
-rate. The next step is coarse-to-fine: converge at $h=0.2$ and finish at $h=0.1$.
+\paragraph{Cost and a correction.} The reference protocol took $1028$\,s for formaldehyde at $h=0.1$. It
+normalised each domain only every $20$ steps; in between the density grows by about $3\%$, and the potentials, relaxed
+from that density, settle about $1\%$ high. The state is then slightly wrong, not only its readout: dipoles come out
+about $0.05$\,D low (formaldehyde $4.519$\,D; normalised every step $4.574$\,D, surface corr $0.962$, slope $1.84$).
+A preconditioned step, $(1-\tfrac{\Delta t}{2}\Delta)^{-1}$ applied by five Chebyshev sweeps with a shift that holds
+the norm, removes both the bias and the step limit: it is stable to $\Delta t=1.2\,h^2$, ten times the old step. With
+a stopping rule on the rate of change of the density instead of a fixed window, formaldehyde takes $156$\,s
+($4.594$\,D, corr $0.960$, slope $1.85$; energy $10$\,mHa above the converged value). The alanine dipeptide takes
+about three hours per conformer on the direct path ($5500$ steps). Density functional theory
+(\,$\omega$B97X/def2-TZVP) does it in $15$--$31$\,s on the same laptop.
 
 \section{Yardstick and tests}
 The test compares surface potentials, not energies.
@@ -212,6 +217,45 @@ Chignolin~\cite{chignolin} is the first protein: 10 residues (GYDPETGTWG, PDB 1U
 charge $-2$, 369 domains at the PDB geometry. Its reference is done: HF/6-31G*, 1200 basis functions. Run whole, it
 needs a $300^3$ grid and many hours per run. For a test of the surface potential it is taken apart instead.
 
+\subsection{Alanine dipeptide}\label{sec:ala}
+The alanine dipeptide (Ac-Ala-NHMe, 22 atoms, 31 domains) is the smallest molecule with a protein backbone. Its four
+backbone conformers C7eq, C5, C7ax and $\alpha_R$ were run at $h=0.1$, box $26$ bohr, direct repulsion path,
+preconditioned step with the density stopping rule (about $5500$ steps and three hours each). In experiment the
+isolated molecule is found in the C7eq form by microwave spectroscopy~\cite{lavrich}, and the related
+Ac-Ala-NH$_2$ as a mixture of C7eq and C5~\cite{cabezas}; C7ax and $\alpha_R$ are not seen.
+
+\paragraph{Repulsion path.} On C7eq the one-grid path with compact boxes converges to a different state from the
+direct path: the independently recomputed energies differ by $0.14$\,Ha ($91$\,kcal/mol), the dipole by $2\%$ in size
+($2.895$ against $2.829$\,D) but its out-of-plane component by a factor two. The agreement found on formaldehyde and
+NMA does not carry over to 31 domains; the direct path is used, and is also faster here ($1.9$ against $2.4$\,s per
+step).
+
+\paragraph{Energies.} The energy is recomputed independently from the dumped state (kinetic energy with the homogeneous
+Neumann condition at partner walls, Pauli surface terms, Coulomb terms by FFT convolution). Kinetic and surface terms
+agree with the solver to $0.01$\,Ha. The electron--electron repulsion does not: the solver reads it $1.62$--$1.73$\,Ha
+($0.5\%$) high, against $0.03$\,Ha ($0.1\%$) for formaldehyde, and the excess varies by $0.1$\,Ha between conformers.
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcccc}
+\toprule
+kcal/mol relative to C7eq & C7eq & C5 & C7ax & $\alpha_R$ \\
+\midrule
+RealQM, independent energy & 0 & $+96.2$ & $+68.3$ & running \\
+RealQM, solver energy & 0 & $+42.0$ & $+80.5$ & running \\
+HF/6-31G* & 0 & $+0.27$ & $+9.24$ & $+7.37$ \\
+$\omega$B97X/def2-TZVP & 0 & $+1.12$ & $+7.42$ & $+7.29$ \\
+DF-MP2/aug-cc-pVTZ & 0 & $+1.80$ & $+5.82$ & $+6.14$ \\
+CCSD(T)/cc-pVDZ & 0 & $+1.95$ & $+6.92$ & $+6.85$ \\
+\bottomrule
+\end{tabular}
+\caption{Alanine-dipeptide conformers. The two RealQM readings differ by the solver's excess repulsion, which alone
+varies by more than the whole reference spread.}\label{tab:ala}
+\end{table}
+C7eq is lowest in both readings, as in experiment, but the spread is ten times too large and the two readings
+disagree on the order of C5 and C7ax. Conformer energies are not yet resolved at this level. A test is running
+that holds the density fixed and relaxes only the potentials, to see whether the excess is a lag of the potentials
+behind the density. The surface potentials of the four conformers are being compared with HF, $\omega$B97X and MP2.
+
 \subsection{Fragments}
 Each residue becomes a fragment (MFCC~\cite{mfcc}): the residue with caps cut from its neighbours (C, O and C$_\alpha$
 of residue $r-1$; N and the carbons of residue $r+1$), the cut bonds closed with hydrogens at $1.09$\,\AA. Overlapping
@@ -283,7 +327,10 @@ Villin headpiece (1YRF)~\cite{villin} & about 600 & to come \\
 \begin{itemize}
 \item The RealQM run of the streptavidin--biotin pocket.
 \item The remaining chignolin pieces, and the assembled protein against HF/6-31G*.
-\item Coarse-to-fine iteration, to bring a fragment from about an hour to minutes.
+\item The solver's excess electron--electron repulsion on 31 domains, and with it the alanine-dipeptide conformer
+  energies; the heavy-atom force terms needed to relax the conformers (molecular-forces article).
+\item The fast protocol (preconditioned step, density stopping rule) on the remaining chignolin pieces and the pocket.
+\item An experimental yardstick for the distribution: the X-ray charge density of crambin at $0.54$\,\AA~\cite{crambin}.
 \item The C--N/O and S size factor: a rule stated in advance, tested for transfer from small molecules to fragments
   and the pocket.
 \end{itemize}
@@ -295,6 +342,15 @@ Villin headpiece (1YRF)~\cite{villin} & about 600 & to come \\
 Model for Atoms}, submitted to the \emph{International Journal of Quantum Chemistry}; and
 \emph{RealNucleus: Nuclear Binding as Dual Coulomb Confinement, without a Strong or Weak Force},
 submitted to \emph{Physics Essays}.
+\bibitem{lavrich} R.\,J.\ Lavrich, D.\,F.\ Plusquellic, R.\,D.\ Suenram, G.\,T.\ Fraser, A.\,R.\,Hight Walker and
+M.\,J.\ Tubergen, Experimental studies of peptide bonds: Identification of the C$_7^{eq}$ conformation of the alanine
+dipeptide analog $N$-acetyl-alanine $N'$-methylamide from torsion-rotation interactions, \emph{J.\ Chem.\ Phys.}\ \textbf{118} (2003).
+\bibitem{cabezas} C.\ Cabezas, M.\ Varela, V.\ Cortijo, A.\,I.\ Jim\'enez, I.\ Pe\~na, A.\,M.\ Daly, J.\,C.\ L\'opez,
+C.\ Cativiela and J.\,L.\ Alonso, The alanine model dipeptide Ac-Ala-NH$_2$ exists as a mixture of C$_7^{eq}$ and C$_5$
+conformers, \emph{Phys.\ Chem.\ Chem.\ Phys.}\ \textbf{15}, 2580 (2013).
+\bibitem{crambin} C.\ Jelsch, M.\,M.\ Teeter, V.\ Lamzin, V.\ Pichon-Pesme, R.\,H.\ Blessing and C.\ Lecomte, Accurate
+protein crystallography at ultra-high resolution: valence electron distribution in crambin, \emph{Proc.\ Natl.\ Acad.\
+Sci.\ USA} \textbf{97}, 3171 (2000).
 \bibitem{forces} C.\ Johnson, \emph{RealQM for Molecules: Validation in Progress}, living document (2026).
 \bibitem{resp} C.\ I.\ Bayly, P.\ Cieplak, W.\ D.\ Cornell and P.\ A.\ Kollman, A well-behaved electrostatic
   potential based method using charge restraints for deriving atomic charges: the RESP model,

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Protein Simulator</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#111821; --ink:#e6edf3; --muted:#9aa7b4; --accent:#66bb6a; --line:#24313d; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  header { padding:18px 16px 6px; max-width:1200px; margin:0 auto; }
+  header h1 { margin:0; font-size:22px; color:var(--accent); }
+  header p { margin:6px 0 0; color:var(--muted); max-width:900px; }
+  .wip { display:inline-block; margin-left:8px; padding:1px 8px; border:1px solid #ffd54f; color:#ffd54f; border-radius:10px; font-size:12px; vertical-align:middle; }
+  main { max-width:1200px; margin:0 auto; padding:8px 16px 32px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; margin:10px 0; }
+  .bar b { color:var(--muted); font-weight:600; font-size:13px; margin-right:4px; }
+  button { background:var(--panel); color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:5px 11px; font:inherit; font-size:14px; cursor:pointer; }
+  button[aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  .views { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:760px) { .views { grid-template-columns:1fr; } }
+  .view { background:var(--panel); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .view h2 { margin:0; padding:8px 12px; font-size:14px; font-weight:600; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; gap:8px; }
+  .view h2 span { color:var(--muted); font-weight:400; }
+  .canvas { width:100%; aspect-ratio:1/1; max-height:70vh; display:block; touch-action:none; }
+  .legend { display:flex; align-items:center; gap:10px; margin:12px 0 4px; color:var(--muted); font-size:13px; flex-wrap:wrap; }
+  .ramp { width:240px; max-width:60vw; height:12px; border-radius:3px; background:linear-gradient(90deg,#b2182b,#ef8a62,#f7f7f7,#67a9cf,#2166ac); }
+  .stats { color:var(--muted); font-size:14px; margin-top:6px; }
+  .stats b { color:var(--ink); }
+  .notes { margin-top:18px; color:var(--muted); max-width:900px; }
+  .notes h3 { color:var(--ink); font-size:15px; margin:16px 0 4px; }
+  a { color:#8fd6ff; }
+  #msg { color:#ffd54f; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+               "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+</script>
+</head>
+<body>
+<header>
+  <h1>&#129516;&nbsp; Protein Simulator <span class="wip">work in progress</span></h1>
+  <p>The electrostatic potential on the molecule's &rho;&nbsp;=&nbsp;0.001 surface &mdash; the potential a protein shows to
+  water, ions and ligands &mdash; from RealQM and from standard quantum mechanics (&omega;B97X/aug-cc-pVTZ, a proxy, not the
+  yardstick) at the same geometry. Drag to rotate, scroll or pinch to zoom; the two views turn together.
+  Background: <a href="realqm_towards_proteins.pdf">RealQM: Towards Proteins</a> (PDF).</p>
+</header>
+<main>
+  <div class="bar">
+    <div><b>Molecule</b> <span id="mols"></span></div>
+    <div><b>Colour scale</b>
+      <button id="sc-own" aria-pressed="true" title="Each view scaled to its own range: compares the pattern">each its own</button>
+      <button id="sc-common" aria-pressed="false" title="One scale for both: compares the size">common</button></div>
+    <div><b>Atoms</b> <button id="atoms" aria-pressed="false">hidden</button></div>
+  </div>
+  <div class="views">
+    <div class="view"><h2>RealQM <span id="r-range"></span></h2><canvas class="canvas" id="c0"></canvas></div>
+    <div class="view"><h2>&omega;B97X/aug-cc-pVTZ <span id="q-range"></span></h2><canvas class="canvas" id="c1"></canvas></div>
+  </div>
+  <div class="legend"><span>negative (electron-rich)</span><div class="ramp"></div><span>positive (electron-poor)</span></div>
+  <div class="stats" id="stats"></div>
+  <div id="msg"></div>
+  <div class="notes">
+    <h3>What to look for</h3>
+    <p>The pattern &mdash; where the surface is negative (carbonyl oxygens) and positive (N&ndash;H and C&ndash;H
+    hydrogens) &mdash; and its size. With &ldquo;each its own&rdquo; scale the two views compare the pattern; with the
+    common scale they compare the size. RealQM's potential is about 1.6&times; too strong on these backbone molecules,
+    as wherever carbon bonds to nitrogen or oxygen; nothing is fitted to remove it.</p>
+    <h3>How it is computed</h3>
+    <p>RealQM: one domain per electron pair on a uniform grid (h&nbsp;=&nbsp;0.1 bohr), Pauli walls between pairs, pseudo-kernels
+    for C, N, O, converged with the preconditioned step; the potential is that of the domain charges plus the kernels
+    and protons. Reference: PySCF. The surface is the reference density's &rho;&nbsp;=&nbsp;0.001 contour on a
+    0.3-bohr grid; both potentials are evaluated at the same surface points. Correlation and slope are over all
+    surface points, means removed.</p>
+    <h3>Molecules</h3>
+    <p>Alanine dipeptide (Ac-Ala-NHMe) in its four backbone conformers, the smallest molecule with a protein backbone.
+    Chignolin fragments and the streptavidin&ndash;biotin pocket pieces are added as their runs finish.</p>
+  </div>
+</main>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const MOLS = [
+  { id: 'ala_c7eq', label: 'C7eq' }, { id: 'ala_c5', label: 'C5' },
+  { id: 'ala_c7ax', label: 'C7ax' }, { id: 'ala_alphaR', label: 'αR' } ];
+const CPK = { H: 0xdddddd, C: 0x777777, N: 0x3f6fff, O: 0xff3b30, S: 0xffd400 };
+const RAMP = [[-1, [0.698, 0.094, 0.169]], [-0.5, [0.937, 0.541, 0.384]], [0, [0.969, 0.969, 0.969]],
+              [0.5, [0.404, 0.663, 0.812]], [1, [0.129, 0.4, 0.675]]];
+function ramp(t) {
+  t = Math.max(-1, Math.min(1, t));
+  for (let i = 0; i < RAMP.length - 1; i++) {
+    const [a, ca] = RAMP[i], [b, cb] = RAMP[i + 1];
+    if (t <= b) { const u = (t - a) / (b - a); return ca.map((x, k) => x + u * (cb[k] - x)); }
+  }
+  return RAMP[RAMP.length - 1][1];
+}
+let scaleMode = 'own', showAtoms = false, data = null;
+const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 500); camera.position.set(0, 0, 40);
+const views = [0, 1].map(k => {
+  const canvas = document.getElementById('c' + k);
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+  renderer.setClearColor(0x111821);
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x556677, 0.95));
+  const dl = new THREE.DirectionalLight(0xffffff, 0.75); scene.add(dl);
+  const group = new THREE.Group(); scene.add(group);
+  return { canvas, renderer, scene, group, dl, mesh: null, atoms: null };
+});
+const controls = [0, 1].map(k => { const c = new OrbitControls(camera, views[k].canvas); c.enableDamping = true; return c; });
+controls.forEach(c => c.addEventListener('change', render));
+
+function resize() {
+  views.forEach(v => { const w = v.canvas.clientWidth, h = v.canvas.clientHeight; v.renderer.setSize(w, h, false); });
+  const v = views[0]; camera.aspect = v.canvas.clientWidth / Math.max(1, v.canvas.clientHeight); camera.updateProjectionMatrix(); render();
+}
+function render() { views.forEach(v => { v.dl.position.copy(camera.position); v.renderer.render(v.scene, camera); }); }
+function animate() { requestAnimationFrame(animate); controls.forEach(c => c.update()); }
+window.addEventListener('resize', resize);
+
+function buildAtoms(atoms) {
+  const g = new THREE.Group();
+  const sph = new THREE.SphereGeometry(1, 16, 12);
+  atoms.forEach(([el, x, y, z]) => {
+    const m = new THREE.Mesh(sph, new THREE.MeshStandardMaterial({ color: CPK[el] || 0xaaaaaa, roughness: 0.5 }));
+    m.scale.setScalar(el === 'H' ? 0.35 : 0.5); m.position.set(x, y, z); g.add(m);
+  });
+  const cyl = new THREE.CylinderGeometry(0.14, 0.14, 1, 8), bm = new THREE.MeshStandardMaterial({ color: 0x9aa7b4 });
+  for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++) {
+    const a = new THREE.Vector3(...atoms[i].slice(1)), b = new THREE.Vector3(...atoms[j].slice(1)), d = a.distanceTo(b);
+    const hb = atoms[i][0] === 'H' || atoms[j][0] === 'H';
+    if (d > (hb ? 2.3 : 3.2)) continue;
+    const m = new THREE.Mesh(cyl, bm); m.scale.set(1, d, 1);
+    m.position.copy(a.clone().add(b).multiplyScalar(0.5));
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); g.add(m);
+  }
+  return g;
+}
+function colours(vals, lim) {
+  const c = new Float32Array(vals.length * 3);
+  for (let i = 0; i < vals.length; i++) { const rgb = ramp(vals[i] / lim); c[3 * i] = rgb[0]; c[3 * i + 1] = rgb[1]; c[3 * i + 2] = rgb[2]; }
+  return c;
+}
+function absMax(a) { let m = 0; for (const x of a) m = Math.max(m, Math.abs(x)); return m; }
+function quantileAbs(a, q) { const s = a.map(Math.abs).sort((x, y) => x - y); return s[Math.floor(q * (s.length - 1))]; }
+
+function show(d) {
+  data = d;
+  const pos = new Float32Array(d.V), idx = d.F.length > 65535 ? new Uint32Array(d.F) : new Uint16Array(d.F);
+  // scale limit: 95th percentile of |V| (a few points near protons would otherwise wash the pattern out)
+  const limR = quantileAbs(d.rq, 0.95), limQ = quantileAbs(d.ref, 0.95), limC = Math.max(limR, limQ);
+  const lims = scaleMode === 'own' ? [limR, limQ] : [limC, limC];
+  [d.rq, d.ref].forEach((vals, k) => {
+    const v = views[k];
+    if (v.mesh) { v.group.remove(v.mesh); v.mesh.geometry.dispose(); }
+    if (v.atoms) v.group.remove(v.atoms);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colours(vals, lims[k]), 3));
+    geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
+    v.mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide,
+      transparent: showAtoms, opacity: showAtoms ? 0.35 : 1, depthWrite: !showAtoms }));
+    v.atoms = buildAtoms(d.atoms); v.atoms.visible = showAtoms;
+    v.group.add(v.atoms); v.group.add(v.mesh);
+  });
+  document.getElementById('r-range').textContent = `${Math.min(...d.rq).toFixed(3)} … +${Math.max(...d.rq).toFixed(3)} Ha, colour ±${lims[0].toFixed(3)}`;
+  document.getElementById('q-range').textContent = `${Math.min(...d.ref).toFixed(3)} … +${Math.max(...d.ref).toFixed(3)} Ha, colour ±${lims[1].toFixed(3)}`;
+  document.getElementById('stats').innerHTML = `Surface points <b>${d.V.length / 3}</b> &middot; correlation <b>${d.corr.toFixed(3)}</b> &middot; slope (RealQM against reference) <b>${d.slope.toFixed(2)}</b>`;
+  render();
+}
+async function load(id) {
+  document.getElementById('msg').textContent = 'Loading…';
+  try {
+    const r = await fetch('protein_esp/' + id + '.json'); if (!r.ok) throw new Error(r.status);
+    show(await r.json()); document.getElementById('msg').textContent = '';
+  } catch (e) { document.getElementById('msg').textContent = 'Not available yet (' + e.message + ').'; }
+  document.querySelectorAll('#mols button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
+}
+const box = document.getElementById('mols');
+MOLS.forEach(m => { const b = document.createElement('button'); b.textContent = m.label; b.dataset.id = m.id; b.onclick = () => load(m.id); box.appendChild(b); });
+function setScale(mode) { scaleMode = mode; document.getElementById('sc-own').setAttribute('aria-pressed', mode === 'own');
+  document.getElementById('sc-common').setAttribute('aria-pressed', mode === 'common'); if (data) show(data); }
+document.getElementById('sc-own').onclick = () => setScale('own');
+document.getElementById('sc-common').onclick = () => setScale('common');
+document.getElementById('atoms').onclick = e => { showAtoms = !showAtoms; e.target.setAttribute('aria-pressed', showAtoms);
+  e.target.textContent = showAtoms ? 'shown' : 'hidden'; if (data) show(data); };
+resize(); animate(); load('ala_c7eq');
+</script>
+</body>
+</html>
