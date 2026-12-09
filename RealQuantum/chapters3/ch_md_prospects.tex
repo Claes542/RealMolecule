@@ -142,11 +142,34 @@ $-0.43$~\cite{md_forces}. The wall terms that close the force balance are known 
 solver.
 \item \emph{Polarity.} The pattern of the electrostatic potential on molecular surfaces is right (correlation
 $0.92$--$0.96$ with reference calculations, from formaldehyde to protein fragments), but its strength is $1.2$ to
-$1.8$ times too large~\cite{md_proteinswp}. Forces between polar groups would be too strong by a similar factor.
+$1.8$ times too large~\cite{md_proteinswp}. Forces between polar groups would be too strong by a similar factor. The
+excess sits in where the walls between lone pairs and bond pairs stand, not in the form of the pairs; a rule that
+places them right is not yet found.
 \item \emph{Energies.} Relative energies of conformations, the quantity that decides which structure a dynamics
-visits, are being tested now on the four standard conformers of the alanine dipeptide, against references that
-order them C7eq, C5 ($+2$\,kcal/mol), C7ax and $\alpha_R$ ($+7$\,kcal/mol).
+visits, were tested on the four standard conformers of the alanine dipeptide, against references that order them
+C7eq, C5 ($+2$\,kcal/mol), C7ax and $\alpha_R$ ($+7$\,kcal/mol). They are not yet settled: the free walls respond to how
+a run starts, and a restart of the same conformer lands $0.06$ to $0.26\,E_h$ away, more than the spread between the
+conformers.
 \end{itemize}
+
+\paragraph{First results.} The force and the relaxation have been tried on the protons, where the force is
+the plain electrostatic one:
+\begin{itemize}
+\item \emph{Force against energy.} In formaldehyde, with the density converged at each C--H length, the force on the
+protons agrees with the slope of the energy to $6\%$, and the force vanishes where the energy is lowest.
+\item \emph{Relaxation.} Moving the protons along the force, a step kept only if the energy does not rise, brings
+them to the model's own geometry. Its X--H bonds come out short: C--H in formaldehyde by $10\%$, and in the alanine
+dipeptide C--H by $7.8\%$ ($2.07 \to 1.89$--$1.92\,a_0$) and N--H by $9.7\%$ ($1.92 \to 1.72$--$1.75\,a_0$), the energy
+falling by $0.095\,E_h$. The relaxation stops where the gain per step falls below the energy noise, about
+$10^{-5}\,E_h$, so the last hundredths of a bohr are not resolved.
+\item \emph{Dynamics.} Velocity Verlet with a few density steps per nuclear step does not conserve the total energy:
+the density lags the moving proton, and since the energy is second order in the lag and the force first order, the
+force comes out too weak. Carrying the walls and densities along with the nuclei by whole cells was tried and costs
+about $1.5$\,m$E_h$ per move on a mesh of $0.1\,a_0$; it needs interpolation finer than a cell to help.
+\end{itemize}
+The short X--H bonds are reminiscent of X-ray diffraction, which locates hydrogen at the centre of its electron
+density and so finds X--H about $10\%$ short; whether the model's proton settles where the density of its pair is
+centred has not been checked.
 
 \paragraph{What it costs.} A converged RealQM state of formaldehyde on a mesh of spacing $0.1$\,bohr takes
 $156$\,s on one GPU with the present solver, which uses a preconditioned step and a stopping rule on the density.
@@ -161,8 +184,8 @@ toward low energy, which needs forces and energies but no physical time scale. T
 iterative ground-state solver.
 \item \emph{Following the nuclei.} As in Car--Parrinello dynamics, the densities need not be solved from scratch
 at each time step: a few relaxation steps per nuclear step keep them close to the ground state, since the nuclei
-move little in a femtosecond. The solver already moves nuclei this way. Whether a few steps suffice, and what
-that costs per picosecond, has not been measured.
+move little in a femtosecond. The solver already moves nuclei this way. A few steps do not suffice as it stands:
+the density lags the protons and the total energy drifts (see the first results above).
 \item \emph{Electrostatics for fitted models.} The surface potential of a fragment or a binding pocket is within
 reach now. Once its strength is right, it can supply the electrostatics of a classical force field or a learned
 model, where fixed charges fail: in a streptavidin--biotin pocket, point charges miss the strongest positive
@@ -183,5 +206,6 @@ RealQM would take part in the same way at first: through structures, electrostat
 the force in long simulations. Its distinguishing feature is not speed but that its forces come from a stated
 three-dimensional model with nothing fitted. For that to count, three things must be shown first: correct forces
 on heavy atoms, the right strength of polarity, and conformational energies at the level of a few kcal/mol. The
-alanine dipeptide is the first test of the last.
+first results show the force on the protons right and a relaxation that works, with X--H bonds about $10\%$ short; the
+alanine dipeptide shows that conformational energies need walls that settle the same way from every start.
 

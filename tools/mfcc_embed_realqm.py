@@ -1,7 +1,8 @@
 """
 Point-charge EMBEDDING for MFCC pieces with charges FROM REALQM ITSELF (2026-12-09), nothing imported.
 1. For every piece of the manifest: atomic charges fitted (least squares, total = the piece's net charge, weak
-   restraint to 0) to the piece's own RealQM potential (dump PREFIX+piece) on shells at 1.4/1.6/1.8/2.0 x vdW radius.
+   restraint to 0; a fragment's own residue summing to its formal
+   charge) to the piece's own RealQM potential (dump PREFIX+piece) on shells at 1.4/1.6/1.8/2.0 x vdW radius.
 2. Every parent atom takes the charge fitted in the FRAGMENT of its own residue (frag_rNN).
 3. For every piece: <piece>_envrq.json = charges of all parent atoms NOT in the piece, leaving out the atoms its cap
    hydrogens replace (a parent atom within 0.8 A of a piece atom that is not that atom) and their hydrogens.
@@ -52,8 +53,17 @@ for name, sgn in pieces:
     pts = np.concatenate(pts)
     V, mis = realqm_V(pre + name, X, pts)
     Amat = 1.0 / np.linalg.norm(pts[:, None] - X[None], axis=2); n = len(X); lam = 1e-3
-    M = np.zeros((n + 1, n + 1)); M[:n, :n] = Amat.T @ Amat + lam * np.eye(n); M[:n, n] = M[n, :n] = 1.0
-    rhs = np.concatenate([Amat.T @ V, [pj['net_charge']]]); q = np.linalg.solve(M, rhs)[:n]
+    # constraints: total = the piece's net charge; for a fragment also the atoms of ITS residue (matched to the parent)
+    # sum to that residue's formal charge, so parent charges are whole numbers per residue (as force-field charges are)
+    C = [np.ones(n)]; t = [pj['net_charge']]
+    if name.startswith('frag_r'):
+        rr = int(name[6:]); Xa = np.array([a['xyz'] for a in pj['atoms']])
+        dP = np.linalg.norm(Xa[:, None] - XP[None], axis=2); j = dP.argmin(1)
+        inres = (dP.min(1) < 1e-3) & np.array([P['atoms'][k]['resi'] == rr for k in j])
+        C.append(inres.astype(float)); t.append(sum(P['charges'][k] for k in range(nP) if P['atoms'][k]['resi'] == rr))
+    nc = len(C); M = np.zeros((n + nc, n + nc)); M[:n, :n] = Amat.T @ Amat + lam * np.eye(n)
+    for c, v in enumerate(C): M[:n, n + c] = M[n + c, :n] = v
+    rhs = np.concatenate([Amat.T @ V, t]); q = np.linalg.solve(M, rhs)[:n]
     rms = np.sqrt(((Amat @ q - V) ** 2).mean()) / np.sqrt((V ** 2).mean())
     fit[name] = (np.array([a['xyz'] for a in pj['atoms']]), q)
     print(f'{name:12s} {n:3d} atoms  {len(pts):5d} pts  net {pj["net_charge"]:+d}  fit rel RMS {rms:.3f}  nuclei matched {mis:.4f} bohr', flush=True)
@@ -75,7 +85,9 @@ for name, sgn in pieces:
         for j in bonded[i]:
             if P['atoms'][j]['el'] == 'H' and not own[j]: repl[j] = True
     env = np.where(~own & ~repl)[0]
+    # NO monopole shift (standard EE-MFCC; a uniform shift spreads a cap-replaced charged group over the protein, rejected 2026-12-09)
+    qe = qP[env]; corr = 0.0
     json.dump({'units': 'angstrom', 'source': 'RealQM-fitted charges (tools/mfcc_embed_realqm.py, dumps %s*)' % pre,
-               'charges': [[*map(lambda v: round(float(v), 4), XP[i]), round(float(qP[i]), 5)] for i in env]},
+               'charges': [[*map(lambda v: round(float(v), 4), XP[i]), round(float(c), 5)] for i, c in zip(env, qe)]},
               open(f'{fdir}/{name}_envrq.json', 'w'))
-    print(f'  {name:12s} env {len(env):3d} charges, total {qP[env].sum():+.3f}  (own {own.sum()}, replaced {repl.sum()})')
+    print(f'  {name:12s} env {len(env):3d} charges, total {qe.sum():+.3f}  (own {own.sum()}, replaced {repl.sum()})')

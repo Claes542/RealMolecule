@@ -28,13 +28,15 @@ observation. The question asked here is the electron distribution of a protein a
 electrostatic potential (ESP) on the $\rho=0.001$ surface, the quantity that sets how a protein meets water, ions
 and ligands. On eight small molecules, compared with CCSD, the shape of the surface potential is right
 (correlation $0.84$--$0.97$) in all but methane; its size is $11$--$22\%$ low for water and ammonia and about
-$1.7\times$ too large wherever carbon bonds to nitrogen or oxygen. That shortfall is mesh-stable and has been
-located by a series of tests, though not yet explained. A one-grid repulsion path, validated against the direct
+$1.7\times$ too large wherever carbon bonds to nitrogen or oxygen. That shortfall is mesh-stable and sits in the
+placement of the walls between lone pairs and bond pairs: with the walls moved to where the CCSD density holds two
+electrons per domain, the dipoles of five test molecules fall to within $3$--$34\%$ of CCSD and formaldehyde's surface
+slope from $1.84$ to $1.00$; the rule that would place them without CCSD is not found. A one-grid repulsion path, validated against the direct
 path on small molecules, was meant to carry the model to protein size; on the alanine dipeptide (31 domains) it
 converges to a different state, so the direct path is used there. A preconditioned step with a density stopping rule
 brings formaldehyde from $1028$ to $156$\,s. Proteins are taken piece by piece: capped one-residue fragments (MFCC), each
-in the point charges of the rest. The first two chignolin fragments, compared with HF/6-31G* of the same piece, have
-surface correlations $0.915$ and $0.950$. Sulfur, with nothing fitted, gives the right pattern ($0.80$--$0.84$) and
+in the point charges of the rest. Chignolin assembled from its nineteen pieces matches HF/6-31G* of the whole protein
+with surface correlation $0.956$ and slope $1.24$. Sulfur, with nothing fitted, gives the right pattern ($0.80$--$0.84$) and
 a size $2.3$--$2.5\times$ too large. A binding-pocket test (streptavidin--biotin) is set up with its references; the
 RealQM side is the next run.
 \end{abstract}
@@ -46,11 +48,12 @@ RealQM side is the next run.
   one per domain, with compact self-boxes, validated on formaldehyde and $N$-methylacetamide (NMA) but not on the
   alanine dipeptide; the carbon core-radius scan; sulfur (H$_2$S, methanethiol); protein fragments with point-charge
   embedding; a preconditioned step and a density stopping rule ($6.6\times$ faster on formaldehyde).
-\item \textbf{Done in part:} chignolin fragments, two of nineteen pieces; the streptavidin--biotin pocket, references
-  only; the four alanine-dipeptide conformers: surface pattern right, conformer energies wrong ($\alpha_R$ lowest).
-\item \textbf{Open:} why molecules with C bonded to N or O come out about $1.7\times$ too polar; the methane
-  pattern; the electron--electron repulsion read about $0.5\%$ high on 31 domains; the RealQM pocket run; Trp-cage
-  and villin.
+\item \textbf{Done:} chignolin, all nineteen pieces and the assembled protein (without the polarisation of the pieces
+  by each other); the seat of the C--N/O overshoot, the walls between lone pairs and bond pairs.
+\item \textbf{Done in part:} the streptavidin--biotin pocket, references only; the four alanine-dipeptide conformers:
+  surface pattern right, compact conformers' dipoles right, conformer energies not settled.
+\item \textbf{Open:} a rule that places the walls without CCSD, and gets water's dipole and quadrupole together;
+  the methane pattern; chignolin with its pieces embedded; the RealQM pocket run; Trp-cage and villin.
 \end{itemize}
 
 \section{Introduction}
@@ -209,8 +212,60 @@ Smaller C core & $r_C$ $0.684\to0.567\to0.45$ & formaldehyde slope $1.82/1.82/1.
 \bottomrule
 \end{tabular}
 \end{table}
-Open hypothesis: the cost of moving carbon's valence toward N or O is too low, through how the carbon pseudo-kernel
-and its four sectors share charge. Nothing has been tuned to remove the shortfall.
+Nothing has been tuned to remove the shortfall.
+
+\subsection{The seat: where the walls stand}
+The walls between a lone pair and the bond pairs of the same atom are placed by density continuity. Integrating the
+CCSD valence density over RealQM's own domains shows what that does: in formaldehyde each oxygen lone-pair domain
+holds $1.69$ CCSD electrons and the C=O pair $2.36$, where RealQM puts $2$ in each. The test moves the walls, by about
+$0.14$--$0.3$ bohr, until every domain holds $2.00$ CCSD electrons, holds them there from the first step, and lets
+RealQM relax its densities inside:
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lccccc}
+\toprule
+Molecule & Dipole, own walls (D) & Dipole, moved walls (D) & CCSD (D) & ESP slope, own $\to$ moved & $\Delta E$ (Ha) \\
+\midrule
+formaldehyde & 4.57 & 2.38 & 2.47 & $1.84\to1.00$ & $-0.130$ \\
+methanol & 3.13 & 1.12 & 1.70 & $1.66\to0.65$ & $-0.030$ \\
+methylamine & 3.00 & 1.07 & 1.37 & $1.77\to0.80$ & $+0.007$ \\
+H$_2$S & 4.56 & 0.96 & 0.99 & $2.54\to0.86$ & $+0.014$ \\
+water & 3.14 & 1.70 & 1.85 & $1.52\to0.87$ & $-0.104$ \\
+\bottomrule
+\end{tabular}
+\caption{Walls moved to the CCSD electron counts, $h=0.1$. $\Delta E$: moved minus own walls, independent energy.}
+\label{tab:wallshift}
+\end{table}
+The overshoot goes in every molecule, so the walls are its seat; with them placed right, the densities inside the
+domains give formaldehyde's surface potential at slope $1.00$. Methanol and methylamine overcorrect, so the interior
+is not right everywhere. The moved walls come from CCSD and are a test, not the model. Lowest energy does not place
+them: it prefers the moved walls for oxygen, strongly in formaldehyde and water, but not for nitrogen or sulfur.
+
+The form of the pair is ruled out as the seat. On H--F (axisymmetric grid, pseudo-F with its lone pair behind it),
+the bond pair as one shared function (2hom) gives $3.12$\,D, as two one-electron domains (2split) $1.88$\,D, a
+fifty-fifty mixture $2.49$--$2.50$\,D whether formed self-consistently or by averaging, and the generalised valence bond
+pair, in which the energy chooses the mixture, $3.06$\,D at overlap $0.86$; experiment gives $1.82$\,D. 2split's
+agreement is not evidence for it: its energy lies $0.09$\,Ha below the valence bond pair's, the free wall between
+partners costing nothing, as in H$_2$, where 2split overbinds by more than half.
+
+Water adds a constraint, its measured quadrupole:
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+Water & Dipole (D) & Quadrupole $\Theta_{xx}/\Theta_{yy}$ (D\,\AA) \\
+\midrule
+all pairs 2hom & 3.50 & $+3.00/-2.73$ \\
+lone pairs 2split (lowest energy) & 2.43 & $+2.25/-1.92$ \\
+bond pairs 2split & 1.99 & $+1.39/-1.01$ \\
+walls moved to CCSD counts & 1.70 & $+1.94/-1.81$ \\
+experiment & 1.857 & $+2.63/-2.50$ \\
+\bottomrule
+\end{tabular}
+\caption{Water: no construction gets dipole and quadrupole together.}\label{tab:waterquad}
+\end{table}
+Every construction that brings the dipole down shrinks the quadrupole: the walls must change shape, not only
+position. That is the open problem of the polarity.
 
 \section{Towards proteins}
 Chignolin~\cite{chignolin} is the first protein: 10 residues (GYDPETGTWG, PDB 1UAO), 138 atoms, 572 electrons, net
@@ -230,7 +285,7 @@ direct path: the independently recomputed energies differ by $0.14$\,Ha ($91$\,k
 NMA does not carry over to 31 domains; the direct path is used, and is also faster here ($1.9$ against $2.4$\,s per
 step).
 
-\paragraph{Energies.} The energy is recomputed independently from the dumped state (kinetic energy with the homogeneous
+\paragraph{Energies (superseded below).} The energy is recomputed independently from the dumped state (kinetic energy with the homogeneous
 Neumann condition at partner walls, Pauli surface terms, Coulomb terms by FFT convolution). Kinetic and surface terms
 agree with the solver to $0.01$\,Ha. The electron--electron repulsion does not: the solver reads it $1.62$--$1.73$\,Ha
 ($0.5\%$) high, against $0.03$\,Ha ($0.1\%$) for formaldehyde, and the excess varies by $0.1$\,Ha between conformers.
@@ -257,41 +312,65 @@ the readout: the basic model, with free walls between pairs, prefers the compact
 groups lie closest. It is the same shortfall as the over-bound hydrogen-bonded dimers and the collapsing methane dimer
 found before: too little Pauli cost between groups that are not bonded. Conformer energies, and any relaxation or
 folding built on them, need that cost first; the distribution at a given geometry, the question of this article, is
-not affected. A test is running
-that holds the density fixed and relaxes only the potentials, to see whether the excess is a lag of the potentials
-behind the density.
+not affected.
+
+\paragraph{The excess found.} The repulsion excess was the solver's normalisation: the densities were rescaled only
+every twentieth step, grew about $1\%$ in between, and the potentials followed them. Normalising every step removes it:
+on the four conformers solver and independent repulsion now agree to $0.06$--$0.08$\,Ha. Rerun so, the independent
+energies still put $\alpha_R$ lowest ($-54$\,kcal/mol against C7eq; C5 $+71$, C7ax $+55$), but they cannot be quoted:
+the free walls respond to how a run starts, and a restart of C7eq from its own converged state lands $0.06$\,Ha away
+with the walls held and $0.26$\,Ha with them free, more than the whole spread between the conformers. Conformer energies
+wait for walls that settle the same way every time. The table above is kept as the record of the earlier runs.
+
+\paragraph{Dipoles.} After the fix: C7eq $2.66$\,D against references $2.67$--$3.15$, C7ax $3.28$ against
+$3.32$--$3.79$, C5 $8.81$ against $2.87$--$3.13$, $\alpha_R$ $13.67$ against $6.96$--$7.52$. The two compact conformers are
+right; the two extended ones, where the backbone C=O and N--H dipoles add rather than cancel, come out $1.8$--$3\times$
+too large. The fix moved no dipole by more than $0.2$\,D.
 
 \paragraph{Surface potential.} Against $\omega$B97X/aug-cc-pVTZ on the whole $\rho=0.001$ surface (about $11{,}700$
 points), the pattern holds in every conformer and the size is too large, as for the other backbone molecules:
-correlation $0.809/0.862/0.823/0.920$ and slope $1.62/1.79/1.59/1.90$ for C7eq/C5/C7ax/$\alpha_R$. The 3D view is
-the Protein Simulator page of the gallery.
+correlation $0.835/0.880/0.840/0.930$ and slope $1.59/1.79/1.53/1.89$ for C7eq/C5/C7ax/$\alpha_R$ after the fix. The 3D
+view is the Protein Simulator page of the gallery.
 
 \subsection{Fragments}
 Each residue becomes a fragment (MFCC~\cite{mfcc}): the residue with caps cut from its neighbours (C, O and C$_\alpha$
 of residue $r-1$; N and the carbons of residue $r+1$), the cut bonds closed with hydrogens at $1.09$\,\AA. Overlapping
 caps are subtracted as $N$-methylacetamide-like pieces, so a property of the whole is the sum over fragments minus the
 sum over caps: chignolin gives ten fragments and nine caps. The rest of the protein can enter each piece as point
-charges. Each piece is small enough for the direct repulsion path at $h=0.1$, and any protein size is reached by more
-pieces, not a larger grid.
+charges. Any protein size is reached by more pieces, not a larger grid. Every chignolin piece but one fits the direct
+repulsion path at $h=0.1$; Trp9, $36$ atoms, runs at $h=0.12$.
 
-Two fragments have been run, each compared with HF/6-31G* of the same piece on its own $\rho=0.001$ surface:
+All nineteen pieces have been run with the normalisation fix, each compared with HF/6-31G* of the same piece on its
+own $\rho=0.001$ surface, and the protein assembled from them against HF/6-31G* of the whole:
 \begin{table}[H]
 \centering\small
-\begin{tabular}{lccccc}
+\begin{tabular}{lcc}
 \toprule
-Piece & Atoms & Net charge & Dipole RealQM / HF (D) & ESP corr & ESP slope \\
+Pieces & ESP corr & ESP slope \\
 \midrule
-Gly1 (N-terminus) & 15 & $+1$ & 38.61 / 37.46 & 0.915 & 1.16 \\
-Gly10 (C-terminus) & 14 & $-1$ & 45.21 / 39.89 & 0.950 & 1.39 \\
+nine caps (neutral) & $0.90$--$0.92$ & $1.62$--$1.72$ \\
+neutral fragments & $0.81$--$0.92$ & $1.37$--$1.70$ \\
+charged fragments (Gly1, Asp3, Glu5, Gly10) & $0.92$--$0.95$ & $1.15$--$1.37$ \\
+Trp9 ($h=0.12$) & $0.72$ & $1.12$ \\
+\midrule
+chignolin assembled & $0.956$ & $1.24$ \\
 \bottomrule
 \end{tabular}
-\caption{Chignolin fragments against HF/6-31G*. Dipoles of charged pieces are taken about the origin of the molecule
-file and are not intrinsic; the correlation and slope are of the surface potential with its mean removed.}
+\caption{Chignolin pieces against HF/6-31G* of the same piece, and the assembled protein against HF/6-31G* of the
+whole. Correlation and slope of the surface potential with its mean removed.}
 \label{tab:frag}
 \end{table}
-The pattern holds at fragment size. The slopes are lower than for NMA ($1.74$), but these are charged pieces whose
-potential is shaped by the net charge, and the reference is Hartree--Fock, not CCSD; the size factor of the neutral
-backbone is not yet measured at protein size.
+The assembled protein has the reference's pattern over its whole surface (sign agreement $0.94$) and a dipole of
+$91.9$ against $70.3$\,D, $6^\circ$ apart (Figure~\ref{fig:chig}). Its size factor, $1.24$, is below the neutral pieces'
+$1.6$--$1.7$ because the net charge, exact by construction, dominates the potential of the whole. The aromatic residues
+agree least well, Tyr2 at $0.81$ and Trp9 at $0.72$. Each piece is computed alone, so the polarisation of one residue
+by its neighbours is missing; the run with every piece embedded in the AMBER charges of the rest follows.
+\begin{figure}[H]
+\centering\includegraphics[width=0.95\textwidth]{figs_proteins/chignolin_esp.pdf}
+\caption{Chignolin: the potential on the $\rho=0.001$ surface, RealQM assembled from nineteen pieces (left) and
+HF/6-31G* of the whole protein (right), front and back. Each side on its own colour scale, so the panels compare the
+pattern; RealQM's potential is $1.24$ times stronger overall.}\label{fig:chig}
+\end{figure}
 
 \subsection{A binding pocket}
 The streptavidin--biotin complex (PDB 1STP~\cite{stp}) is the test of a binding site. The tetramer (6976 atoms with
@@ -325,7 +404,7 @@ the next run.
 \toprule
 System & Atoms & Status \\
 \midrule
-Chignolin & 138 & reference done; two of nineteen pieces run \\
+Chignolin & 138 & all nineteen pieces and the assembly done; embedded run next \\
 Streptavidin--biotin pocket & 6976 & references done; RealQM run next \\
 Trp-cage (1L2Y)~\cite{trpcage} & about 300 & to come \\
 Villin headpiece (1YRF)~\cite{villin} & about 600 & to come \\
@@ -336,10 +415,12 @@ Villin headpiece (1YRF)~\cite{villin} & about 600 & to come \\
 \section{Open items}
 \begin{itemize}
 \item The RealQM run of the streptavidin--biotin pocket.
-\item The remaining chignolin pieces, and the assembled protein against HF/6-31G*.
-\item The solver's excess electron--electron repulsion on 31 domains, and with it the alanine-dipeptide conformer
-  energies; the heavy-atom force terms needed to relax the conformers (molecular-forces article).
-\item The fast protocol (preconditioned step, density stopping rule) on the remaining chignolin pieces and the pocket.
+\item Chignolin with every piece embedded in the charges of the rest; Trp9 at $h=0.1$, which needs a repulsion path
+  using less memory than the direct one.
+\item A rule for the walls between lone pairs and bond pairs with nothing imported, tested on water's dipole and
+  quadrupole together.
+\item Walls that settle the same way from every start, without which the alanine-dipeptide conformer energies cannot
+  be quoted; the heavy-atom force terms needed to relax the conformers (molecular-forces article).
 \item An experimental yardstick for the distribution: the X-ray charge density of crambin at $0.54$\,\AA~\cite{crambin}.
 \item The C--N/O and S size factor: a rule stated in advance, tested for transfer from small molecules to fragments
   and the pocket.
