@@ -1716,7 +1716,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
               + Pin[id + p.S]  + Pin[id - p.S]
               + Pin[id + 1u]   + Pin[id - 1u];
   let rhs = p.h2 * p.TWO_PI * rhoTotal[id];
-  Pout[id] = 0.3333 * Pc + (sum_nbr + rhs) / 9.0;
+  // 2026-12-07: was 0.3333 * Pc -- its fixed point solves -lap P + 3e-4 P/h^2 = 2 pi rho, a SCREENED Poisson equation
+  // (screening length h/0.0173 = 5.8 bohr at h 0.1). Exact damped Jacobi needs Pc / 3.
+  Pout[id] = Pc / 3.0 + (sum_nbr + rhs) / 9.0;
 }
 `;
 
@@ -2093,6 +2095,104 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   Pf[fid] += 0.5 * corr;
 }
 `;
+// NOTE 2026-12-07 (read, not yet run-tested): with computeResidualWGSL's r = -2 pi rho - lap P and coarseSmoothWGSL
+// solving -lap E = f, this correction has lap E = -r, i.e. the OPPOSITE sign to the one that removes the residual
+// (lap(P+E) = -2 pi rho needs lap E = +r). Used only by the old total-Poisson + SIC path (>5 domains without ?pot=),
+// whose V_ee was found ~2.5 Ha low in CH4 (2026-11-14). Left as it is; the direct-path V-cycle below has its own shaders.
+
+// ---- 2026-12-07 MULTILEVEL V-CYCLE for the direct-path potentials (?mg=1 -> window.USER_POT_MG) ----
+// The direct path relaxes each P_direct[m] (lap P = -2 pi rho_other) by explicit sweeps; the lowest mode decays ~7e-5 per
+// sweep on a 260-cell box, so the far field lags by ~10^3 steps and V_ee reads ~1.9 Ha high on the alanine dipeptide
+// (hold test 2026-12-07: excess 1.89 -> 0.58 -> 0.29 -> 0.19 Ha over three 1200-step legs with psi held). One V-cycle
+// per domain per step (levels NN, NN/2, ... down to 4 cells; damped Jacobi omega = 2/3 on every level; full weighting;
+// trilinear prolongation; zero Dirichlet error on coarse boundaries, so the fine boundary values are kept) solves the
+// same discrete equation as the sweeps, with every wavelength reduced in one cycle. Same fixed point, no new physics.
+const MG_LEVELS = (() => { const L = [NN]; while (L[L.length - 1] >= 8) L.push(Math.floor(L[L.length - 1] / 2)); return L; })();
+const mgLvl = (l) => { const N = MG_LEVELS[l], S = N + 1, Hl = hGrid * Math.pow(2, l); return { N, S, S2: S * S, H2: Hl * Hl, NI: (N - 1) * (N - 1) * (N - 1) }; };
+const mgHead = (A) => `
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let NM = ${A.N - 1}u;
+  if (gid.x >= ${A.NI}u) { return; }
+  let k = (gid.x % NM) + 1u; let j = ((gid.x / NM) % NM) + 1u; let i = (gid.x / (NM * NM)) + 1u;
+  let id = i * ${A.S2}u + j * ${A.S}u + k;`;
+const mgLap = (A, u) => `(${u}[id + ${A.S2}u] + ${u}[id - ${A.S2}u] + ${u}[id + ${A.S}u] + ${u}[id - ${A.S}u] + ${u}[id + 1u] + ${u}[id - 1u])`;
+// level 0 residual: r = 2 pi rho + lap(P)/h^2   (fine grid, uses the fine dispatch layout)
+const mgResid0WGSL = `
+${paramStructWGSL}
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> u: array<f32>;
+@group(0) @binding(2) var<storage, read> rho: array<f32>;
+@group(0) @binding(3) var<storage, read_write> r: array<f32>;
+${cellIdxWGSL}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let NM = p.NN - 1u;
+  let cell = cellIdx(gid);
+  if (cell >= NM * NM * NM) { return; }
+  let k = (cell % NM) + 1u; let j = ((cell / NM) % NM) + 1u; let i = (cell / (NM * NM)) + 1u;
+  let id = i * p.S2 + j * p.S + k;
+  let lap = u[id + p.S2] + u[id - p.S2] + u[id + p.S] + u[id - p.S] + u[id + 1u] + u[id - 1u] - 6.0 * u[id];
+  r[id] = p.TWO_PI * rho[id] + lap * p.inv_h2;
+}`;
+// coarse residual on level l: r = f + lap(u)/H^2
+const mgResidWGSL = (A) => `
+@group(0) @binding(0) var<storage, read> u: array<f32>;
+@group(0) @binding(1) var<storage, read> f: array<f32>;
+@group(0) @binding(2) var<storage, read_write> r: array<f32>;
+${mgHead(A)}
+  r[id] = f[id] + (${mgLap(A, 'u')} - 6.0 * u[id]) * ${(1 / A.H2).toExponential(8)};
+}`;
+// damped Jacobi (omega 2/3) for -lap u = f on level l
+const mgSmoothWGSL = (A) => `
+@group(0) @binding(0) var<storage, read> u: array<f32>;
+@group(0) @binding(1) var<storage, read_write> uo: array<f32>;
+@group(0) @binding(2) var<storage, read> f: array<f32>;
+${mgHead(A)}
+  uo[id] = u[id] / 3.0 + (${mgLap(A, 'u')} + ${A.H2.toExponential(8)} * f[id]) / 9.0;
+}`;
+// full weighting, level F -> level C (coarse cell I sits on fine cell 2I)
+const mgRestrictWGSL = (F, C) => `
+@group(0) @binding(0) var<storage, read> fine: array<f32>;
+@group(0) @binding(1) var<storage, read_write> coarse: array<f32>;
+${mgHead(C)}
+  let fc = (2u * i) * ${F.S2}u + (2u * j) * ${F.S}u + 2u * k;
+  var v: f32 = 0.0;
+  for (var a: i32 = -1; a <= 1; a++) { for (var b: i32 = -1; b <= 1; b++) { for (var c: i32 = -1; c <= 1; c++) {
+    let w = f32((2 - abs(a)) * (2 - abs(b)) * (2 - abs(c)));
+    v += w * fine[u32(i32(fc) + a * ${F.S2} + b * ${F.S} + c)];
+  } } }
+  coarse[id] = v * 0.015625;
+}`;
+// trilinear prolongation level C -> level F, added to u (fine-level variant uses the fine dispatch layout)
+const mgProlongBody = (F, C) => `
+  let ci = i / 2u; let cj = j / 2u; let ck = k / 2u;
+  let ci1 = min(ci + (i & 1u), ${C.N}u); let cj1 = min(cj + (j & 1u), ${C.N}u); let ck1 = min(ck + (k & 1u), ${C.N}u);
+  let wi = select(1.0, 0.5, (i & 1u) == 1u); let wj = select(1.0, 0.5, (j & 1u) == 1u); let wk = select(1.0, 0.5, (k & 1u) == 1u);
+  let wi1 = 1.0 - wi; let wj1 = 1.0 - wj; let wk1 = 1.0 - wk;
+  let a0 = ci * ${C.S2}u; let a1 = ci1 * ${C.S2}u; let b0 = cj * ${C.S}u; let b1 = cj1 * ${C.S}u;
+  let corr = wi * (wj * (wk * e[a0 + b0 + ck] + wk1 * e[a0 + b0 + ck1]) + wj1 * (wk * e[a0 + b1 + ck] + wk1 * e[a0 + b1 + ck1]))
+           + wi1 * (wj * (wk * e[a1 + b0 + ck] + wk1 * e[a1 + b0 + ck1]) + wj1 * (wk * e[a1 + b1 + ck] + wk1 * e[a1 + b1 + ck1]));
+  u[id] += corr;
+}`;
+const mgProlongWGSL = (F, C) => `
+@group(0) @binding(0) var<storage, read> e: array<f32>;
+@group(0) @binding(1) var<storage, read_write> u: array<f32>;
+${mgHead(F)}${mgProlongBody(F, C)}`;
+const mgProlong0WGSL = (C) => `
+${paramStructWGSL}
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read> e: array<f32>;
+@group(0) @binding(2) var<storage, read_write> u: array<f32>;
+${cellIdxWGSL}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let NM = p.NN - 1u;
+  let cell = cellIdx(gid);
+  if (cell >= NM * NM * NM) { return; }
+  let k = (cell % NM) + 1u; let j = ((cell / NM) % NM) + 1u; let i = (cell / (NM * NM)) + 1u;
+  let id = i * p.S2 + j * p.S + k;${mgProlongBody(null, C)}`;
+let MGD = null;   // { PL: {...}, B: {...}, G: {...} } built when USER_POT_MG and the direct path is on
 
 // === Atomic norm accumulation (scales to 1000+ atoms) ===
 const accumNormsWGSL = `
@@ -4311,6 +4411,224 @@ async function initGPU() {
         + ' norms ' + Array.from(nrm).filter((x, n) => Z[n] > 0).map(x => x.toFixed(4)).join(',') + ' | E over relax ' + hist.slice(-4).map(x => x.toFixed(6)).join(' ') + ' | Vee ' + E_ee.toFixed(5));
       return { E: E, T: E_T, VeK: E_eK, Vee: E_ee, VKK: E_KK };
     };
+    // shared by mdRun and relaxRun (2026-12-08): nucleus of an entry, softened nucleus-nucleus force (same 0.04 h^2
+    // softening as E_KK), density relaxation in chunks of 50, and the K / box-wall P rewrite after nuclei move
+    const _md = (() => {
+      const nucOf = a => uniqueNuclei.findIndex(u => u.elecIndices.indexOf(a) >= 0);
+      const fNuc = a => {
+        const ia = nucOf(a), ea = uniqueNuclei[ia].elecIndices[0], f = [0, 0, 0];
+        for (let b = 0; b < uniqueNuclei.length; b++) {
+          if (b === ia) continue;
+          const eb = uniqueNuclei[b].elecIndices[0];
+          const d = [0, 1, 2].map(c => (nucPos[ea][c] - nucPos[eb][c]) * hGrid);
+          const r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] + 0.04 * h2v, w = uniqueNuclei[ia].Z_eff * uniqueNuclei[b].Z_eff / (r2 * Math.sqrt(r2));
+          for (let c = 0; c < 3; c++) f[c] += w * d[c];
+        }
+        return f;
+      };
+      const relaxAll = async n => { for (let r = 0; r < n; r += 50) await doSteps(Math.min(50, n - r)); };
+      const moveK = async () => {
+        fillAtomBuf();
+        const e1 = device.createCommandEncoder(); e1.clearBuffer(K_buf); device.queue.submit([e1.finish()]);
+        const e2 = device.createCommandEncoder(); const kp = e2.beginComputePass(); kp.setPipeline(recomputeK_PL); kp.setBindGroup(0, recomputeK_BG);
+        dispatchLinear(kp, S3); kp.end(); device.queue.submit([e2.finish()]); await device.queue.onSubmittedWorkDone(); await addExtK();
+        if (USE_DIRECT_POTHER && N_ELECTRONS > 1 && initPdirectBndPL) {
+          const eb = device.createCommandEncoder(); const bp = eb.beginComputePass(); bp.setPipeline(initPdirectBndPL);
+          for (let m = 0; m < NELEC; m++) if (Z[m] !== 0) for (const bg of initPdirectBndBG[m]) { bp.setBindGroup(0, bg); dispatchLinear(bp, S3); }
+          bp.end(); device.queue.submit([eb.finish()]); await device.queue.onSubmittedWorkDone();
+        }
+      };
+      // follow(pend) (2026-12-09): RIGID MOVE of the electron structure with the nuclei. pend[i] = displacement (cells)
+      // of unique nucleus i since the last remap; nucPos already holds the NEW positions. Every cell gets the displacement
+      // d(x) = sum_i w_i d_i / sum_i w_i, w_i = 1/(|x - R_i|^4 + 1) (cells): near a nucleus it moves with that nucleus, a
+      // bond wall between a moving and a fixed atom moves part of the way. Each cell takes the label and psi of the cell
+      // nearest to x - d(x) (pull-back; generalises shiftEvalState's whole-molecule shift); every domain is then
+      // renormalised to its Z. Returns the old label/psi arrays so a rejected trial can restore them.
+      const rdBuf = async (src, u32) => {
+        const rb = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+        const enc = device.createCommandEncoder(); enc.copyBufferToBuffer(src, 0, rb, 0, bs); device.queue.submit([enc.finish()]);
+        await rb.mapAsync(GPUMapMode.READ); const a = rb.getMappedRange().slice(0); rb.unmap(); rb.destroy();
+        return u32 ? new Uint32Array(a) : new Float32Array(a);
+      };
+      const writeLU = (L, U) => {
+        device.queue.writeBuffer(labelBuf, 0, L); device.queue.writeBuffer(label2Buf, 0, L);
+        device.queue.writeBuffer(U_buf[0], 0, U); device.queue.writeBuffer(U_buf[1], 0, U); device.queue.writeBuffer(U_prev_buf, 0, U);
+      };
+      const follow = async pend => {
+        const lab = await rdBuf(labelBuf, true), U = await rdBuf(U_buf[cur], false);
+        const NL = new Uint32Array(lab.length), NU = new Float32Array(U.length);
+        const R = uniqueNuclei.map(u => nucPos[u.elecIndices[0]]), nn = R.length;
+        let moved = 0;
+        for (let i = 0; i < S; i++) for (let j = 0; j < S; j++) for (let k = 0; k < S; k++) {
+          let sw = 0, dx = 0, dy = 0, dz = 0;
+          for (let n = 0; n < nn; n++) {
+            const ax = i - R[n][0], ay = j - R[n][1], az = k - R[n][2], r2 = ax * ax + ay * ay + az * az, w = 1 / (r2 * r2 + 1);
+            sw += w; dx += w * pend[n][0]; dy += w * pend[n][1]; dz += w * pend[n][2];
+          }
+          const si = Math.min(S - 1, Math.max(0, Math.round(i - dx / sw))), sj = Math.min(S - 1, Math.max(0, Math.round(j - dy / sw))),
+                sk = Math.min(S - 1, Math.max(0, Math.round(k - dz / sw)));
+          const p = (i * S + j) * S + k, q = (si * S + sj) * S + sk;
+          NL[p] = lab[q]; NU[p] = U[q]; if (q !== p) moved++;
+        }
+        const nrm = new Float64Array(NELEC), dV = hGrid * hGrid * hGrid;
+        for (let p = 0; p < NL.length; p++) if (NL[p] < NELEC) nrm[NL[p]] += NU[p] * NU[p] * dV;
+        for (let p = 0; p < NL.length; p++) if (NL[p] < NELEC && Z[NL[p]] > 0 && nrm[NL[p]] > 0) NU[p] *= Math.sqrt(Z[NL[p]] / nrm[NL[p]]);
+        writeLU(NL, NU);
+        return { lab, U, moved };
+      };
+      return { nucOf, fNuc, relaxAll, moveK, follow, writeLU };
+    })();
+    // window.mdRun(o) (2026-12-07): BORN-OPPENHEIMER MOLECULAR DYNAMICS prototype, velocity Verlet, no damping.
+    // o.move: entries that move (bare protons: rc = 0, one entry per nucleus); everything else stays fixed.
+    // Per nuclear step (dt au): half kick, drift (kernels move continuously, never snapped), K recomputed and the
+    // box-wall values of P_direct rewritten, then o.relax electronic steps (psi FOLLOWS, not re-solved), force read,
+    // half kick. Force = the volume integral Z INT rho (r-R)/r^3 over r > clamp (USER_FORCE_VOLUME: the exact derivative
+    // of V_eK with the solver's own clamped kernel) + kernel-kernel repulsion with the SAME softening as E_KK
+    // (0.04 h^2), so that E + KE is the conserved quantity when psi is converged and the walls are held. The beta
+    // self-consistency is held during the run (as in shiftEvalState). Logs one 'MD ' line per nuclear step.
+    window.mdRun = async function (o) {
+      if (!USE_VOLUME_FORCE) throw new Error('mdRun needs USER_FORCE_VOLUME (h2_beta default)');
+      const mv = o.move, dt = o.dt, relax = o.relax, mass = mv.map(() => o.mass || 1836.15267);
+      if (relax % N_MOVE) throw new Error('mdRun: relax must be a multiple of N_MOVE=' + N_MOVE);
+      if (window._betaScSaved === undefined) window._betaScSaved = window.USER_BETA_SC || 0;
+      window.USER_BETA_SC = 0;
+      if (o.freeWalls) window.FREEZE_BOUNDARY = false;
+      const { nucOf, fNuc, relaxAll, moveK } = _md;
+      const force = () => mv.map(a => { const fn = fNuc(a); return [0, 1, 2].map(c => nucForceElec[a][c] + fn[c]); });
+      const posAu = a => nucPos[a].map(x => x * hGrid);
+      const line = (n, F, v) => {
+        let ke = 0; for (let q = 0; q < mv.length; q++) ke += 0.5 * mass[q] * (v[q][0] ** 2 + v[q][1] ** 2 + v[q][2] ** 2);
+        console.log('MD n=' + n + ' t=' + (n * dt).toFixed(2) + 'au(' + (n * dt * 0.0241888).toFixed(4) + 'fs) E=' + E.toFixed(7) + ' KE=' + ke.toFixed(7)
+          + ' Etot=' + (E + ke).toFixed(7) + ' mu=' + [window._dip_x, window._dip_y, window._dip_z].map(x => Number(x).toFixed(5)).join(',')
+          + ' x=' + mv.map(a => posAu(a).map(x => x.toFixed(5)).join(',')).join(';')
+          + ' F=' + F.map(f => f.map(x => x.toFixed(5)).join(',')).join(';') + ' step=' + tStep);
+      };
+      // o.disp (bohr, 2026-12-08): move each proton along the bond from its nearest other nucleus before the run
+      // (negative = shorter), then o.prerelax density steps at the new geometry before the start force
+      if (o.disp) {
+        for (const a of mv) {
+          const ia = nucOf(a); let best = -1, bd = 1e30;
+          for (let b = 0; b < uniqueNuclei.length; b++) {
+            if (b === ia) continue; const eb = uniqueNuclei[b].elecIndices[0];
+            const d2 = [0, 1, 2].reduce((s, c) => s + (nucPos[a][c] - nucPos[eb][c]) ** 2, 0); if (d2 < bd) { bd = d2; best = eb; }
+          }
+          const u = [0, 1, 2].map(c => (nucPos[a][c] - nucPos[best][c]) / Math.sqrt(bd));
+          for (let c = 0; c < 3; c++) { const dx = o.disp * u[c] / hGrid; nucPos[a][c] += dx; molNucPos[a][c] += dx; }
+        }
+        await moveK();
+        console.log('MD displaced protons ' + o.disp + ' bohr along their bonds');
+      }
+      if (o.prerelax) await relaxAll(o.prerelax);
+      // align tStep to N_MOVE so the last step of every relax computes the force, then the start force
+      const al = (N_MOVE - (tStep % N_MOVE)) % N_MOVE; if (al) await doSteps(al);
+      await relaxAll(relax);
+      let F = force(), v = mv.map(a => (o.v0 && o.v0[a]) ? o.v0[a].slice() : [0, 0, 0]);
+      line(0, F, v);
+      for (let n = 1; n <= o.nsteps; n++) {
+        for (let q = 0; q < mv.length; q++) for (let c = 0; c < 3; c++) {
+          v[q][c] += 0.5 * dt * F[q][c] / mass[q];
+          const dx = v[q][c] * dt / hGrid; nucPos[mv[q]][c] += dx; molNucPos[mv[q]][c] += dx;
+        }
+        await moveK();
+        await relaxAll(relax);
+        F = force();
+        for (let q = 0; q < mv.length; q++) for (let c = 0; c < 3; c++) v[q][c] += 0.5 * dt * F[q][c] / mass[q];
+        line(n, F, v);
+        if (!isFinite(E)) throw new Error('mdRun: E not finite at n=' + n);
+      }
+      return true;
+    };
+    // window.relaxRun(o) (2026-12-08): GEOMETRY RELAXATION in pseudo-time, force-driven, ENERGY-CHECKED. Each trial
+    // moves the listed nuclei by alpha*F (capped at o.maxDisp bohr per nucleus), relaxes the density o.relax steps and
+    // accepts only if E + E_rest did not rise by more than o.etol; otherwise the old geometry is restored and alpha
+    // halved. Accepted steps grow alpha by 1.2 (up to o.alphaMax). Stops when max|F| < o.ftol or alpha < o.alphaMin.
+    // o.move: entries; all entries of the same nucleus move together and their forces add. o.rest: declared restraints
+    // [{a, b, target, k}] on entries, flat-bottom E_r = k/2 (d - target)^2 for d > target, logged separately (E_rest),
+    // never switching the quantum forces off. Walls and beta_sc held as in mdRun. Logs one 'RX ' line per trial.
+    // CAUTION: the solver's heavy-atom force readout lacks the core-sphere and wall terms (tools/wall_force.py);
+    // moving nuclei with r_c > 0 is allowed but the energy check is then the only safeguard.
+    window.relaxRun = async function (o) {
+      if (!USE_VOLUME_FORCE) throw new Error('relaxRun needs USER_FORCE_VOLUME (h2_beta default)');
+      const { nucOf, fNuc, relaxAll, moveK, follow, writeLU } = _md;
+      // o.follow (2026-12-09): RIGID MOVE THEN RELAX. Nuclear displacements accumulate per nucleus; once one COMPONENT reaches
+      // half a cell, labels and psi are moved with the nuclei (_md.follow), then the walls are FREE for o.wallSteps density
+      // steps (default 50) and frozen again for the rest of the trial's relaxation. A rejected trial restores them.
+      const FOL = !!o.follow, wallSteps = o.wallSteps || 50;
+      const pend = uniqueNuclei.map(() => [0, 0, 0]);
+      if (FOL) window.FREEZE_BOUNDARY = true;
+      const relax = o.relax || 20, maxDisp = o.maxDisp || 0.05, etol = o.etol === undefined ? 1e-5 : o.etol;
+      const ftol = o.ftol || 1e-3, alphaMin = o.alphaMin || 0.01, alphaMax = o.alphaMax || 20;
+      let alpha = o.alpha || 1.0;
+      if (relax % N_MOVE) throw new Error('relaxRun: relax must be a multiple of N_MOVE=' + N_MOVE);
+      if (FOL && wallSteps % N_MOVE) throw new Error('relaxRun: wallSteps must be a multiple of N_MOVE=' + N_MOVE);
+      if (window._betaScSaved === undefined) window._betaScSaved = window.USER_BETA_SC || 0;
+      window.USER_BETA_SC = 0;
+      const nucs = [...new Set(o.move.map(nucOf))];
+      const ents = nucs.map(i => uniqueNuclei[i].elecIndices);
+      if (nucs.some((i, q) => ents[q].some(e => (r_cut[e] || 0) > 0)))
+        console.log('RX WARNING: moving nuclei with r_c > 0; heavy-atom force readout not validated, energy check only');
+      const rest = o.rest || [];
+      const dist = (a, b) => Math.sqrt([0, 1, 2].reduce((s, c) => s + ((nucPos[a][c] - nucPos[b][c]) * hGrid) ** 2, 0));
+      const eRest = () => rest.reduce((s, r) => { const d = dist(r.a, r.b); return s + (d > r.target ? 0.5 * r.k * (d - r.target) ** 2 : 0); }, 0);
+      const fRest = e => {   // restraint force on entry e (Ha/bohr)
+        const f = [0, 0, 0];
+        for (const r of rest) {
+          if (r.a !== e && r.b !== e) continue;
+          const o2 = r.a === e ? r.b : r.a, d = dist(e, o2); if (d <= r.target) continue;
+          const g = -r.k * (d - r.target) / d;
+          for (let c = 0; c < 3; c++) f[c] += g * (nucPos[e][c] - nucPos[o2][c]) * hGrid;
+        }
+        return f;
+      };
+      const force = () => nucs.map((i, q) => {
+        const f = fNuc(ents[q][0]);
+        for (const e of ents[q]) { const fr = fRest(e); for (let c = 0; c < 3; c++) f[c] += (nucForceElec[e] ? nucForceElec[e][c] : 0) + fr[c]; }
+        return f;
+      });
+      const save = () => ents.map(es => es.map(e => [nucPos[e].slice(), molNucPos[e].slice()]));
+      const restore = sv => ents.forEach((es, q) => es.forEach((e, j) => { nucPos[e] = sv[q][j][0].slice(); molNucPos[e] = sv[q][j][1].slice(); }));
+      const fmax = F => Math.max(...F.map(f => Math.hypot(f[0], f[1], f[2])));
+      const line = (n, tag, Er, F, acc, rej) => console.log('RX n=' + n + ' ' + tag + ' E=' + E.toFixed(7) + ' Erest=' + Er.toFixed(7)
+        + ' Etot=' + (E + Er).toFixed(7) + ' alpha=' + alpha.toFixed(4) + ' maxF=' + fmax(F).toFixed(5) + ' acc=' + acc + ' rej=' + rej
+        + ' x=' + ents.map(es => nucPos[es[0]].map(x => (x * hGrid).toFixed(5)).join(',')).join(';')
+        + (rest.length ? ' d=' + rest.map(r => dist(r.a, r.b).toFixed(4)).join(',') : '') + ' step=' + tStep);
+      const al = (N_MOVE - (tStep % N_MOVE)) % N_MOVE; if (al) await doSteps(al);
+      await relaxAll(relax);
+      let F = force(), Er = eRest(), Eold = E + Er, acc = 0, rej = 0;
+      line(0, 'start', Er, F, acc, rej);
+      for (let n = 1; n <= o.nsteps; n++) {
+        if (fmax(F) < ftol) { console.log('RX converged: max|F| ' + fmax(F).toExponential(3) + ' < ' + ftol); break; }
+        if (alpha < alphaMin) { console.log('RX stopped: alpha ' + alpha.toExponential(3) + ' < ' + alphaMin + ' (energy rises along the force)'); break; }
+        const sv = save(), pendSv = pend.map(p => p.slice());
+        nucs.forEach((i, q) => {
+          let dx = F[q].map(f => alpha * f); const m = Math.hypot(dx[0], dx[1], dx[2]); if (m > maxDisp) dx = dx.map(x => x * maxDisp / m);
+          for (const e of ents[q]) for (let c = 0; c < 3; c++) { nucPos[e][c] += dx[c] / hGrid; molNucPos[e][c] += dx[c] / hGrid; }
+          for (let c = 0; c < 3; c++) pend[i][c] += dx[c] / hGrid;
+        });
+        await moveK();
+        let fol = null;
+        if (FOL && Math.max(...pend.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1]), Math.abs(p[2])))) >= 0.5) {   // per AXIS: the pull-back rounds each component
+          fol = await follow(pend); pend.forEach(p => { p[0] = p[1] = p[2] = 0; });
+          window.FREEZE_BOUNDARY = false; await relaxAll(wallSteps); window.FREEZE_BOUNDARY = true;
+          console.log('RX follow: labels/psi moved with the nuclei (' + fol.moved + ' cells), walls free ' + wallSteps + ' steps');
+        }
+        await relaxAll(relax);
+        const Fn = force(), Ern = eRest();
+        if (E + Ern <= Eold + etol) {
+          acc++; F = Fn; Er = Ern; Eold = E + Er; alpha = Math.min(alpha * 1.2, alphaMax);
+          line(n, 'acc' + (fol ? '+follow' : ''), Er, F, acc, rej);
+        } else {
+          rej++; const Etry = E + Ern;
+          restore(sv); pendSv.forEach((p, i) => { pend[i] = p; });
+          if (fol) writeLU(fol.lab, fol.U);
+          await moveK(); await relaxAll(relax);
+          F = force(); Er = eRest(); Eold = E + Er; alpha *= 0.5;
+          line(n, 'rej(' + (Etry - Eold).toExponential(2) + ')', Er, F, acc, rej);
+        }
+        if (!isFinite(E)) throw new Error('relaxRun: E not finite at n=' + n);
+      }
+      return { acc, rej };
+    };
     window.readLabelsPsi = async function () {
       const rbL = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
       const rbU = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
@@ -4879,6 +5197,44 @@ async function initGPU() {
           { binding: 4, resource: { buffer: domainBufs[m] } },
         ]}));
       }
+    }
+
+    // 2026-12-07 direct-path V-cycle (?mg=1): pipelines per level, shared level buffers, per-domain fine bind groups
+    if (USE_DIRECT_POTHER && window.USER_POT_MG && !MGD) {
+      const mk = (name, code) => {
+        const mod = device.createShaderModule({ code });
+        mod.getCompilationInfo().then(ci => { for (const msg of ci.messages) if (msg.type === 'error') console.error('MG shader ' + name + ': ' + msg.message + ' (line ' + msg.lineNum + ')'); });
+        return device.createComputePipeline({ layout: 'auto', compute: { module: mod, entryPoint: 'main' } });
+      };
+      const NL = MG_LEVELS.length, A = MG_LEVELS.map((_, l) => mgLvl(l));
+      const buf = (n) => device.createBuffer({ size: n * 4, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+      const PL = { resid0: mk('resid0', mgResid0WGSL), prol0: mk('prol0', mgProlong0WGSL(A[1])), resid: [], smooth: [], restr: [], prol: [] };
+      const B = { U: [], F: [], R: [] };
+      for (let l = 1; l < NL; l++) {
+        const n3 = A[l].S * A[l].S * A[l].S;
+        B.U[l] = [buf(n3), buf(n3)]; B.F[l] = buf(n3); B.R[l] = buf(n3);
+        PL.smooth[l] = mk('smooth' + l, mgSmoothWGSL(A[l]));
+        PL.resid[l] = mk('resid' + l, mgResidWGSL(A[l]));
+        PL.restr[l] = mk('restr' + l, mgRestrictWGSL(A[l - 1], A[l]));      // level l-1 -> l
+        if (l < NL - 1) PL.prol[l] = mk('prol' + l, mgProlongWGSL(A[l], A[l + 1]));   // level l+1 -> l
+      }
+      const bg = (pl, bufs) => device.createBindGroup({ layout: pl.getBindGroupLayout(0), entries: bufs.map((b, i) => ({ binding: i, resource: { buffer: b } })) });
+      const G = { resid0: [], prol0: [], restr: [], smooth: [], resid: [], prol: [] };
+      for (let m = 0; m < NELEC; m++) {
+        G.resid0[m] = bg(PL.resid0, [paramsBuf, P_directBuf[m], rhoTotalBuf, residualBuf]);
+        G.prol0[m] = bg(PL.prol0, [paramsBuf, B.U[1][0], P_directBuf[m]]);
+      }
+      for (let l = 1; l < NL; l++) {
+        G.restr[l] = bg(PL.restr[l], [l === 1 ? residualBuf : B.R[l - 1], B.F[l]]);
+        G.smooth[l] = [bg(PL.smooth[l], [B.U[l][0], B.U[l][1], B.F[l]]), bg(PL.smooth[l], [B.U[l][1], B.U[l][0], B.F[l]])];
+        G.resid[l] = bg(PL.resid[l], [B.U[l][0], B.F[l], B.R[l]]);
+        if (l < NL - 1) G.prol[l] = bg(PL.prol[l], [B.U[l + 1][0], B.U[l][0]]);
+      }
+      const ce = device.createCommandEncoder();
+      for (let l = 1; l < NL; l++) { ce.clearBuffer(B.U[l][0]); ce.clearBuffer(B.U[l][1]); }
+      device.queue.submit([ce.finish()]);
+      MGD = { PL, B, G, A, NL };
+      console.log('MG direct potentials: levels ' + MG_LEVELS.join('/') + ', pre ' + (window.USER_MG_PRE ?? 2) + ' post ' + (window.USER_MG_POST ?? 2) + ' cycles ' + (window.USER_MG_CYC ?? 1));
     }
 
     // Initialize P_direct buffers with 0.5/r on GPU (replaces CPU triple loop that blocked main thread)
@@ -5555,6 +5911,34 @@ async function doSteps(n) {
       // Jacobi iterations on P_direct[m] (persistent, accumulates across frames)
       // USER_P5_RELAX = false falls back to the damped-Jacobi sweeps
       const _p5 = (window.USER_P5_RELAX !== false);
+      if (MGD) {
+        // 2026-12-07 ?mg=1: V-cycle(s) on P_direct[m] instead of JACOBI_DIRECT explicit sweeps. Fine smoother = jacobiSmooth
+        // (omega 2/3, same equation, even counts so the result ends in P_directBuf[m]); coarse levels as built above.
+        const pre = 2 * Math.round((window.USER_MG_PRE ?? 2) / 2), post = 2 * Math.round((window.USER_MG_POST ?? 2) / 2);
+        const NCYC = window.USER_MG_CYC ?? 1, NL = MGD.NL, G = MGD.G, PL = MGD.PL;
+        const fineSweeps = (n) => { for (let js = 0; js < n; js++) { vp.setPipeline(jacobiSmoothPL); vp.setBindGroup(0, jacobiDirectBG[m][js % 2]); dispatchLinear(vp, INTERIOR); } };
+        const lin = (A) => vp.dispatchWorkgroups(Math.ceil(A.NI / 256));
+        for (let cy = 0; cy < NCYC; cy++) {
+          for (let l = 1; l < NL; l++) enc.clearBuffer(MGD.B.U[l][0]);
+          vp = enc.beginComputePass();
+          fineSweeps(pre);
+          vp.setPipeline(PL.resid0); vp.setBindGroup(0, G.resid0[m]); dispatchLinear(vp, INTERIOR);
+          vp.setPipeline(PL.restr[1]); vp.setBindGroup(0, G.restr[1]); lin(MGD.A[1]);
+          for (let l = 1; l < NL - 1; l++) {                        // down: smooth, residual, restrict
+            for (let s = 0; s < 2; s++) { vp.setPipeline(PL.smooth[l]); vp.setBindGroup(0, G.smooth[l][s % 2]); lin(MGD.A[l]); }
+            vp.setPipeline(PL.resid[l]); vp.setBindGroup(0, G.resid[l]); lin(MGD.A[l]);
+            vp.setPipeline(PL.restr[l + 1]); vp.setBindGroup(0, G.restr[l + 1]); lin(MGD.A[l + 1]);
+          }
+          for (let s = 0; s < 40; s++) { vp.setPipeline(PL.smooth[NL - 1]); vp.setBindGroup(0, G.smooth[NL - 1][s % 2]); lin(MGD.A[NL - 1]); }
+          for (let l = NL - 2; l >= 1; l--) {                       // up: prolong, smooth
+            vp.setPipeline(PL.prol[l]); vp.setBindGroup(0, G.prol[l]); lin(MGD.A[l]);
+            for (let s = 0; s < 2; s++) { vp.setPipeline(PL.smooth[l]); vp.setBindGroup(0, G.smooth[l][s % 2]); lin(MGD.A[l]); }
+          }
+          vp.setPipeline(PL.prol0); vp.setBindGroup(0, G.prol0[m]); dispatchLinear(vp, INTERIOR);
+          fineSweeps(post);
+          vp.end();
+        }
+      } else
       for (let js = 0; js < JACOBI_DIRECT; js++) {
         vp = enc.beginComputePass();
         vp.setPipeline(_p5 ? relaxPdirectPL : jacobiSmoothPL);

@@ -42,8 +42,8 @@
 <header>
   <h1>&#129516;&nbsp; Protein Simulator <span class="wip">work in progress</span></h1>
   <p>The electrostatic potential on the molecule's &rho;&nbsp;=&nbsp;0.001 surface &mdash; the potential a protein shows to
-  water, ions and ligands &mdash; from RealQM and from standard quantum mechanics (&omega;B97X/aug-cc-pVTZ, a proxy, not the
-  yardstick) at the same geometry. Drag to rotate, scroll or pinch to zoom; the two views turn together.
+  water, ions and ligands &mdash; from RealQM and from standard quantum mechanics (&omega;B97X/aug-cc-pVTZ for the alanine dipeptide, HF/6-31G* for chignolin; a proxy, not
+  the yardstick) at the same geometry. Drag to rotate, scroll or pinch to zoom, right-drag to pan; the two views turn together.
   Background: <a href="realqm_towards_proteins.pdf">RealQM: Towards Proteins</a> (PDF).</p>
 </header>
 <main>
@@ -53,10 +53,13 @@
       <button id="sc-own" aria-pressed="true" title="Each view scaled to its own range: compares the pattern">each its own</button>
       <button id="sc-common" aria-pressed="false" title="One scale for both: compares the size">common</button></div>
     <div><b>Atoms</b> <button id="atoms" aria-pressed="false">hidden</button></div>
+    <div><b>Colour range</b> <input id="crange" type="range" min="-2" max="2" step="0.25" value="0"
+      title="Multiplies the colour range: left = more contrast, right = less"> <span id="crange-v">×1</span></div>
+    <div><b>View</b> <button id="fit" title="Centre the molecule and fit it to the view">fit</button></div>
   </div>
   <div class="views">
     <div class="view"><h2>RealQM <span id="r-range"></span></h2><canvas class="canvas" id="c0"></canvas></div>
-    <div class="view"><h2>&omega;B97X/aug-cc-pVTZ <span id="q-range"></span></h2><canvas class="canvas" id="c1"></canvas></div>
+    <div class="view"><h2><span id="q-name">&omega;B97X/aug-cc-pVTZ</span> <span id="q-range"></span></h2><canvas class="canvas" id="c1"></canvas></div>
   </div>
   <div class="legend"><span>negative (electron-rich)</span><div class="ramp"></div><span>positive (electron-poor)</span></div>
   <div class="stats" id="stats"></div>
@@ -65,7 +68,7 @@
     <h3>What to look for</h3>
     <p>The pattern &mdash; where the surface is negative (carbonyl oxygens) and positive (N&ndash;H and C&ndash;H
     hydrogens) &mdash; and its size. With &ldquo;each its own&rdquo; scale the two views compare the pattern; with the
-    common scale they compare the size. RealQM's potential is about 1.6&times; too strong on these backbone molecules,
+    common scale they compare the size. RealQM's potential is 1.5&ndash;1.9&times; too strong on these backbone molecules,
     as wherever carbon bonds to nitrogen or oxygen; nothing is fitted to remove it.</p>
     <h3>How it is computed</h3>
     <p>RealQM: one domain per electron pair on a uniform grid (h&nbsp;=&nbsp;0.1 bohr), Pauli walls between pairs, pseudo-kernels
@@ -75,7 +78,15 @@
     surface points, means removed.</p>
     <h3>Molecules</h3>
     <p>Alanine dipeptide (Ac-Ala-NHMe) in its four backbone conformers, the smallest molecule with a protein backbone.
-    Chignolin fragments and the streptavidin&ndash;biotin pocket pieces are added as their runs finish.</p>
+    Chignolin piece 1: the first fragment of chignolin (GYDPETGTWG) cut for assembly by fragments &mdash; Gly1 with its
+    charged N-terminus (+1), capped where the chain was cut. Reference HF/6-31G* of the same capped piece. Its net
+    charge dominates its surface potential, so the slope here is milder than on the neutral alanine dipeptide.
+    Chignolin, whole (138 atoms, net charge &minus;2): assembled from 19 RealQM pieces &mdash; ten one-residue
+    fragments with capped cuts, minus the nine caps counted twice (molecular fractionation with conjugate caps).
+    Each piece is computed alone, so the polarisation of one residue by its neighbours is not included. Trp9 ran on
+    a coarser mesh (h&nbsp;0.12, against 0.1 for the others) to fit in GPU memory. Reference HF/6-31G* of the whole
+    protein. The aromatic residues Tyr2 and Trp9 agree least well with their references.
+    The streptavidin&ndash;biotin pocket is added when its run finishes.</p>
   </div>
 </main>
 <script type="module">
@@ -84,7 +95,10 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const MOLS = [
   { id: 'ala_c7eq', label: 'C7eq' }, { id: 'ala_c5', label: 'C5' },
-  { id: 'ala_c7ax', label: 'C7ax' }, { id: 'ala_alphaR', label: 'αR' } ];
+  { id: 'ala_c7ax', label: 'C7ax' }, { id: 'ala_alphaR', label: 'αR' },
+  { id: 'chig_frag_r01', label: 'Chignolin piece 1 (Gly1, +1)', ref: 'HF/6-31G*' },
+  { id: 'chig_mfcc', label: 'Chignolin, whole (19 pieces, −2)', ref: 'HF/6-31G*' } ];
+const REF_DEFAULT = 'ωB97X/aug-cc-pVTZ';
 const CPK = { H: 0xdddddd, C: 0x777777, N: 0x3f6fff, O: 0xff3b30, S: 0xffd400 };
 const RAMP = [[-1, [0.698, 0.094, 0.169]], [-0.5, [0.937, 0.541, 0.384]], [0, [0.969, 0.969, 0.969]],
               [0.5, [0.404, 0.663, 0.812]], [1, [0.129, 0.4, 0.675]]];
@@ -96,7 +110,7 @@ function ramp(t) {
   }
   return RAMP[RAMP.length - 1][1];
 }
-let scaleMode = 'own', showAtoms = false, data = null;
+let scaleMode = 'own', showAtoms = false, data = null, cmul = 1;
 const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 500); camera.position.set(0, 0, 40);
 const views = [0, 1].map(k => {
   const canvas = document.getElementById('c' + k);
@@ -120,21 +134,32 @@ function render() { views.forEach(v => { v.dl.position.copy(camera.position); v.
 function animate() { requestAnimationFrame(animate); controls.forEach(c => c.update()); }
 window.addEventListener('resize', resize);
 
-function buildAtoms(atoms) {
+function buildAtoms(atoms, bonds) {
   const g = new THREE.Group();
   const sph = new THREE.SphereGeometry(1, 16, 12);
   atoms.forEach(([el, x, y, z]) => {
     const m = new THREE.Mesh(sph, new THREE.MeshStandardMaterial({ color: CPK[el] || 0xaaaaaa, roughness: 0.5 }));
     m.scale.setScalar(el === 'H' ? 0.35 : 0.5); m.position.set(x, y, z); g.add(m);
   });
-  const cyl = new THREE.CylinderGeometry(0.14, 0.14, 1, 8), bm = new THREE.MeshStandardMaterial({ color: 0x9aa7b4 });
-  for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++) {
-    const a = new THREE.Vector3(...atoms[i].slice(1)), b = new THREE.Vector3(...atoms[j].slice(1)), d = a.distanceTo(b);
-    const hb = atoms[i][0] === 'H' || atoms[j][0] === 'H';
-    if (d > (hb ? 2.3 : 3.2)) continue;
-    const m = new THREE.Mesh(cyl, bm); m.scale.set(1, d, 1);
+  const P = atoms.map(a => new THREE.Vector3(...a.slice(1)));
+  const cyl = new THREE.CylinderGeometry(1, 1, 1, 8), bm = new THREE.MeshStandardMaterial({ color: 0x9aa7b4 });
+  const stick = (a, b, r) => { const d = a.distanceTo(b), m = new THREE.Mesh(cyl, bm); m.scale.set(r, d, r);
     m.position.copy(a.clone().add(b).multiplyScalar(0.5));
-    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); g.add(m);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); g.add(m); };
+  // bonds with orders from the molecule file; without them, by distance (all drawn single)
+  let list = bonds && bonds.length ? bonds : [];
+  if (!list.length) for (let i = 0; i < atoms.length; i++) for (let j = i + 1; j < atoms.length; j++) {
+    const hb = atoms[i][0] === 'H' || atoms[j][0] === 'H'; if (P[i].distanceTo(P[j]) <= (hb ? 2.3 : 3.2)) list.push([i, j, 1]); }
+  for (const [i, j, o] of list) {
+    if (o < 2) { stick(P[i], P[j], 0.14); continue; }
+    // double bond: two thinner sticks offset in the plane of a neighbouring atom (the sp2 plane)
+    const ax = P[j].clone().sub(P[i]).normalize(); let off = null;
+    for (const [a, b] of list) { const k = a === i && b !== j ? b : b === i && a !== j ? a : a === j && b !== i ? b : b === j && a !== i ? a : -1;
+      if (k < 0) continue; const v = P[k].clone().sub(P[i]); v.sub(ax.clone().multiplyScalar(v.dot(ax)));
+      if (v.length() > 1e-3) { off = v.normalize(); break; } }
+    if (!off) { off = new THREE.Vector3(1, 0, 0).cross(ax); if (off.length() < 1e-3) off = new THREE.Vector3(0, 1, 0).cross(ax); off.normalize(); }
+    const s = off.multiplyScalar(0.22);
+    stick(P[i].clone().add(s), P[j].clone().add(s), 0.09); stick(P[i].clone().sub(s), P[j].clone().sub(s), 0.09);
   }
   return g;
 }
@@ -151,7 +176,7 @@ function show(d) {
   const pos = new Float32Array(d.V), idx = d.F.length > 65535 ? new Uint32Array(d.F) : new Uint16Array(d.F);
   // scale limit: 95th percentile of |V| (a few points near protons would otherwise wash the pattern out)
   const limR = quantileAbs(d.rq, 0.95), limQ = quantileAbs(d.ref, 0.95), limC = Math.max(limR, limQ);
-  const lims = scaleMode === 'own' ? [limR, limQ] : [limC, limC];
+  const lims = (scaleMode === 'own' ? [limR, limQ] : [limC, limC]).map(x => x * cmul);
   [d.rq, d.ref].forEach((vals, k) => {
     const v = views[k];
     if (v.mesh) { v.group.remove(v.mesh); v.mesh.geometry.dispose(); }
@@ -162,7 +187,7 @@ function show(d) {
     geo.setIndex(new THREE.BufferAttribute(idx, 1)); geo.computeVertexNormals();
     v.mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide,
       transparent: showAtoms, opacity: showAtoms ? 0.35 : 1, depthWrite: !showAtoms }));
-    v.atoms = buildAtoms(d.atoms); v.atoms.visible = showAtoms;
+    v.atoms = buildAtoms(d.atoms, d.bonds); v.atoms.visible = showAtoms;
     v.group.add(v.atoms); v.group.add(v.mesh);
   });
   document.getElementById('r-range').textContent = `${Math.min(...d.rq).toFixed(3)} … +${Math.max(...d.rq).toFixed(3)} Ha, colour ±${lims[0].toFixed(3)}`;
@@ -173,11 +198,26 @@ function show(d) {
 async function load(id) {
   document.getElementById('msg').textContent = 'Loading…';
   try {
-    const r = await fetch('protein_esp/' + id + '.json'); if (!r.ok) throw new Error(r.status);
-    show(await r.json()); document.getElementById('msg').textContent = '';
+    const r = await fetch('protein_esp/' + id + '.json', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status);
+    const m = MOLS.find(x => x.id === id); document.getElementById('q-name').textContent = (m && m.ref) || REF_DEFAULT;
+    show(await r.json()); fitView(); document.getElementById('msg').textContent = '';
   } catch (e) { document.getElementById('msg').textContent = 'Not available yet (' + e.message + ').'; }
   document.querySelectorAll('#mols button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
 }
+// fit: centre on the surface and back the camera off until its bounding sphere fills the view, keeping the direction
+function fitView() {
+  if (!data) return;
+  let c = [0, 0, 0], n = data.V.length / 3, r = 0;
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) c[k] += data.V[3 * i + k] / n;
+  for (let i = 0; i < n; i++) r = Math.max(r, Math.hypot(data.V[3 * i] - c[0], data.V[3 * i + 1] - c[1], data.V[3 * i + 2] - c[2]));
+  const t = new THREE.Vector3(...c), dir = camera.position.clone().sub(controls[0].target).normalize();
+  const dist = 1.15 * r / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.min(1, camera.aspect);
+  camera.position.copy(t.clone().add(dir.multiplyScalar(dist))); camera.far = dist + 4 * r; camera.updateProjectionMatrix();
+  controls.forEach(ctl => { ctl.target.copy(t); ctl.update(); }); render();
+}
+document.getElementById('fit').onclick = fitView;
+document.getElementById('crange').oninput = e => { cmul = Math.pow(2, parseFloat(e.target.value));
+  document.getElementById('crange-v').textContent = '×' + (cmul < 1 ? cmul.toFixed(2) : cmul.toFixed(cmul % 1 ? 2 : 0)); if (data) show(data); };
 const box = document.getElementById('mols');
 MOLS.forEach(m => { const b = document.createElement('button'); b.textContent = m.label; b.dataset.id = m.id; b.onclick = () => load(m.id); box.appendChild(b); });
 function setScale(mode) { scaleMode = mode; document.getElementById('sc-own').setAttribute('aria-pressed', mode === 'own');
