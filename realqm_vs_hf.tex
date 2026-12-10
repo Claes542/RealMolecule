@@ -408,12 +408,77 @@ mesh $h=0.1$ & 65\,000 & 0.1 & RealQM & $10^9$ & $10^{13}$ & 8\\\bottomrule
 \end{tabular}
 \end{table}
 
-Per halving of the spacing the cost per atom grows by $8$ for RealQM at best ($32$ with today's explicit stepping, whose
+Per halving of the spacing the cost per atom grows by $8$ for RealQM at best ($32$ with today's update, an explicit step with a Chebyshev preconditioner, whose
 time step is proportional to $h^2$), by $64$--$512$ for HF, by $500$--$4000$ for local CCSD(T), and by $2^{21}$ for
 canonical CCSD(T). Gaussian methods stop near $s\approx1$\,bohr, where functions become nearly linearly dependent, and do
 not need to go further for the density: HF properties converge by triple-zeta. CCSD(T) needs its larger bases for the
 cusp where two electrons meet, whose energy converges only as $X^{-3}$ in the basis level $X$; RealQM has no such cusp to
 resolve, and no such correlation either.
+
+\paragraph{$h$ against $s$.} By count, CCSD(T) is run at $s\approx1.1$--$1.3$\,bohr (cc-pVTZ, aug-cc-pVTZ; benchmarks
+$0.9$--$1.1$ with quadruple- and quintuple-zeta), six to thirteen times RealQM's $h=0.1$--$0.2$, with 200 to 2000 times
+fewer numbers per atom. At equal quality the gap is smaller: for the shape of the valence charge, aug-cc-pVTZ ($s\approx1.1$)
+brings water's HF dipole near its basis limit, as a mesh of $h\approx0.2$ brings a given density's dipole within $0.7\%$
+(Table~\ref{tab:ladder}); so $s/h\approx5$--$6$ at equal quality, and one Gaussian is worth some 100--200 mesh values.
+But $s$ is not a measure of precision, as $h$ is. Bases with the same $s$ (6-31G*, def2-SVP and cc-pVDZ all give carbon 14
+functions) have different errors; which functions a basis has matters more than how many; and the error follows no
+single law in $s$, converging almost exponentially for the HF energy, as $X^{-3}$ for the correlation energy, and slowly
+or quickly for dipoles according to whether diffuse functions are present. The precision measure of a basis is its level
+$X$ within one family. The mesh spacing $h$ is one parameter, uniform in space, refined systematically, with a known
+order: precision proper.
+
+\paragraph{Cost against attained precision.} The fair comparison is cost $C$ against the energy error $\varepsilon$, each
+towards its own method's limit. For RealQM $\varepsilon\propto h^2$: in Table~\ref{tab:ladder} the valence kinetic
+energy error falls by $3.9$ per halving of $h$, and the one-electron solver below gives the hydrogen atom
+$-0.495160$ and $-0.498745$\,E$_h$ at $h=0.2$ and $0.1$, errors $0.00484$ and $0.001255$, a ratio of $3.86$. For CCSD(T)
+the correlation energy's basis error falls as $X^{-3}$ while the number of functions grows as $X^3$, so
+$\varepsilon\propto1/M$. Table~\ref{tab:prec} sets out the consequences; the last column is the cost of a tenfold gain in
+precision.
+
+\begin{table}[h]\centering\small
+\caption{Cost against attained energy precision, each method towards its own limit, best algorithms; $C\varepsilon$ is
+the cost per unit of precision. F12: explicitly correlated, basis error roughly $X^{-5}$ to $X^{-7}$ (rough).}
+\label{tab:prec}
+\begin{tabular}{lllllr}\toprule
+ & cost $C$ & error $\varepsilon$ & $C(\varepsilon)$ & $C\varepsilon$ & $\varepsilon/10$ costs\\\midrule
+RealQM, multigrid & $h^{-3}$ & $h^2$ & $\varepsilon^{-1.5}$ & $\varepsilon^{-0.5}=h^{-1}$ & $\times32$\\
+RealQM, today & $h^{-5}$ & $h^2$ & $\varepsilon^{-2.5}$ & $\varepsilon^{-1.5}$ & $\times300$\\
+CCSD(T), local & $n^{3.5}$ per atom & $1/n$ & $\varepsilon^{-3.5}$ & $\varepsilon^{-2.5}$ & $\times3000$\\
+CCSD(T), canonical & $M^7$ & $1/M$ & $\varepsilon^{-7}$ & $\varepsilon^{-6}$ & $\times10^7$\\
+CCSD(T)-F12, local & $n^{3.5}$ per atom & $X^{-5}$--$X^{-7}$ & $\varepsilon^{-1.5}$--$\varepsilon^{-2}$ &
+$\varepsilon^{-0.5}$--$\varepsilon^{-1}$ & $\times30$--$100$\\
+HF & polynomial in $n$ & $\approx e^{-c\sqrt X}$ & polylogarithmic & small & small\\\bottomrule
+\end{tabular}
+\end{table}
+
+By numerical efficiency RealQM with a multigrid solver stands first and canonical CCSD(T) last, with the explicitly
+correlated methods closing much of the gap, which is why they were made; HF's basis error is cheap to remove, its limit
+being the model. The table measures precision towards each method's own limit, not accuracy against experiment.
+CCSD(T) converges, expensively, to about 1\,kcal/mol; RealQM converges cheaply to its model's answer, which still carries
+the model's errors. Numerical efficiency is worth something only once the limit it converges to is good enough, and that
+is what the comparisons with CCSD(T) on small systems test.
+
+\paragraph{A multigrid preconditioner (CPU prototype).} RealQM's present update is an explicit step divided by
+$M=1+dt\,T$, $T=-\tfrac12\Delta_h$, inverted approximately by five Chebyshev sweeps; the step is $dt=dv\,h^2$ with
+$dv=1.2$, so its count grows as $h^{-2}$. Because the shift $\sigma$ makes the fixed point the eigenproblem itself,
+$(H-\sigma)u=0$, whatever $M$ is, $M^{-1}$ may be replaced by one multigrid V-cycle (damped Jacobi smoothing within each
+domain on the fine level, coarse levels across walls), and larger steps taken. In a NumPy copy of the update
+(runs\_cc/dv\_mg\_test.py), on the hydrogen atom, to a residual $\|(H-\sigma)u\|<10^{-4}$:
+
+\begin{center}\small
+\begin{tabular}{lcccccc}\toprule
+ & Chebyshev, $dv=1.2$ & multigrid, $dv=20$ & $50$ & $80$ & $100$ & energy\\\midrule
+$h=0.2$ & 403 steps (9.1\,s) & 29 & 18 & 15 & 15 (0.8\,s) & $-0.495160$\\
+$h=0.1$ & 1603 steps (609\,s) & 96 & 43 & 31 & 27 (12.6\,s) & $-0.498745$\\\bottomrule
+\end{tabular}
+\end{center}
+
+The present scheme scales as predicted, $1603/403=3.98$ per halving of $h$; with the multigrid the step count barely
+grows ($15\to27$ at $dv=100$), the energy is identical to $10^{-6}$, and at $h=0.1$ the run is 59 times shorter in steps
+and 48 times in time. Very large steps fail ($dv=400$ at $h=0.2$ does not converge): the step then becomes the
+fixed-point iteration $u\leftarrow-T^{-1}(V-\sigma)u$, which need not converge. The test has one electron and fixed
+walls; the case of two domains meeting at a wall, and the GPU version in molecule.js with its moving walls, are still to
+be run.
 
 \paragraph{Proteins.} Chignolin's nuclei span up to $33$\,bohr. With a radius of gyration $R_g\approx2.2N^{0.38}$\,\AA\
 for $N$ residues (which gives chignolin's measured $10$\,bohr) and $4$\,bohr of density beyond the outer atoms, a protein
