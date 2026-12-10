@@ -29,7 +29,10 @@ the kinetic energy carried by their orthogonality is the Pauli kinetic energy, a
 water, methane and the 138-atom protein chignolin shows where RealQM's walls must supply it. The codes are compared
 by what they store, what they compute per step and what they cost: for chignolin, 1200 Gaussians and $3.5$\,h of CPU
 for whole-molecule HF, against 19 pieces on meshes of $10^7$ points and $10.7$\,h of GPU for RealQM, on the same
-computer.
+computer. The valence, where chemistry happens, is resolved in its geometry at a mesh spacing of
+$0.15$--$0.2$\,bohr, while its energy converges only as $h^2$. Per halving of the valence resolution the best-case cost
+grows eightfold for RealQM, by $64$--$512$ for HF and by $500$--$4000$ for local CCSD(T): CCSD(T) is the choice for
+accuracy wherever it fits, RealQM for size and speed beyond it, once its model errors are measured against CCSD(T).
 \end{abstract}
 
 \section{Two models of the same electrons}
@@ -347,6 +350,99 @@ CCSD(T), RealQM with Pauli walls is within $2.7\%$ on bond lengths (HF $0.6\%$) 
 $27\%$), but its errors change sign from molecule to molecule where HF under-binds every one~\cite{realqm}. RealQM and HF
 are equally far from correlated accuracy on energies, for different reasons: HF lacks correlation, basic RealQM lacks
 $T_P$ between pairs.
+
+\section{Resolution and cost: RealQM, HF and CCSD(T)}\label{sec:rescost}
+
+\paragraph{How fine must the valence be resolved?} Chemistry happens in the valence, and its size can be read off
+the HF density (cc-pVTZ, measured from the heavy atom): the 1s pair holds $90\%$ of its charge within $0.35$\,bohr
+(oxygen in water) and $0.48$\,bohr (carbon in methane); the eight valence electrons hold half their charge within
+$1.22$ and $1.85$\,bohr and $90\%$ within $2.34$ and $3.02$\,bohr, and the density falls to $0.001$ at $4.0$ and
+$4.6$\,bohr. The valence is 6--7 times the core in radius, a few hundred times in volume. Table~\ref{tab:ladder} samples
+the HF valence density on meshes of spacing $h$, outside RealQM's pseudo-core radius, and measures what the mesh
+resolves: the von Weizs\"acker kinetic energy of the valence by finite differences, the most demanding quantity, and the
+dipole, a property of the geometry of the charge.
+
+\begin{table}[h]\centering\small
+\caption{The HF/cc-pVTZ valence density on cubic meshes of spacing $h$ (bohr), outside $r_c=0.453$ (O) and $0.684$ (C):
+valence kinetic energy $T$ (E$_h$) by finite differences of $\sqrt\rho$, and dipole (D; methane's is zero by symmetry).
+Random sub-cell offset; runs\_cc/valence\_mesh.py. Water's $T$ extrapolated as $h^2$ from the two finest meshes: $4.754$.}
+\label{tab:ladder}
+\begin{tabular}{lcccccc}\toprule
+$h$ & 0.4 & 0.3 & 0.2 & 0.15 & 0.1 & 0.075\\\midrule
+water $T$ & 4.584 & 4.638 & 4.704 & 4.726 & 4.741 & 4.746\\
+water dipole & 2.067 & 1.981 & 2.008 & 2.018 & 2.023 & 2.021\\
+methane $T$ & 3.090 & 3.143 & 3.170 & 3.182 & 3.190 & 3.193\\
+methane dipole & 0.023 & 0.032 & 0.003 & 0.001 & 0.002 & 0.001\\\bottomrule
+\end{tabular}
+\end{table}
+
+The geometry of the valence charge is resolved at $h\approx0.15$--$0.2$: the dipole is within $0.7\%$ of its converged
+value at $h=0.2$ and methane keeps its symmetry; coarser meshes wander by 2--3\%. The kinetic energy converges as $h^2$:
+water's valence misses about $0.05$\,E$_h$ (1\%) at $h=0.2$ and $0.013$\,E$_h$ ($0.3\%$, about 8\,kcal/mol) at
+$h=0.1$; excluding small spheres around the protons does not change this, so the remaining error is the cut of the
+spherical core boundary into cubes, which RealQM's pseudo-core shares, not the cusps at the protons. Absolute energies to
+1\,kcal/mol would need $h\approx0.03$--$0.04$; at $h=0.1$ energies are usable only as differences within one composition,
+checked by a mesh ladder. The test samples a given smooth density; RealQM's own functions have kinks at walls, which a
+solver run at two spacings must check.
+
+\paragraph{The same measure for Gaussian bases.} A basis has no spacing, but two measures apply. The finest valence
+feature, the width $1/\sqrt{2\alpha}$ of the tightest Gaussian acting in the valence, is $0.2$--$0.25$\,bohr in every
+basis from 6-31G* to cc-pVQZ: larger bases add angular flexibility ($f$, $g$ functions), more radial functions and
+diffuse tails, not finer valence detail. The number of functions in an atom's valence volume (a sphere of radius
+$2.5$\,bohr, $65$\,bohr$^3$), expressed as an equivalent spacing $s=(V/n)^{1/3}$, is in Table~\ref{tab:rescost}. Degrees
+of freedom undervalue Gaussians, each a shape fitted to atoms and worth far more than a mesh value; but the shapes are
+fixed, while a mesh resolves any shape at its scale.
+
+\begin{table}[h]\centering\small
+\caption{Valence degrees of freedom per carbon atom and best-case cost per atom relative to the first row of each
+method, with the best known algorithms: RealQM $\propto n$ (ideal multigrid), HF $\propto n^{2.5}$ (local, screened),
+local CCSD(T) $\propto n^{3.5}$. Estimates of order of magnitude.}
+\label{tab:rescost}
+\begin{tabular}{lrrlrrr}\toprule
+ & $n$ & $s$ (bohr) & used for & HF & local CCSD(T) & RealQM\\\midrule
+6-31G*, cc-pVDZ & 14 & 1.67 & HF & 1 & 1 & --\\
+cc-pVTZ & 30 & 1.30 & CCSD(T) & 7 & 14 & --\\
+cc-pVQZ & 55 & 1.06 & CCSD(T), large & 30 & 120 & --\\
+mesh $h=0.2$ & 8\,100 & 0.2 & RealQM & $10^7$ & $5\times10^9$ & 1\\
+mesh $h=0.1$ & 65\,000 & 0.1 & RealQM & $10^9$ & $10^{13}$ & 8\\\bottomrule
+\end{tabular}
+\end{table}
+
+Per halving of the spacing the cost per atom grows by $8$ for RealQM at best ($32$ with today's explicit stepping, whose
+time step is proportional to $h^2$), by $64$--$512$ for HF, by $500$--$4000$ for local CCSD(T), and by $2^{21}$ for
+canonical CCSD(T). Gaussian methods stop near $s\approx1$\,bohr, where functions become nearly linearly dependent, and do
+not need to go further for the density: HF properties converge by triple-zeta. CCSD(T) needs its larger bases for the
+cusp where two electrons meet, whose energy converges only as $X^{-3}$ in the basis level $X$; RealQM has no such cusp to
+resolve, and no such correlation either.
+
+\paragraph{Proteins.} Chignolin's nuclei span up to $33$\,bohr. With a radius of gyration $R_g\approx2.2N^{0.38}$\,\AA\
+for $N$ residues (which gives chignolin's measured $10$\,bohr) and $4$\,bohr of density beyond the outer atoms, a protein
+of $100$ residues needs a box of about $70$\,bohr and one of $300$ residues, an average protein of about 4\,700 atoms,
+about $100$\,bohr. At $h=0.1$ that is $3.4\times10^8$ and $10^9$ mesh points; at $h=0.2$, $4\times10^7$ and
+$1.3\times10^8$. A mesh of $500^3$ at $h=0.2$ holds an average protein; its fields, about $0.5$\,GB each and some ten in
+all, fit in 16\,GB. The same protein in Gaussians is $37\,500$ functions in 6-31G* with an 11\,GB density matrix, and
+$103\,400$ in cc-pVTZ, in which canonical MP2 or CCSD(T) would need some $10^9$\,GB of amplitudes and $10^{23}$ to
+$10^{31}$ operations.
+
+\paragraph{Best-case cost for an average protein.} RealQM at $h=0.2$ with an ideal solver is limited by memory
+traffic: a sweep moves some 5\,GB, about $0.04$\,s at $120$\,GB/s, and a good multigrid needs $10^2$--$10^4$ sweeps:
+seconds to minutes on the GPU used here. HF/6-31G* with linear-scaling algorithms on a GPU: hours. Local
+CCSD(T)/cc-pVTZ: days to weeks on a large node. All three are linear in size at best; they differ in what a unit of
+resolution costs and what it buys. Today's RealQM code is far from its best case (whole chignolin, thirty times smaller,
+took $10.7$ GPU-hours), the gap being its explicit time stepping and per-domain potentials.
+
+\paragraph{RealQM against CCSD(T).} On small molecules CCSD(T) is the more accurate by far, about 1\,kcal/mol in
+energies near the basis limit, water's dipole $1.839$\,D against the measured $1.857$; it is the stand-in for experiment
+against which RealQM is tested here (He$_2$, the water dimer, the CH$_4$ and Zundel references). RealQM gives bond
+lengths at two centres within a few per cent and binding energies $28\%$ off with changing sign, and lacks the
+between-pair Pauli cost and part of the polarisation (the water dimer's induced dipole $0.11$\,D against $0.60$). On any
+computer the picture changes in one way only. Canonical CCSD(T) stays at tens of atoms even on the largest machines;
+local and fragment variants reach thousands of atoms with large resources, and more computing brings them closer to the
+exact answer. RealQM is linear in mesh points and divides across many GPUs, each taking a block of space: a protein of
+1000 residues at $h=0.1$ is about $4\times10^9$ points and $150$\,GB, one large node. But more computing converges
+RealQM only to its own answer as $h\to0$, its model error untouched. CCSD(T) is therefore the choice for accuracy
+wherever it fits; RealQM's case lies beyond it, in size and in the millions of fast evaluations that folding or dynamics
+would need, and it holds only once the model's errors have been reduced and measured against CCSD(T) on small systems.
 
 \section{What each leaves out}
 
