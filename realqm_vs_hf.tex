@@ -509,6 +509,50 @@ RealQM only to its own answer as $h\to0$, its model error untouched. CCSD(T) is 
 wherever it fits; RealQM's case lies beyond it, in size and in the millions of fast evaluations that folding or dynamics
 would need, and it holds only once the model's errors have been reduced and measured against CCSD(T) on small systems.
 
+\paragraph{How standard quantum mechanics reaches proteins.} Not only by density functional theory. Each route is a
+further approximation of the $3N$-dimensional model; none computes the model itself.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X}
+\toprule
+route & what it does with a protein & size reached & approximation\\\midrule
+linear-scaling DFT & the whole protein in one calculation & thousands to tens of thousands of atoms, parallel machines & the chosen functional; self-interaction error\\
+HF (GPU, linear-scaling) & the whole protein & thousands of atoms & no correlation, no dispersion; used as a reference\\
+semi-empirical (PM6/7, DFTB, GFN2-xTB) & the whole protein, fast & tens of thousands of atoms & parameters fitted to data\\
+fragment methods (FMO, MFCC) & pieces and their pairs, assembled; HF, MP2, even CCSD(T) per fragment & whole large proteins & assembly; polarisation between pieces\\
+local CCSD(T) (DLPNO) & the whole protein, correlated & up to about 1000 atoms (crambin) & local truncation, $\sim$1\,kcal/mol; large machines\\
+QM/MM & quantum mechanics (usually DFT) for an active site of 100--500 atoms, a force field for the rest & any protein & the boundary; the most common in practice\\
+learned potentials & DFT-quality energies and forces for whole proteins, fast enough for dynamics & whole proteins & DFT's errors and the training data\\\bottomrule
+\end{tabularx}
+\end{center}
+
+Most protein work is none of these: it uses force fields, fitted among other things to HF/6-31G* charges, with QM/MM where
+chemistry happens. RealQM's closest analogues are the fragment methods, as in the chignolin assembly here, and
+linear-scaling DFT on one mesh, which RealQM's local potential path would provide; it differs in computing its own model as
+it stands, with nothing fitted in its basic form.
+
+\paragraph{Why not HF throughout.} HF costs about what DFT costs and has no fitted functional, but it lacks electron
+correlation, and the references computed for this work show what that does:
+
+\begin{center}\small
+\begin{tabular}{lrrr}\toprule
+ & HF & CCSD(T) & HF error\\\midrule
+Zundel proton-transfer barrier, $R$(O--O) 2.8\,\AA\ (kcal/mol) & 13.2 & 8.0 & $+65\%$\\
+same, 3.0\,\AA & 24.5 & 17.2 & $+42\%$\\
+CH$_4$ square against tetrahedron (kcal/mol) & 153.3 & 137.3 & $+12\%$\\
+water dipole, aug-cc-pVTZ (D) & 1.98 & 1.84 & $+8\%$ ($+21\%$ in 6-31G*)\\
+binding energies LiH, BeH$_2$, BH, CH$^+$ & & & $27\%$, always too weak\\\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent For proteins the decisive loss is dispersion: the van der Waals attraction is entirely correlation, and it holds
+the hydrophobic core together and drives side-chain packing and aromatic stacking; HF gives none. Barriers come out too
+high, bonds too weak and charges too polarised, at no saving, since exchange is HF's expensive term and hybrid functionals
+contain a share of it anyway. HF survives as the source of force-field charges (its over-polarisation roughly mimics a
+molecule in water, which is why it is the reference for chignolin here), as the starting point of every correlated method,
+and as a clean diagnostic. RealQM also lacks correlation as such, but its errors differ in kind: binding energies 28\% off
+with changing sign, where HF's are always too weak. That is why RealQM is measured against CCSD(T), not against HF.
+
 \section{What each leaves out}
 
 HF leaves out correlation, by its single determinant; methods with many determinants add it at steeply rising cost,
