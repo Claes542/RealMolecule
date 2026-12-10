@@ -5783,15 +5783,137 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     G.it.push(device.createBindGroup({ layout: P.it[q - 1].getBindGroupLayout(0), entries: e([paramsBuf, B.mask, B.b, B.x[a], q === 1 ? B.x[0] : B.d[a], B.x[b], B.d[b]]) }));
   }
   G.sig = device.createBindGroup({ layout: P.sig.getBindGroupLayout(0), entries: e([normFloatBuf, atomBuf, B.sigma, B.istep]) });
-  PC = { B, P, G, U0: U_buf[0], U1: U_buf[1] };
+  // ---- 2026-12-10 MULTIGRID PRECONDITIONER (window.USER_PC_MG, ?pcmg=1; needs ?pc>0, which supplies init/fin/sigma) ----
+  // M^{-1} b by ONE V-cycle instead of the Chebyshev sweeps. The shift sigma keeps the fixed point (H - sigma) psi = 0 exact
+  // for ANY positive-definite M, so M^{-1} may be approximate: fine level = damped Jacobi on M = 1 + A L_mask (same-label,
+  // non-core neighbours: the walls, exactly the operator the Chebyshev sweeps invert); coarse levels = 1 + (A/4^l) L over
+  // the whole box (no walls; zero Dirichlet on coarse boundaries), own buffers (not shared with the ?mg=1 potential
+  // V-cycle). Restriction/prolongation reuse the full-weighting and trilinear shaders of that V-cycle. CPU prototype:
+  // runs_cc/dv_mg_test.py (H atom h 0.1: 1603 steps at dv 1.2 -> 27 at dv 100; with a wall the useful dv is ~20).
+  let MG = null;
+  if (window.USER_PC_MG) {
+    const W = window.USER_PC_MG_OMEGA ?? 0.8;
+    const NL = MG_LEVELS.length, AL = MG_LEVELS.map((_, l) => mgLvl(l));
+    const mkp = (name, code) => {
+      const m = device.createShaderModule({ code, label: name });
+      m.getCompilationInfo().then(ci => { for (const msg of ci.messages) if (msg.type === 'error') console.error('PCMG shader ' + name + ': ' + msg.message + ' (line ' + msg.lineNum + ')'); });
+      return device.createComputePipeline({ layout: 'auto', compute: { module: m, entryPoint: 'main' } });
+    };
+    // fine level: masked damped Jacobi and residual for (1 + A L_mask) x = b
+    const fineNb = `var s: f32 = 0.0;
+  if ((m & 1u) != 0u) { s += xi[id + p.S2]; }  if ((m & 2u) != 0u) { s += xi[id - p.S2]; }
+  if ((m & 4u) != 0u) { s += xi[id + p.S]; }   if ((m & 8u) != 0u) { s += xi[id - p.S]; }
+  if ((m & 16u) != 0u) { s += xi[id + 1u]; }   if ((m & 32u) != 0u) { s += xi[id - 1u]; }
+  let dg = 1.0 + ${A.toFixed(8)} * f32(countOneBits(m & 63u));
+  let Ax = dg * xi[id] - ${A.toFixed(8)} * s;`;
+    const smooth0W = head(`@group(0) @binding(1) var<storage, read> mask: array<u32>;
+@group(0) @binding(2) var<storage, read> bb: array<f32>;
+@group(0) @binding(3) var<storage, read> xi: array<f32>;
+@group(0) @binding(4) var<storage, read_write> xo: array<f32>;`) + `
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  ${cellIJK}
+  let m = mask[id];
+  if ((m & 64u) == 0u) { xo[id] = 0.0; return; }
+  ${fineNb}
+  xo[id] = xi[id] + ${W.toFixed(6)} * (bb[id] - Ax) / dg;
+}`;
+    const resid0W = head(`@group(0) @binding(1) var<storage, read> mask: array<u32>;
+@group(0) @binding(2) var<storage, read> bb: array<f32>;
+@group(0) @binding(3) var<storage, read> xi: array<f32>;
+@group(0) @binding(4) var<storage, read_write> r: array<f32>;`) + `
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  ${cellIJK}
+  let m = mask[id];
+  if ((m & 64u) == 0u) { r[id] = 0.0; return; }
+  ${fineNb}
+  r[id] = bb[id] - Ax;
+}`;
+    // coarse level l: (1 + a 6) x - a sum_nb x = f, a = A / 4^l (spacing 2^l h), whole box
+    const cSmoothW = (L, a) => `
+@group(0) @binding(0) var<storage, read> u: array<f32>;
+@group(0) @binding(1) var<storage, read_write> uo: array<f32>;
+@group(0) @binding(2) var<storage, read> f: array<f32>;
+${mgHead(L)}
+  let dg = ${(1 + 6 * a).toExponential(8)};
+  uo[id] = u[id] + ${W.toFixed(6)} * (f[id] - (dg * u[id] - ${a.toExponential(8)} * ${mgLap(L, 'u')})) / dg;
+}`;
+    const cResidW = (L, a) => `
+@group(0) @binding(0) var<storage, read> u: array<f32>;
+@group(0) @binding(1) var<storage, read> f: array<f32>;
+@group(0) @binding(2) var<storage, read_write> r: array<f32>;
+${mgHead(L)}
+  r[id] = f[id] - (${(1 + 6 * a).toExponential(8)} * u[id] - ${a.toExponential(8)} * ${mgLap(L, 'u')});
+}`;
+    const buf = (n) => device.createBuffer({ size: n * 4, usage: ST | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC });
+    const PLm = { s0: mkp('pcmgSmooth0', smooth0W), r0: mkp('pcmgResid0', resid0W), p0: mkp('pcmgProl0', mgProlong0WGSL(AL[1])), s: [], r: [], restr: [], prol: [] };
+    const Bm = { U: [], F: [], R: [], r0: buf(S3) };
+    for (let l = 1; l < NL; l++) {
+      const n3 = AL[l].S * AL[l].S * AL[l].S, a = A / Math.pow(4, l);
+      Bm.U[l] = [buf(n3), buf(n3)]; Bm.F[l] = buf(n3); Bm.R[l] = buf(n3);
+      PLm.s[l] = mkp('pcmgSmooth' + l, cSmoothW(AL[l], a));
+      PLm.r[l] = mkp('pcmgResid' + l, cResidW(AL[l], a));
+      PLm.restr[l] = mkp('pcmgRestr' + l, mgRestrictWGSL(AL[l - 1], AL[l]));
+      if (l < NL - 1) PLm.prol[l] = mkp('pcmgProl' + l, mgProlongWGSL(AL[l], AL[l + 1]));
+    }
+    const bgm = (pl, bufs) => device.createBindGroup({ layout: pl.getBindGroupLayout(0), entries: e(bufs) });
+    const Gm = {
+      s0: [bgm(PLm.s0, [paramsBuf, B.mask, B.b, B.x[0], B.x[1]]), bgm(PLm.s0, [paramsBuf, B.mask, B.b, B.x[1], B.x[0]])],
+      r0: bgm(PLm.r0, [paramsBuf, B.mask, B.b, B.x[0], Bm.r0]),
+      p0: bgm(PLm.p0, [paramsBuf, Bm.U[1][0], B.x[0]]),
+      fin: [0, 1].map(c => bgm(P.fin, [paramsBuf, B.mask, U_buf[c], B.x[0], U_buf[1 - c]])),
+      s: [], r: [], restr: [], prol: [] };
+    for (let l = 1; l < NL; l++) {
+      Gm.restr[l] = bgm(PLm.restr[l], [l === 1 ? Bm.r0 : Bm.R[l - 1], Bm.F[l]]);
+      Gm.s[l] = [bgm(PLm.s[l], [Bm.U[l][0], Bm.U[l][1], Bm.F[l]]), bgm(PLm.s[l], [Bm.U[l][1], Bm.U[l][0], Bm.F[l]])];
+      Gm.r[l] = bgm(PLm.r[l], [Bm.U[l][0], Bm.F[l], Bm.R[l]]);
+      if (l < NL - 1) Gm.prol[l] = bgm(PLm.prol[l], [Bm.U[l + 1][0], Bm.U[l][0]]);
+    }
+    const ce = device.createCommandEncoder();
+    for (let l = 1; l < NL; l++) for (const b of [...Bm.U[l], Bm.F[l], Bm.R[l]]) ce.clearBuffer(b);
+    ce.clearBuffer(Bm.r0); device.queue.submit([ce.finish()]);
+    const pre = 2 * Math.max(1, Math.round((window.USER_PC_MG_PRE ?? 2) / 2)), post = 2 * Math.max(1, Math.round((window.USER_PC_MG_POST ?? 2) / 2));
+    MG = { PL: PLm, B: Bm, G: Gm, A: AL, NL, pre, post, coarse: window.USER_PC_MG_COARSE ?? 40 };
+    console.log('PCMG: multigrid preconditioner, levels ' + MG_LEVELS.join('/') + ', omega ' + W + ', pre ' + pre + ' post ' + post +
+      ', coarsest sweeps ' + MG.coarse + ' (replaces the ' + PC_K + ' Chebyshev sweeps; dv ' + dv + ', a = ' + A.toFixed(4) + ')');
+  }
+  PC = { B, P, G, U0: U_buf[0], U1: U_buf[1], MG };
   console.log('PC: preconditioned density update, ' + PC_K + ' Chebyshev sweeps, a = ' + A.toFixed(4) + ' (dv ' + dv + '), M spectrum [1, ' + (1 + 12 * A).toFixed(3) + '], gamma ' + PC_GAMMA + ', sigma0 ' + s0);
 }
 function encodePC(enc, c) {
+  if (PC.MG) return encodePCMG(enc, c);
   let cp = enc.beginComputePass(); cp.setPipeline(PC.P.init); cp.setBindGroup(0, PC.G.init[c]); dispatchLinear(cp, INTERIOR); cp.end();
   for (let q = 0; q < PC.P.it.length; q++) {
     cp = enc.beginComputePass(); cp.setPipeline(PC.P.it[q]); cp.setBindGroup(0, PC.G.it[q]); dispatchLinear(cp, INTERIOR); cp.end();
   }
   cp = enc.beginComputePass(); cp.setPipeline(PC.P.fin); cp.setBindGroup(0, PC.G.fin[c]); dispatchLinear(cp, INTERIOR); cp.end();
+}
+function encodePCMG(enc, c) {                                  // init (b, mask, x0 = b/theta) -> one V-cycle -> fin
+  const MG = PC.MG, G = MG.G, PL = MG.PL, NL = MG.NL;
+  for (let l = 1; l < NL; l++) enc.clearBuffer(MG.B.U[l][0]);     // coarse corrections start from zero
+  const cp = enc.beginComputePass();
+  const lin = (L) => cp.dispatchWorkgroups(Math.ceil(L.NI / 256));
+  cp.setPipeline(PC.P.init); cp.setBindGroup(0, PC.G.init[c]); dispatchLinear(cp, INTERIOR);
+  const fine = (n) => { for (let s = 0; s < n; s++) { cp.setPipeline(PL.s0); cp.setBindGroup(0, G.s0[s % 2]); dispatchLinear(cp, INTERIOR); } };
+  fine(MG.pre);                                                  // even count: ends in x[0]
+  cp.setPipeline(PL.r0); cp.setBindGroup(0, G.r0); dispatchLinear(cp, INTERIOR);
+  cp.setPipeline(PL.restr[1]); cp.setBindGroup(0, G.restr[1]); lin(MG.A[1]);
+  for (let l = 1; l < NL - 1; l++) {                             // down: smooth, residual, restrict
+    for (let s = 0; s < 2; s++) { cp.setPipeline(PL.s[l]); cp.setBindGroup(0, G.s[l][s % 2]); lin(MG.A[l]); }
+    cp.setPipeline(PL.r[l]); cp.setBindGroup(0, G.r[l]); lin(MG.A[l]);
+    cp.setPipeline(PL.restr[l + 1]); cp.setBindGroup(0, G.restr[l + 1]); lin(MG.A[l + 1]);
+  }
+  const nc = 2 * Math.round(MG.coarse / 2);
+  for (let s = 0; s < nc; s++) { cp.setPipeline(PL.s[NL - 1]); cp.setBindGroup(0, G.s[NL - 1][s % 2]); lin(MG.A[NL - 1]); }
+  for (let l = NL - 2; l >= 1; l--) {                            // up: prolong, smooth
+    cp.setPipeline(PL.prol[l]); cp.setBindGroup(0, G.prol[l]); lin(MG.A[l]);
+    for (let s = 0; s < 2; s++) { cp.setPipeline(PL.s[l]); cp.setBindGroup(0, G.s[l][s % 2]); lin(MG.A[l]); }
+  }
+  cp.setPipeline(PL.p0); cp.setBindGroup(0, G.p0); dispatchLinear(cp, INTERIOR);
+  fine(MG.post);
+  cp.setPipeline(PC.P.fin); cp.setBindGroup(0, G.fin[c]); dispatchLinear(cp, INTERIOR);
+  cp.end();
 }
 function encodePCSigma(enc) {                                   // after decodeNorms: normFloat = norms after pcSinceNorm steps
   const I = Math.min(Math.max(pcSinceNorm, 1), NORM_INTERVAL + 1);
