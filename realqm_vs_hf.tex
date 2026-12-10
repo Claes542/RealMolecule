@@ -544,9 +544,25 @@ $h=0.1$ & 1603 steps (609\,s) & 96 & 43 & 31 & 27 (12.6\,s) & $-0.498745$\\\bott
 The present scheme scales as predicted, $1603/403=3.98$ per halving of $h$; with the multigrid the step count barely
 grows ($15\to27$ at $dv=100$), the energy is identical to $10^{-6}$, and at $h=0.1$ the run is 59 times shorter in steps
 and 48 times in time. Very large steps fail ($dv=400$ at $h=0.2$ does not converge): the step then becomes the
-fixed-point iteration $u\leftarrow-T^{-1}(V-\sigma)u$, which need not converge. The test has one electron and fixed
-walls; the case of two domains meeting at a wall, and the GPU version in molecule.js with its moving walls, are still to
-be run.
+fixed-point iteration $u\leftarrow-T^{-1}(V-\sigma)u$, which need not converge. With two domains meeting at a wall the
+step count is again independent of the mesh at a fixed physical step ($dt=0.8$: 19 steps at $h=0.2$, 21 at $h=0.1$,
+against 941 for the present scheme at $h=0.1$), and the best step is $dt\approx0.8$--$1$, independent of $h$.
+
+\paragraph{The multigrid in molecule.js (GPU).} The preconditioner is now an option in molecule.js (\texttt{?pcmg=1}):
+one V-cycle on $M=1+dt\,T$, the fine level smoothing within each domain and respecting walls and cores, the coarse
+levels on their own buffers, reusing the restriction and prolongation of the existing potential multigrid. On water at
+$h=0.1$ it reproduces the present scheme exactly at the same step (independent energy $-17.61561$, dipole $1.3751$~a.u.).
+At larger steps the run was first no faster, because the outer loops (the Pauli-wall strength $\beta$ updated, and
+convergence tested, every 250 steps) were counted in steps; scheduling them in pseudo-time instead, every
+$250\times1.2/dv$ steps, gave the same answer at $dv=10$ in 450 steps and 77~s, against 2500 steps and about 285~s: 3.7
+times faster. At $dv=20$ the run settles 1.6~mHa higher, in a neighbouring wall configuration. On a chignolin piece with
+many walls two limits appeared. At $dv=10$ the run diverges within 50 steps, and it runs stably with the Pauli walls
+switched off: the wall term, $\tfrac12\beta\,n_{\rm face}/h$ per wall cell, is applied explicitly and grows as $1/h$, so it
+limits the step as the Laplacian did. At $dv=5$ the run converges but the independent energy lies 37~mHa from the
+present scheme's and the dipole 4\%: the electron potentials, relaxed by one V-cycle per step, lag behind a density
+that now changes faster. Both have direct remedies, the wall term moved into $M$ and treated implicitly, and the
+potential relaxation scaled with the step; until they are in, the multigrid remains an option, and the production
+protocol is unchanged.
 
 \paragraph{Proteins.} Chignolin's nuclei span up to $33$\,bohr. With a radius of gyration $R_g\approx2.2N^{0.38}$\,\AA\
 for $N$ residues (which gives chignolin's measured $10$\,bohr) and $4$\,bohr of density beyond the outer atoms, a protein
