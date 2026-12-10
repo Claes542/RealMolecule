@@ -93,6 +93,56 @@ The water molecule at one geometry shows the size of the basis effect on the dip
 HF/aug-cc-pVTZ $1.982$\,D, CCSD(T)/aug-cc-pVTZ $1.839$\,D (computed here with PySCF~\cite{pyscf}). Of the $21\%$ by
 which HF/6-31G* exceeds the correlated value, about $12\%$ is the small basis and $8\%$ the missing correlation.
 
+\paragraph{The self-consistent field.} Because the Fock matrix depends on the orbitals it determines, the equations are
+nonlinear and are solved by iteration from a starting density: usually a superposition of free-atom densities or of
+projected minimal atomic orbitals (the chignolin calculation here started from the latter and converged in 12 cycles),
+or a previous result. Ideally the converged answer does not depend on the start; a poor start can converge slowly or
+land in another solution, an excited or symmetry-broken state.
+
+\section{Density functional theory: HF's machinery, one term changed}\label{sec:dft}
+
+Kohn--Sham density functional theory~\cite{hk,ks} solves equations of the same form as HF's,
+\begin{align*}
+\text{HF:}\qquad &\big[-\tfrac12\nabla^2+V_K+V_H+\hat K\big]\phi_i=\varepsilon_i\phi_i,\\
+\text{Kohn--Sham:}\qquad &\big[-\tfrac12\nabla^2+V_K+V_H+v_{xc}(x)\big]\phi_i=\varepsilon_i\phi_i,
+\end{align*}
+with $V_H$ the Coulomb (Hartree) potential of the whole density. They differ in one term. HF's $\hat K$ is the exact
+exchange operator that antisymmetry produces, non-local and without correlation. DFT's $v_{xc}$ is an exchange--correlation
+potential, a local function of position built from the density by an approximate formula, the functional; it includes
+correlation, approximately. Hybrid functionals mix the two, a fraction of $\hat K$ with the rest from the functional
+(B3LYP~\cite{b3lyp}: $20\%$). Everything else is shared: one determinant of orbitals, each a combination of basis
+functions, solved self-consistently from a starting density, with the same integrals in the same programs and at the same
+cost; switching from one to the other is one keyword.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+ & HF & Kohn--Sham DFT\\\midrule
+the determinant is & an approximation to the true wave function & the wave function of fictitious non-interacting
+electrons; only the density is meant to be physical\\
+theory & approximate by construction & exact in principle (Hohenberg--Kohn), the exact functional unknown\\
+what is missing & all correlation: no dispersion, barriers too high, bonds too weak & what the chosen functional gets
+wrong: self-interaction, delocalisation; dispersion needs a correction\\
+errors & systematic, the same in every HF calculation & dependent on the functional chosen\\
+energy & an upper bound to the exact energy & not a bound\\\bottomrule
+\end{tabularx}
+\end{center}
+
+DFT has two roots, one older than HF. Thomas and Fermi~\cite{tf} (1927) wrote the energy as a functional of the density
+alone, a year before Hartree's self-consistent field; it binds no molecule and has no shells. Dirac (1930) and Slater's
+X$\alpha$ method~\cite{xalpha} (1951) replaced HF's exchange by a local expression in $\rho^{1/3}$, the ancestor of DFT's
+exchange functionals. Hohenberg and Kohn (1964) proved that the ground-state energy is a functional of the density, and
+Kohn and Sham (1965) made it computable by borrowing HF's orbital machinery; it became the workhorse because it gives
+correlation at HF's cost.
+
+For molecules both methods typically use Gaussian bases. For crystals and very large systems DFT moves to plane waves with
+pseudopotentials, to real-space grids or wavelets, or to numerical atomic orbitals, while HF mostly stays with Gaussians,
+its exact exchange being expensive in the other bases. A real-space DFT code puts its orbitals on a mesh, as RealQM does,
+but still solves for overlapping orthogonal orbitals in one determinant; the shared part is numerical, the difference is
+the model. RealQM has neither of the two terms: no exchange, since its domains do not overlap, and no exchange--correlation
+functional, since its repulsion is taken between distinct electrons and leaves no self-interaction to correct. What HF
+obtains from $\hat K$ and DFT from $v_{xc}$, the cost of keeping electrons apart, RealQM supplies by its walls.
+
 \section{RealQM}\label{sec:rq}
 
 \paragraph{Domains and functions.} Space is divided into domains $\Omega_k$ that do not overlap. Domain $k$ carries
@@ -602,6 +652,15 @@ electrons, \emph{Nature} \textbf{418}, 392 (2002).
 \bibitem{green} H.\ S.\ Green, A generalized method of field quantization, \emph{Phys.\ Rev.}\ \textbf{90}, 270 (1953).
 \bibitem{vip} S.\ Bartalucci et al., New experimental limit on the Pauli exclusion principle violation by electrons,
 \emph{Phys.\ Lett.\ B} \textbf{641}, 18 (2006).
+\bibitem{hk} P.\ Hohenberg and W.\ Kohn, Inhomogeneous electron gas, \emph{Phys.\ Rev.}\ \textbf{136}, B864 (1964).
+\bibitem{ks} W.\ Kohn and L.\ J.\ Sham, Self-consistent equations including exchange and correlation effects,
+\emph{Phys.\ Rev.}\ \textbf{140}, A1133 (1965).
+\bibitem{b3lyp} A.\ D.\ Becke, Density-functional thermochemistry. III. The role of exact exchange, \emph{J.\ Chem.\
+Phys.}\ \textbf{98}, 5648 (1993).
+\bibitem{tf} L.\ H.\ Thomas, The calculation of atomic fields, \emph{Proc.\ Camb.\ Phil.\ Soc.}\ \textbf{23}, 542 (1927);
+E.\ Fermi, Un metodo statistico per la determinazione di alcune propriet\`a dell'atomo, \emph{Rend.\ Accad.\ Lincei}
+\textbf{6}, 602 (1927).
+\bibitem{xalpha} J.\ C.\ Slater, A simplification of the Hartree--Fock method, \emph{Phys.\ Rev.}\ \textbf{81}, 385 (1951).
 \bibitem{pm} J.\ Pipek and P.\ G.\ Mezey, A fast intrinsic localization procedure applicable for ab initio and
 semiempirical linear combination of atomic orbital wave functions, \emph{J.\ Chem.\ Phys.}\ \textbf{90}, 4916 (1989).
 \end{thebibliography}
