@@ -1,0 +1,312 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\title{Hartree--Fock and RealQM:\\ Two Mathematical Forms, Two Codes}
+\author{Claes Johnson}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Hartree--Fock (HF) and RealQM both compute the electrons of a molecule as a set of functions in three dimensions
+whose energy is minimised. They differ in what those functions are. HF takes one antisymmetric product (a Slater
+determinant) of orthonormal orbitals that overlap in space, each written in a fixed basis of atom-centred Gaussians.
+RealQM takes one function per electron or electron pair on its own domain, the domains not overlapping, each function
+free on a mesh. This note sets the two side by side as mathematical problems and as computer codes, on the same
+molecules. The central relation is exact: the HF energy of orbitals with disjoint supports has no exchange term and
+the same Coulomb terms as RealQM, so RealQM's pair construction is the HF energy functional evaluated on disjoint
+domains, and the two differ only in what a wall between domains costs. A wall that forces the function to zero is HF
+restricted to disjoint supports and lies above HF; a free wall costs nothing and lies below it; He$_2$ shows the order
+at every separation (Dirichlet $+0.828$, HF $+0.121$, free $-0.549$\,E$_h$ at $R=2$). Where HF's orbitals do overlap,
+the kinetic energy carried by their orthogonality is the Pauli kinetic energy, and its location on the HF density of
+water, methane and the 138-atom protein chignolin shows where RealQM's walls must supply it. The codes are compared
+by what they store, what they compute per step and what they cost: for chignolin, 1200 Gaussians and $3.5$\,h of CPU
+for whole-molecule HF, against 19 pieces on meshes of $10^7$ points and $10.7$\,h of GPU for RealQM, on the same
+computer.
+\end{abstract}
+
+\section{Two models of the same electrons}
+
+Standard quantum mechanics describes $N$ electrons by one wave function $\Psi(x_1,\dots,x_N)$ of $3N$ variables,
+antisymmetric under exchange of any two electrons; antisymmetry is how it states the Pauli principle. Beyond a few
+electrons this function cannot be computed as it stands~\cite{kohn}, and every method in use reduces it. Hartree--Fock
+is the first and simplest reduction~\cite{hartree,fock,slater}, and the starting point of every correlated method.
+
+RealQM~\cite{realqm} is not a reduction of $\Psi$. It is a different model: the hydrogen atom's Schr\"odinger
+equation extended to many electrons in ordinary three-dimensional space, with one real function per electron, or per
+pair of electrons, each on its own region of space. This note puts the two models side by side, first as mathematics
+(Sections~\ref{sec:hf}--\ref{sec:loc}) and then as code (Sections~\ref{sec:disc}--\ref{sec:cost}), on molecules
+computed both ways. HF here is a stand-in for experiment and a diagnostic, not the yardstick: it lacks electron
+correlation, and its accuracy is stated where it is used.
+
+\section{Hartree--Fock}\label{sec:hf}
+
+\paragraph{The determinant.} HF takes $\Psi$ to be one Slater determinant of $N$ orthonormal spin-orbitals,
+\begin{equation}
+\Psi(x_1,\dots,x_N)=\frac{1}{\sqrt{N!}}\sum_{P}\operatorname{sign}(P)\,\phi_{P(1)}(x_1)\cdots\phi_{P(N)}(x_N),
+\end{equation}
+a sum over all $N!$ orderings of products of $N$ orbitals, one at each electron's position. For the protein chignolin,
+$N=572$ and $572!\approx10^{1330}$. The function is never formed.
+
+\paragraph{The energy collapses to pairs.} The Hamiltonian contains only one-electron terms (kinetic energy,
+attraction to the nuclei) and two-electron terms (Coulomb repulsion). Integrating over the $N-1$ or $N-2$ electrons
+not involved in a term gives factors $\int\phi_a\phi_b=\delta_{ab}$ by orthonormality, and almost all of the $N!\times
+N!$ terms vanish. For a closed shell of $N/2$ doubly occupied spatial orbitals $\phi_i$ what remains is
+\begin{equation}\label{eq:ehf}
+E_{HF}=\sum_i 2\Big(\tfrac12\!\int|\nabla\phi_i|^2+\!\int V_K\phi_i^2\Big)+\sum_{i,j}\big(2J_{ij}-K_{ij}\big)+V_{KK},
+\end{equation}
+with the Coulomb and exchange integrals
+\begin{equation}
+J_{ij}=\iint\frac{\phi_i(x)^2\,\phi_j(y)^2}{|x-y|}\,dx\,dy,\qquad
+K_{ij}=\iint\frac{\phi_i(x)\phi_j(x)\,\phi_i(y)\phi_j(y)}{|x-y|}\,dx\,dy .
+\end{equation}
+The energy needs only products of two orbitals at a point: pieces of the density. The diagonal $i=j$ gives
+$2J_{ii}-K_{ii}=J_{ii}$, the repulsion of the two electrons sharing $\phi_i$; the self-repulsion each electron would
+otherwise have is cancelled exactly by exchange.
+
+\paragraph{The basis and the Roothaan--Hall equations.} Each orbital is a combination of $M$ fixed basis functions,
+$\phi_i=\sum_\mu C_{\mu i}\chi_\mu$~\cite{roothaan}. The $\chi_\mu$ are contracted Gaussians centred on the nuclei,
+their exponents and contraction coefficients fixed once per element by fitting atoms~\cite{boys,pople}; only the
+coefficients $C$ are computed. Minimising (\ref{eq:ehf}) over $C$ with the orbitals kept orthonormal gives
+\begin{equation}
+F(C)\,C=S\,C\,\varepsilon,\qquad S_{\mu\nu}=\int\chi_\mu\chi_\nu,
+\end{equation}
+nonlinear because the Fock matrix $F$ depends on $C$ through the density matrix $D_{\mu\nu}=2\sum_iC_{\mu i}C_{\nu i}$;
+it is solved by iteration to self-consistency (SCF). Every quantity is built from integrals over products of two
+basis functions at a point, $\int\chi_\mu h\chi_\nu$, and from the two-electron integrals
+$(\mu\nu|\lambda\sigma)$, a pair at one point repelling a pair at another. Gaussians are used because the product of
+two Gaussians on different centres is one Gaussian, so these integrals have closed forms~\cite{boys}.
+
+\paragraph{The basis is a numerical choice, the determinant is the model.} As the basis is enlarged, the result
+converges to the HF limit, which does not depend on the basis; HF is also solved on grids and with multiwavelets.
+The water molecule at one geometry shows the size of the basis effect on the dipole moment: HF/6-31G* $2.218$\,D,
+HF/aug-cc-pVTZ $1.982$\,D, CCSD(T)/aug-cc-pVTZ $1.839$\,D (computed here with PySCF~\cite{pyscf}). Of the $21\%$ by
+which HF/6-31G* exceeds the correlated value, about $12\%$ is the small basis and $8\%$ the missing correlation.
+
+\section{RealQM}\label{sec:rq}
+
+\paragraph{Domains and functions.} Space is divided into domains $\Omega_k$ that do not overlap. Domain $k$ carries
+a real function $u_k$, zero outside $\Omega_k$, and a fixed number $Z_k$ of electrons, $1$ or $2$; a domain with $2$
+holds a pair. The density is $\rho=\sum_k Z_ku_k^2$ with $\int_{\Omega_k}u_k^2=1$. A covalent bond, a lone pair and an
+atomic core are each one domain of $Z_k=2$ (the pair rule~\cite{realqm}); heavy-atom cores may be replaced by a
+pseudo-core of radius $r_c$.
+
+\paragraph{The energy.}
+\begin{equation}\label{eq:erq}
+E_{RQ}=\sum_k Z_k\Big(\tfrac12\!\int_{\Omega_k}\!|\nabla u_k|^2+\!\int_{\Omega_k}\!V_Ku_k^2\Big)
++\sum_{k<l}Z_kZ_l\,J_{kl}+\sum_k\frac{Z_k(Z_k-1)}{2}\,J_{kk}+E_{\rm wall}+V_{KK},
+\end{equation}
+with $J_{kl}=\iint u_k(x)^2u_l(y)^2/|x-y|$. Each electron carries the kinetic energy of Schr\"odinger's hydrogen
+equation on its own domain. The repulsion counts each pair of distinct electrons once: between domains, and within a
+pair domain ($Z_k(Z_k-1)/2=1$ pair). No electron repels itself, and there is no exchange term. $E_{\rm wall}$ is zero
+for a free wall and is the Pauli wall cost below. The walls are unknowns too: $E_{RQ}$ is minimised over the $u_k$ and
+over the partition $\{\Omega_k\}$.
+
+\paragraph{The equations.} Minimising over $u_k$ with its normalisation gives on each domain
+\begin{equation}
+-\tfrac12\Delta u_k+\big(V_K+V_{ee}^{(k)}\big)u_k=\varepsilon_ku_k\quad\text{in }\Omega_k,
+\end{equation}
+where $V_{ee}^{(k)}$ is the Coulomb potential of all the other electrons, with a condition on each wall: the normal
+derivative vanishes on a free wall (Neumann), and on a Pauli wall between different pairs
+$\partial_nu_k+\beta_ku_k=0$ with $\beta_k=\sqrt{-2\varepsilon_k}$, the decay rate of the domain's own tail (Robin).
+Moving a free wall until the density is continuous across it is the condition from minimising over the partition.
+
+\section{The exact relation}\label{sec:rel}
+
+Evaluate the HF energy (\ref{eq:ehf}) on orbitals whose supports do not overlap, $\phi_i\phi_j\equiv0$ for $i\ne j$.
+Three things follow at once.
+\begin{enumerate}
+\item Orthogonality holds automatically.
+\item Every exchange integral between different orbitals vanishes, $K_{ij}=0$ for $i\neq j$, since its integrand
+contains $\phi_i\phi_j$ at a point.
+\item The remaining Coulomb terms are $2J_{ij}+2J_{ji}=4J_{ij}=Z_iZ_jJ_{ij}$ between two pairs and $J_{ii}$ within a
+pair: exactly the repulsion of (\ref{eq:erq}).
+\end{enumerate}
+So the HF energy of disjoint-support orbitals equals RealQM's energy of the same pair domains, term by term, except for
+the kinetic energy at the walls. There the two part. An orbital of HF must lie in $H^1(\mathbb{R}^3)$: if its support
+is $\Omega_k$, it must vanish on the boundary of $\Omega_k$, or the jump would carry infinite kinetic energy. RealQM's
+kinetic energy is taken domain by domain, so the jump of $u_k$ to zero across a wall is not charged.
+
+This places the wall conditions exactly. \emph{Dirichlet walls} ($u_k=0$ on the wall) are HF restricted to
+disjoint supports: a subset of HF's trial functions, so its energy lies at or above HF's. \emph{Free walls} charge
+nothing for the jump and can lie below HF. \emph{Pauli walls} charge the energy of the tail the wall cuts off and lie
+in between. Table~\ref{tab:he2} shows the order on He$_2$, two closed shells, where HF and the near-exact CCSD(T)
+agree closely.
+
+\begin{table}[h]\centering\small
+\caption{He$_2$ as two pairs, $E(R)-E(\infty)$ in E$_h$. RealQM: axisymmetric, $h=0.05$, mesh-stable to $10^{-3}$
+(runs\_cc/he2\_dir.py). RHF and CCSD(T): cc-pVTZ class, PySCF (runs\_cc/he2\_ref.out). Far apart both wall types give
+$E(\mathrm{He})=-2.8620$, against the HF limit $-2.8617$: one pair domain on an atom \emph{is} HF.}
+\label{tab:he2}
+\begin{tabular}{lcccc}\toprule
+$R$ (bohr) & Dirichlet wall & RHF & CCSD(T) & free wall\\\midrule
+2 & $+0.828$ & $+0.121$ & $+0.115$ & $-0.549$\\
+3 & $+0.211$ & $+0.014$ & $+0.012$ & $-0.180$\\
+4 & $+0.057$ & $+0.001$ & $+0.001$ & $-0.054$\\\bottomrule
+\end{tabular}
+\end{table}
+
+For one pair the relation is equality: H$_2$ as one 2-electron domain is restricted HF, $-1.133585$ against the HF
+limit $-1.133630$\,E$_h$ at $R=1.4$~\cite{realqm}. The other RealQM construction of a pair, two one-electron domains
+meeting at a free wall, is the Heitler--London valence-bond wave function~\cite{hl}. The two methods with which quantum
+chemistry began are both inside RealQM, as its two ways of holding a pair.
+
+\section{Where the Pauli principle enters}\label{sec:pauli}
+
+In HF the Pauli principle is antisymmetry, and it acts through orthogonality: where two occupied orbitals share
+space, each must oscillate against the other, and the oscillation costs kinetic energy. The total of that cost is the
+Pauli kinetic energy
+\begin{equation}
+T_P=T_s-T_{vW}[\rho],\qquad T_s=\sum_i\int|\nabla\phi_i|^2,\qquad T_{vW}[\rho]=\int\frac{|\nabla\rho|^2}{8\rho},
+\end{equation}
+the orbital kinetic energy less that of the density treated as one function, $T_{vW}$ being the one-electron
+(hydrogen) kinetic energy written in terms of $\rho$. In RealQM the domains do not share space, and with free walls
+across which the density is continuous the kinetic energy $\sum_kZ_k\tfrac12\int|\nabla u_k|^2$ equals
+$T_{vW}[\rho]$. Basic RealQM therefore has no $T_P$: this is the missing between-pair cost behind its over-binding,
+and the Pauli wall is the rule that puts it back. The identity is a consequence of both kinetic energies going back to
+the one-electron equation, not a kinship with density functional theory.
+
+Where does HF carry its $T_P$? The orbitals HF returns are spread over the molecule, but rotating the occupied
+orbitals among themselves changes neither the determinant nor the density, and the most compact rotation (Pipek--Mezey
+localisation~\cite{pm}) gives one orbital per core, lone pair and bond, the pieces RealQM's pair rule makes into domains.
+Each point of space is classed by the share $w=\max_i2\phi_i^2/\rho$ of the density carried by its dominant localised
+orbital: $w$ near 1 is the interior of one orbital's region, a RealQM domain; small $w$ is where orbitals overlap, a
+RealQM wall. Points within $0.7$\,bohr of a heavy nucleus are counted apart, as RealQM's pseudo-core region.
+
+\begin{table}[h]\centering\small
+\caption{Where HF puts its Pauli kinetic energy $T_P=T_s-T_{vW}$ (E$_h$), by the share $w$ of the density carried
+by the dominant Pipek--Mezey orbital; cores: within $0.7$\,bohr of a heavy nucleus. Per class: share of the
+electrons, share of $T_P$, and $T_P$ per electron. PySCF grid (level 3), whose sum reproduces $T_s=\mathrm{Tr}(DT)$ to
+$3\times10^{-4}$\,E$_h$ (runs\_cc/hf\_tails.py, hf\_tails.out).}
+\label{tab:tails}
+\begin{tabular}{llrrrrr}\toprule
+ & & core & $w<0.5$ & $0.5$--$0.7$ & $0.7$--$0.9$ & $w\ge0.9$\\\midrule
+Water, 6-31G* & electrons \% & 33.8 & 30.0 & 30.0 & 6.0 & 0.1\\
+$T_P=18.36$ (24\% of $T_s$) & $T_P$ \% & 82.9 & 9.0 & 6.9 & 1.1 & 0.0\\
+ & $T_P$/electron & 4.50 & 0.55 & 0.42 & 0.34 & 0.18\\[2pt]
+CH$_4$, cc-pVTZ & electrons \% & 22.4 & 35.6 & 39.6 & 2.4 & 0.0\\
+$T_P=7.31$ (18\% of $T_s$) & $T_P$ \% & 62.8 & 22.9 & 13.9 & 0.4 & 0.0\\
+ & $T_P$/electron & 2.05 & 0.47 & 0.26 & 0.11 & 0.06\\[2pt]
+Chignolin, 6-31G* & electrons \% & 34.8 & 12.8 & 21.1 & 17.4 & 13.8\\
+$T_P=816.18$ (21\% of $T_s$) & $T_P$ \% & 72.8 & 7.3 & 10.2 & 7.3 & 2.3\\
+ & $T_P$/electron & 2.99 & 0.81 & 0.69 & 0.60 & 0.24\\[2pt]
+\bottomrule\end{tabular}\end{table}
+
+Table~\ref{tab:tails} gives the answer for water, methane and chignolin. Most of $T_P$, 83\%, 63\% and 73\%, sits in the cores, where the 1s pair and the valence overlap; that is the region RealQM covers by a pseudo-core rather than by walls. In the valence the pattern is the same in all three: $T_P$ per electron rises steadily as the dominant orbital's share falls, from 0.18, 0.11 and 0.24\,E$_h$ where one orbital dominates (methane: $w$ from $0.7$, its localised orbitals leaving almost no region with $w\ge0.9$) to 0.55, 0.47 and 0.81\,E$_h$ where no orbital carries half the density: three to four times more, at the places where RealQM has its walls. The valence $T_P$ in all is 3.13, 2.72 and 221.8\,E$_h$. What chemistry needs is not this total but its change when molecules form and meet, which for two closed shells is the repulsion RealQM's free walls lack. The table says where the Pauli wall rule has to act, at the overlaps; how large its cost must be is a separate test. HF's localised orbitals also overlap more than RealQM's domains admit: only 0.1\% of the electrons of water, and 13.8\% of chignolin's, sit where one orbital carries $90\%$ of the density.
+
+\section{Global and local}\label{sec:loc}
+
+HF is solved globally. Each orbital is a vector of $M$ coefficients over all basis functions; the Fock matrix couples
+every orbital to the density of all the others; each SCF step diagonalises the whole of it. For chignolin
+(138 atoms, $M=1200$, 286 occupied orbitals) the orbitals HF returns spread over a median of $8.4$ atoms (participation
+number), need $18$ atoms to hold $90\%$ of their charge, and the widest extend over half the molecule (rms radius up to
+$12.0$\,bohr). Localisation is a postprocess: after the Pipek--Mezey rotation every orbital sits on at most three atoms,
+$120$ on one (cores, lone pairs), $160$ on two (bonds), $6$ on three (the $\pi$ systems of carboxylates and amides),
+median rms radius $1.4$\,bohr. That a compact rotation exists is a property of the solution: in a molecule with a gap
+the density matrix decays exponentially~\cite{kohn}. RealQM is the other way round: the partition is imposed from the
+start and is part of the energy, and whether the result is right is then a test of the model.
+
+The basis functions themselves are local but wide. In chignolin's 6-31G* basis a core function holds $99\%$ of its
+norm within $0.6$--$0.75$\,bohr, an inner valence function within $1.7$--$2.5$, and the outer valence function, a single
+Gaussian, within $3.2$--$4.7$\,bohr: past the neighbouring atom (a C--C bond is $2.9$\,bohr). Of the $712\,332$ pairs
+of functions on different atoms, $8588$ ($1.2\%$) overlap by more than $0.1$ and $34\,151$ ($4.8\%$) by more than
+$0.01$; a typical function overlaps functions on $11$ other atoms.
+
+\section{Discretisation: a basis and a mesh}\label{sec:disc}
+
+A mesh is a basis too: one local function per point, with one coefficient, the value of $u$ there. The difference is
+in what the coefficients belong to.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+ & HF (6-31G*, chignolin) & RealQM ($h=0.1$, one chignolin piece)\\\midrule
+Basis & 1200 Gaussians, fixed per element, atom-centred, overlapping & $221^3\approx1.08\times10^7$ mesh points, each
+a cell of side $0.1$\,bohr\\
+Unknowns & $C$: $1200\times286=343\,200$ coefficients, every orbital using every function & one value per point, each
+point belonging to exactly one domain; plus the walls\\
+Coupling & two-electron integrals $(\mu\nu|\lambda\sigma)$, about $M^4/8\approx2.6\times10^{11}$, recomputed each
+cycle (direct SCF) & Poisson equations for the Coulomb potential, solved on the same mesh\\
+Exchange & $K$ built from the same integrals & none (disjoint domains)\\
+Pauli principle & orthogonality of overlapping orbitals & disjoint domains, Robin cost on walls between pairs\\
+Limit & complete basis & $h\to0$\\\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{The two codes}\label{sec:code}
+
+\paragraph{HF: PySCF.} The HF runs here use PySCF~\cite{pyscf}, a Python package over compiled C libraries for the
+Gaussian integrals ($45$\,MB of compiled libraries); its restricted-HF driver, \texttt{scf/hf.py}, is $1987$ lines
+of Python. One SCF cycle: from the density matrix $D$, compute the two-electron integrals in batches and contract them
+into the Coulomb and exchange matrices $J(D)$ and $K(D)$; form $F=h+J-\tfrac12K$; extrapolate (DIIS); solve the
+generalised eigenproblem $FC=SC\varepsilon$ ($1200\times1200$); take the lowest 286 vectors; rebuild $D$. Chignolin
+converged in 12 cycles, to $E=-3799.5112$\,E$_h$, in $12\,725$\,s on 4 CPU threads.
+
+\paragraph{RealQM: molecule.js.} RealQM runs in the browser on the graphics processor: \texttt{molecule.js},
+$7054$ lines of JavaScript that generate and dispatch $48$ WebGPU compute pipelines written in WGSL, driven by a page
+of $1816$ lines (\texttt{h2\_beta.html}) and a $149$-line generator that turns a molecule's atoms and bonds into
+domains by the pair rule. One step, every mesh point in parallel: an imaginary-time update of each domain's function,
+\begin{equation}
+u\leftarrow u+\tfrac{dt}{2}\,\Delta_hu+dt\,\big(K-V_{ee}-V_\beta\big)u ,
+\end{equation}
+with $K=-V_K$ the attraction of the nuclei, $\Delta_h$ the discrete Laplacian, and the Pauli wall term $V_\beta$ on
+walls between pairs; a relaxation (with multigrid) of the Poisson equations for
+the electron potentials; renormalisation of each domain; and a free-boundary update of which domain owns each cell,
+the walls being held fixed after a set number of steps. Nothing is diagonalised and nothing is stored beyond a few
+fields per point. The whole chignolin was computed as 19 overlapping pieces (MFCC), $38\,473$\,s of GPU time in all,
+the longest piece $6131$\,s.
+
+Both ran on the same computer, an Apple M4 with 16\,GB of shared memory: HF on its CPU, RealQM on its 8-core GPU.
+
+\section{The same molecules both ways}\label{sec:cost}
+
+\paragraph{Chignolin.} Against whole-molecule HF/6-31G*, RealQM assembled from its 19 pieces gives the electrostatic
+potential on the $\rho=0.001$ surface with correlation $0.951$ and slope $1.19$, and a dipole of $88.7$\,D against
+$70.3$\,D, $7.2^\circ$ apart. HF/6-31G* itself over-polarises (water: $+21\%$ against CCSD(T)), so against a
+correlated reference RealQM's excess would be larger; and part of the difference may come from the assembly in
+pieces, which has not been measured.
+
+\paragraph{Small molecules, energies.} On bond lengths and binding energies of LiH, BeH$_2$, BH and CH$^+$ against
+CCSD(T), RealQM with Pauli walls is within $2.7\%$ on bond lengths (HF $0.6\%$) and $28\%$ on binding energies (HF
+$27\%$), but its errors change sign from molecule to molecule where HF under-binds every one~\cite{realqm}. RealQM and HF
+are equally far from correlated accuracy on energies, for different reasons: HF lacks correlation, basic RealQM lacks
+$T_P$ between pairs.
+
+\section{What each leaves out}
+
+HF leaves out correlation, by its single determinant; methods with many determinants add it at steeply rising cost,
+all within a fixed basis. Basic RealQM leaves out the Pauli kinetic energy between pairs, by its free walls; the Pauli
+wall rule adds part of it, and how much is measured above. HF's form makes the Pauli principle exact and correlation
+missing; RealQM's makes the electron's own repulsion exact (no self-interaction) and the Pauli cost between pairs a
+rule. Neither is a reduction of the other. HF is the determinant model in a basis; RealQM is a model in three
+dimensions on a mesh, whose one-pair limit is HF and whose two-domain pair is Heitler--London.
+
+\begin{thebibliography}{99}
+\bibitem{kohn} W.\ Kohn, Nobel Lecture: Electronic structure of matter---wave functions and density functionals,
+\emph{Rev.\ Mod.\ Phys.}\ \textbf{71}, 1253 (1999).
+\bibitem{hartree} D.\ R.\ Hartree, The wave mechanics of an atom with a non-Coulomb central field, \emph{Proc.\ Camb.\
+Phil.\ Soc.}\ \textbf{24}, 89 (1928).
+\bibitem{fock} V.\ Fock, N\"aherungsmethode zur L\"osung des quantenmechanischen Mehrk\"orperproblems, \emph{Z.\ Phys.}\
+\textbf{61}, 126 (1930).
+\bibitem{slater} J.\ C.\ Slater, The theory of complex spectra, \emph{Phys.\ Rev.}\ \textbf{34}, 1293 (1929).
+\bibitem{realqm} C.\ Johnson, RealQM papers and simulators, \url{https://claes542.github.io/RealMolecule/gallery.html}.
+\bibitem{roothaan} C.\ C.\ J.\ Roothaan, New developments in molecular orbital theory, \emph{Rev.\ Mod.\ Phys.}\
+\textbf{23}, 69 (1951).
+\bibitem{boys} S.\ F.\ Boys, Electronic wave functions I, \emph{Proc.\ R.\ Soc.\ Lond.\ A} \textbf{200}, 542 (1950).
+\bibitem{pople} P.\ C.\ Hariharan and J.\ A.\ Pople, The influence of polarization functions on molecular orbital
+hydrogenation energies, \emph{Theor.\ Chim.\ Acta} \textbf{28}, 213 (1973).
+\bibitem{pyscf} Q.\ Sun et al., Recent developments in the PySCF program package, \emph{J.\ Chem.\ Phys.}\ \textbf{153},
+024109 (2020).
+\bibitem{hl} W.\ Heitler and F.\ London, Wechselwirkung neutraler Atome und hom\"oopolare Bindung nach der
+Quantenmechanik, \emph{Z.\ Phys.}\ \textbf{44}, 455 (1927).
+\bibitem{pm} J.\ Pipek and P.\ G.\ Mezey, A fast intrinsic localization procedure applicable for ab initio and
+semiempirical linear combination of atomic orbital wave functions, \emph{J.\ Chem.\ Phys.}\ \textbf{90}, 4916 (1989).
+\end{thebibliography}
+\end{document}
