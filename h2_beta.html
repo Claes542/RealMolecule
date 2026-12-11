@@ -1387,6 +1387,9 @@
   // the NEAREST coarse cell; psi trilinear over the coarse corners that carry THAT label only (no mixing across walls);
   // then each domain scaled to its electron count. The grids are matched through the nuclear positions (meta atoms vs
   // nucPos, in cell units), so a different box or half-cell offset is handled; every entry must map within 0.01 cells.
+  // ?seedtol=X (2026-12-11): allowed nucleus mismatch in coarse cells (default 0.01). A seed is normally the SAME geometry
+  // (coarse -> fine); for a scan seeded from its neighbouring point (a proton moved ~1 cell) use e.g. seedtol=1.5: labels and
+  // density start from the neighbour's converged state and the free walls adapt before they freeze.
   if (q.get('seed')) {
     var SEEDN = q.get('seed'), SEEDB = 'runs_cc/seeds/' + encodeURIComponent(SEEDN);
     window.SEED_PROMISE = Promise.all([
@@ -1406,7 +1409,7 @@
           var r = hG / M.h, o = [M.atoms[0].i - r * P[0][0], M.atoms[0].j - r * P[0][1], M.atoms[0].k - r * P[0][2]], worst = 0;
           M.atoms.forEach(function (A, n) { if (!A.el && !A.Znuc && !A.Z) return;
             worst = Math.max(worst, Math.abs(o[0] + r * P[n][0] - A.i), Math.abs(o[1] + r * P[n][1] - A.j), Math.abs(o[2] + r * P[n][2] - A.k)); });
-          if (worst > 0.01) throw new Error('seed: nuclei do not map, worst ' + worst.toFixed(4) + ' coarse cells');
+          if (worst > parseFloat(q.get('seedtol') || '0.01')) throw new Error('seed: nuclei do not map, worst ' + worst.toFixed(4) + ' coarse cells');
           var u = new Float32Array(S * S * S), nrm = {}, S2c = Sc * Sc, dV = hG * hG * hG;
           var cl = function (v) { return v < 0 ? 0 : v > Sc - 1 ? Sc - 1 : v; };
           for (var i = 0; i < S; i++) { var x = cl(o[0] + r * i), i0 = Math.min(Math.floor(x), Sc - 2), fx = x - i0;
@@ -1432,7 +1435,7 @@
           worst = Math.max(worst, Math.abs(o[0] + r * P[n][0] - A.i), Math.abs(o[1] + r * P[n][1] - A.j), Math.abs(o[2] + r * P[n][2] - A.k));
           if (A.Z !== Z[n]) throw new Error('seed: entry ' + n + ' Z ' + A.Z + ' vs ' + Z[n]);
         });
-        if (worst > 0.01) throw new Error('seed: nuclei do not map, worst ' + worst.toFixed(4) + ' coarse cells');
+        if (worst > parseFloat(q.get('seedtol') || '0.01')) throw new Error('seed: nuclei do not map, worst ' + worst.toFixed(4) + ' coarse cells');
         var u = new Float32Array(S * S * S), l = new Uint32Array(S * S * S), nrm = {}, S2c = Sc * Sc, dV = hG * hG * hG;
         var cl = function (v) { return v < 0 ? 0 : v > Sc - 1 ? Sc - 1 : v; };
         for (var i = 0; i < S; i++) { var x = cl(o[0] + r * i), i0 = Math.min(Math.floor(x), Sc - 2), fx = x - i0;
