@@ -338,6 +338,20 @@ $T_P=816.18$ (21\% of $T_s$) & $T_P$ \% & 72.8 & 7.3 & 10.2 & 7.3 & 2.3\\
 
 Table~\ref{tab:tails} gives the answer for water, methane and chignolin. Most of $T_P$, 83\%, 63\% and 73\%, sits in the cores, where the 1s pair and the valence overlap; that is the region RealQM covers by a pseudo-core rather than by walls. In the valence the pattern is the same in all three: $T_P$ per electron rises steadily as the dominant orbital's share falls, from 0.18, 0.11 and 0.24\,E$_h$ where one orbital dominates (methane: $w$ from $0.7$, its localised orbitals leaving almost no region with $w\ge0.9$) to 0.55, 0.47 and 0.81\,E$_h$ where no orbital carries half the density: three to four times more, at the places where RealQM has its walls. The valence $T_P$ in all is 3.13, 2.72 and 221.8\,E$_h$. What chemistry needs is not this total but its change when molecules form and meet, which for two closed shells is the repulsion RealQM's free walls lack. The table says where the Pauli wall rule has to act, at the overlaps; how large its cost must be is a separate test. HF's localised orbitals also overlap more than RealQM's domains admit: only 0.1\% of the electrons of water, and 13.8\% of chignolin's, sit where one orbital carries $90\%$ of the density.
 
+\paragraph{Where the walls sit.} The density decides where RealQM's walls are, but by a rule that must be chosen. The
+solver moves a wall by density balance, toward the side of lower density, and in production the walls are then frozen
+early (after 250 steps) while the electrons relax for some two thousand more. The energy-stationary wall obeys a
+different condition: moving a wall by $\delta n$ outward from domain $k$ changes the energy by the work against the
+pressure $P_k=Z_k[(\varepsilon_k-V)u_k^2-\tfrac12|\nabla_\tau u_k|^2]$ on its side, so the walls are at rest where the
+pressures balance, which involves each domain's own $\varepsilon_k$ and not the density alone. Water shows how far the two
+differ in practice. With its production walls moved by a shift $T$, bond domains out and lone pairs in, and held while
+the electrons relax, the independent energy is lowest at $T=0$, the production walls, and rises steeply either way
+(by $0.16$--$0.23$~E$_h$ for one or two mesh cells). The dipole, $3.50$~D there against $1.857$ measured, would reach the
+measured value only about $0.1$~bohr away, off the minimum, and there the quadrupole collapses ($\Theta_{xx}$ $0.93$
+against $2.63$~D\,\AA; at $T=0$, $2.99$). Water's walls are therefore not misplaced in the energy sense, and its
+over-polarisation is not a matter of wall position; it lies in what the model puts inside the domains and across the
+walls: the pseudo-core, the cost between pairs, or the description of a pair.
+
 \section{Global and local}\label{sec:loc}
 
 HF is solved globally. Each orbital is a vector of $M$ coefficients over all basis functions; the Fock matrix couples
@@ -614,6 +628,17 @@ Most protein work is none of these: it uses force fields, fitted among other thi
 chemistry happens. RealQM's closest analogues are the fragment methods, as in the chignolin assembly here, and
 linear-scaling DFT on one mesh, which RealQM's local potential path would provide; it differs in computing its own model as
 it stands, with nothing fitted in its basic form.
+
+\paragraph{The two RealQM routes to proteins, as they stand.} RealQM's direct potential path keeps one full-mesh potential
+per domain, so its memory and time grow as $N^2$; on the 16\,GB used here it holds about 150 domains at $200^3$ and 40 at
+$300^3$. Cut into pieces and reassembled (MFCC), it is linear in size, and the assembly costs little: HF computed in the
+same 19 chignolin pieces, embedded in the same point charges, reproduces whole-molecule HF to $3\%$ in the dipole and
+$0.997$ in surface-potential correlation. The local path, one total potential with each domain's self-potential solved in
+a small box, would be linear on one mesh, about 470 residues at $h=0.2$ in 10\,GB. It does not yet reproduce the direct
+path: under identical settings it converges higher in energy in every test, by $39$~mHa for formaldehyde, $62$ and
+$83$~mHa for two chignolin pieces, $0.42$~E$_h$ for the alanine dipeptide and $0.83$~E$_h$ for the tryptophan piece, and two
+to four times more slowly. Higher energies in every case point to self-repulsion left in by an incompletely subtracted
+self-potential. Until that is found, pieces with the direct path are the route.
 
 \paragraph{Why not HF throughout.} HF costs about what DFT costs and has no fitted functional, but it lacks electron
 correlation, and the references computed for this work show what that does:
