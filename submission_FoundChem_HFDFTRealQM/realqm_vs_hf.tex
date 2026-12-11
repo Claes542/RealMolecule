@@ -1,0 +1,798 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\title{Hartree--Fock, DFT and RealQM:\\ Mathematical Forms and Codes}
+\author{Claes Johnson}
+\date{December 2026 \\[0.4em]
+\small\textit{Argument and claims by the author; numerical implementation, drafting and the cited computations prepared}\\
+\small\textit{with AI assistance (Claude, Anthropic), reviewed and verified by the author.}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Hartree--Fock (HF) and RealQM both compute the electrons of a molecule as a set of functions in three dimensions
+whose energy is minimised. They differ in what those functions are. HF takes one antisymmetric product (a Slater
+determinant) of orthonormal orbitals that overlap in space, each written in a fixed basis of atom-centred Gaussians.
+Kohn--Sham density functional theory (DFT) uses the same machinery with one term changed: HF's exact exchange is
+replaced, wholly or in part, by an exchange--correlation term that exists exactly in principle but is in practice a
+constructed approximation, from model-based and constraint-based to fitted and machine-learned. RealQM takes one function per electron or electron pair on its own domain, the domains not overlapping, each function
+free on a mesh. This note sets the two side by side as mathematical problems and as computer codes, on the same
+molecules. The central relation is exact: the HF energy of orbitals with disjoint supports has no exchange term and
+the same Coulomb terms as RealQM, so RealQM's pair construction is the HF energy functional evaluated on disjoint
+domains, and the two differ only in what a wall between domains costs. A wall that forces the function to zero is HF
+restricted to disjoint supports and lies above HF; a free wall costs nothing and lies below it; He$_2$ shows the order
+at every separation (Dirichlet $+0.828$, HF $+0.121$, free $-0.549$\,E$_h$ at $R=2$). Where HF's orbitals do overlap,
+the kinetic energy carried by their orthogonality is the Pauli kinetic energy, and its location on the HF density of
+water, methane and the 138-atom protein chignolin shows where RealQM's walls must supply it. The codes are compared
+by what they store, what they compute per step and what they cost: for chignolin, 1200 Gaussians and $3.5$\,h of CPU
+for whole-molecule HF, against 19 pieces on meshes of $10^7$ points and $10.7$\,h of GPU for RealQM, on the same
+computer. The valence, where chemistry happens, is resolved in its geometry at a mesh spacing of
+$0.15$--$0.2$\,bohr, while its energy converges only as $h^2$. Per halving of the valence resolution the best-case cost
+grows eightfold for RealQM, by $64$--$512$ for HF and by $500$--$4000$ for local CCSD(T): CCSD(T) is the choice for
+accuracy wherever it fits, RealQM for size and speed beyond it, once its model errors are measured against CCSD(T).
+\end{abstract}
+
+\section{Two models of the same electrons}
+
+Standard quantum mechanics describes $N$ electrons by one wave function $\Psi(x_1,\dots,x_N)$ of $3N$ variables,
+antisymmetric under exchange of any two electrons; antisymmetry is how it states the Pauli principle. Beyond a few
+electrons this function cannot be computed as it stands~\cite{kohn}, and every method in use reduces it. Hartree--Fock
+is the first and simplest reduction~\cite{hartree,fock,slater}, and the starting point of every correlated method.
+
+RealQM~\cite{realqm} is not a reduction of $\Psi$. It is a different model: the hydrogen atom's Schr\"odinger
+equation extended to many electrons in ordinary three-dimensional space, with one real function per electron, or per
+pair of electrons, each on its own region of space. This note puts the two models side by side, first as mathematics
+(Sections~\ref{sec:hf}--\ref{sec:loc}) and then as code (Sections~\ref{sec:disc}--\ref{sec:cost}), on molecules
+computed both ways. HF here is a stand-in for experiment and a diagnostic, not the yardstick: it lacks electron
+correlation, and its accuracy is stated where it is used.
+
+\section{Hartree--Fock}\label{sec:hf}
+
+\paragraph{The determinant.} HF takes $\Psi$ to be one Slater determinant of $N$ orthonormal spin-orbitals,
+\begin{equation}
+\Psi(x_1,\dots,x_N)=\frac{1}{\sqrt{N!}}\sum_{P}\operatorname{sign}(P)\,\phi_{P(1)}(x_1)\cdots\phi_{P(N)}(x_N),
+\end{equation}
+a sum over all $N!$ orderings of products of $N$ orbitals, one at each electron's position. For the protein chignolin,
+$N=572$ and $572!\approx10^{1330}$. The function is never formed.
+
+\paragraph{The energy collapses to pairs.} The Hamiltonian contains only one-electron terms (kinetic energy,
+attraction to the nuclei) and two-electron terms (Coulomb repulsion). Integrating over the $N-1$ or $N-2$ electrons
+not involved in a term gives factors $\int\phi_a\phi_b=\delta_{ab}$ by orthonormality, and almost all of the $N!\times
+N!$ terms vanish. For a closed shell of $N/2$ doubly occupied spatial orbitals $\phi_i$ what remains is
+\begin{equation}\label{eq:ehf}
+E_{HF}=\sum_i 2\Big(\tfrac12\!\int|\nabla\phi_i|^2+\!\int V_K\phi_i^2\Big)+\sum_{i,j}\big(2J_{ij}-K_{ij}\big)+V_{KK},
+\end{equation}
+with the Coulomb and exchange integrals
+\begin{equation}
+J_{ij}=\iint\frac{\phi_i(x)^2\,\phi_j(y)^2}{|x-y|}\,dx\,dy,\qquad
+K_{ij}=\iint\frac{\phi_i(x)\phi_j(x)\,\phi_i(y)\phi_j(y)}{|x-y|}\,dx\,dy .
+\end{equation}
+The energy needs only products of two orbitals at a point: pieces of the density. The diagonal $i=j$ gives
+$2J_{ii}-K_{ii}=J_{ii}$, the repulsion of the two electrons sharing $\phi_i$; the self-repulsion each electron would
+otherwise have is cancelled exactly by exchange.
+
+\paragraph{The basis and the Roothaan--Hall equations.} Each orbital is a combination of $M$ fixed basis functions,
+$\phi_i=\sum_\mu C_{\mu i}\chi_\mu$~\cite{roothaan}. The $\chi_\mu$ are contracted Gaussians centred on the nuclei,
+their exponents and contraction coefficients fixed once per element by fitting atoms~\cite{boys,pople}; only the
+coefficients $C$ are computed. Minimising (\ref{eq:ehf}) over $C$ with the orbitals kept orthonormal gives
+\begin{equation}
+F(C)\,C=S\,C\,\varepsilon,\qquad S_{\mu\nu}=\int\chi_\mu\chi_\nu,
+\end{equation}
+nonlinear because the Fock matrix $F$ depends on $C$ through the density matrix $D_{\mu\nu}=2\sum_iC_{\mu i}C_{\nu i}$;
+it is solved by iteration to self-consistency (SCF). Every quantity is built from integrals over products of two
+basis functions at a point, $\int\chi_\mu h\chi_\nu$, and from the two-electron integrals
+$(\mu\nu|\lambda\sigma)$, a pair at one point repelling a pair at another. Gaussians are used because the product of
+two Gaussians on different centres is one Gaussian, so these integrals have closed forms~\cite{boys}.
+
+\paragraph{The basis is a numerical choice, the determinant is the model.} As the basis is enlarged, the result
+converges to the HF limit, which does not depend on the basis; HF is also solved on grids and with multiwavelets.
+The water molecule at one geometry shows the size of the basis effect on the dipole moment: HF/6-31G* $2.218$\,D,
+HF/aug-cc-pVTZ $1.982$\,D, CCSD(T)/aug-cc-pVTZ $1.839$\,D (computed here with PySCF~\cite{pyscf}). Of the $21\%$ by
+which HF/6-31G* exceeds the correlated value, about $12\%$ is the small basis and $8\%$ the missing correlation.
+
+\paragraph{The self-consistent field.} Because the Fock matrix depends on the orbitals it determines, the equations are
+nonlinear and are solved by iteration from a starting density: usually a superposition of free-atom densities or of
+projected minimal atomic orbitals (the chignolin calculation here started from the latter and converged in 12 cycles),
+or a previous result. Ideally the converged answer does not depend on the start; a poor start can converge slowly or
+land in another solution, an excited or symmetry-broken state.
+
+\section{Density functional theory: HF's machinery, one term changed}\label{sec:dft}
+
+Kohn--Sham density functional theory~\cite{hk,ks} solves equations of the same form as HF's,
+\begin{align*}
+\text{HF:}\qquad &\big[-\tfrac12\nabla^2+V_K+V_H+\hat K\big]\phi_i=\varepsilon_i\phi_i,\\
+\text{Kohn--Sham:}\qquad &\big[-\tfrac12\nabla^2+V_K+V_H+v_{xc}(x)\big]\phi_i=\varepsilon_i\phi_i,
+\end{align*}
+with $V_H$ the Coulomb (Hartree) potential of the whole density. They differ in one term. HF's $\hat K$ is the exact
+exchange operator that antisymmetry produces, non-local and without correlation. DFT's $v_{xc}$ is an exchange--correlation
+potential, a local function of position built from the density by an approximate formula, the functional; it includes
+correlation, approximately. Hybrid functionals mix the two, a fraction of $\hat K$ with the rest from the functional
+(B3LYP~\cite{b3lyp}: $20\%$). Everything else is shared: one determinant of orbitals, each a combination of basis
+functions, solved self-consistently from a starting density, with the same integrals in the same programs and at the same
+cost; switching from one to the other is one keyword.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+ & HF & Kohn--Sham DFT\\\midrule
+the determinant is & an approximation to the true wave function & the wave function of fictitious non-interacting
+electrons; only the density is meant to be physical\\
+theory & approximate by construction & exact in principle (Hohenberg--Kohn), the exact functional unknown\\
+what is missing & all correlation: no dispersion, barriers too high, bonds too weak & what the chosen functional gets
+wrong: self-interaction, delocalisation; dispersion needs a correction\\
+errors & systematic, the same in every HF calculation & dependent on the functional chosen\\
+energy & an upper bound to the exact energy & not a bound\\\bottomrule
+\end{tabularx}
+\end{center}
+
+DFT has two roots, one older than HF. Thomas and Fermi~\cite{tf} (1927) wrote the energy as a functional of the density
+alone, a year before Hartree's self-consistent field; it binds no molecule and has no shells. Dirac (1930) and Slater's
+X$\alpha$ method~\cite{xalpha} (1951) replaced HF's exchange by a local expression in $\rho^{1/3}$, the ancestor of DFT's
+exchange functionals. Hohenberg and Kohn (1964) proved that the ground-state energy is a functional of the density, and
+Kohn and Sham (1965) made it computable by borrowing HF's orbital machinery; it became the workhorse because it gives
+correlation at HF's cost.
+
+\paragraph{Where the exchange--correlation term comes from.} In form, then, Kohn--Sham DFT is HF with exact exchange
+replaced, wholly or in part, by an exchange--correlation term. That term exists exactly: Hohenberg and Kohn proved it. But
+it is unknown, and evaluating it would require solving the $3N$-dimensional problem DFT was meant to avoid, so every term
+in use is a constructed approximation. The constructions range from a model to data. The local density approximation
+takes it from the uniform electron gas, computed accurately for that model, with nothing fitted to molecules. Gradient
+functionals such as PBE~\cite{pbe} are built to satisfy known exact constraints of the true functional, again with nothing
+fitted, though the form is chosen. Hybrids such as B3LYP fit a few parameters to experimental data; the Minnesota and
+$\omega$B97 families fit dozens to large data sets; and machine-learned functionals train hundreds of thousands on
+high-level computed data. The term also has a second task: the Coulomb term $V_H$ lets each electron's density repel
+itself, and the exchange--correlation term must cancel that self-repulsion. HF's exact exchange cancels it exactly; the
+approximate functionals do so only in part, which is the source of many of DFT's known failures (stretched bonds,
+delocalised charge, barriers and band gaps too low); RealQM never introduces it.
+
+For molecules both methods typically use Gaussian bases. For crystals and very large systems DFT moves to plane waves with
+pseudopotentials, to real-space grids or wavelets, or to numerical atomic orbitals, while HF mostly stays with Gaussians,
+its exact exchange being expensive in the other bases. A real-space DFT code puts its orbitals on a mesh, as RealQM does,
+but still solves for overlapping orthogonal orbitals in one determinant; the shared part is numerical, the difference is
+the model. RealQM has neither of the two terms: no exchange, since its domains do not overlap, and no exchange--correlation
+functional, since its repulsion is taken between distinct electrons and leaves no self-interaction to correct. What HF
+obtains from $\hat K$ and DFT from $v_{xc}$, the cost of keeping electrons apart, RealQM supplies by its walls.
+
+\section{RealQM}\label{sec:rq}
+
+\paragraph{Domains and functions.} Space is divided into domains $\Omega_k$ that do not overlap. Domain $k$ carries
+a real function $u_k$, zero outside $\Omega_k$, and a fixed number $Z_k$ of electrons, $1$ or $2$; a domain with $2$
+holds a pair. The density is $\rho=\sum_k Z_ku_k^2$ with $\int_{\Omega_k}u_k^2=1$. A covalent bond, a lone pair and an
+atomic core are each one domain of $Z_k=2$ (the pair rule~\cite{realqm}); heavy-atom cores may be replaced by a
+pseudo-core of radius $r_c$.
+
+\paragraph{The energy.}
+\begin{equation}\label{eq:erq}
+E_{RQ}=\sum_k Z_k\Big(\tfrac12\!\int_{\Omega_k}\!|\nabla u_k|^2+\!\int_{\Omega_k}\!V_Ku_k^2\Big)
++\sum_{k<l}Z_kZ_l\,J_{kl}+\sum_k\frac{Z_k(Z_k-1)}{2}\,J_{kk}+E_{\rm wall}+V_{KK},
+\end{equation}
+with $J_{kl}=\iint u_k(x)^2u_l(y)^2/|x-y|$. Each electron carries the kinetic energy of Schr\"odinger's hydrogen
+equation on its own domain. The repulsion counts each pair of distinct electrons once: between domains, and within a
+pair domain ($Z_k(Z_k-1)/2=1$ pair). No electron repels itself, and there is no exchange term. $E_{\rm wall}$ is zero
+for a free wall and is the Pauli wall cost below. The walls are unknowns too: $E_{RQ}$ is minimised over the $u_k$ and
+over the partition $\{\Omega_k\}$.
+
+\paragraph{The equations.} Minimising over $u_k$ with its normalisation gives on each domain
+\begin{equation}
+-\tfrac12\Delta u_k+\big(V_K+V_{ee}^{(k)}\big)u_k=\varepsilon_ku_k\quad\text{in }\Omega_k,
+\end{equation}
+where $V_{ee}^{(k)}$ is the Coulomb potential of all the other electrons, with a condition on each wall: the normal
+derivative vanishes on a free wall (Neumann), and on a Pauli wall between different pairs
+$\partial_nu_k+\beta_ku_k=0$ with $\beta_k=\sqrt{-2\varepsilon_k}$, the decay rate of the domain's own tail (Robin).
+Moving a free wall until the density is continuous across it is the condition from minimising over the partition.
+
+\section{The exact relation}\label{sec:rel}
+
+Evaluate the HF energy (\ref{eq:ehf}) on orbitals whose supports do not overlap, $\phi_i\phi_j\equiv0$ for $i\ne j$.
+Three things follow at once.
+\begin{enumerate}
+\item Orthogonality holds automatically.
+\item Every exchange integral between different orbitals vanishes, $K_{ij}=0$ for $i\neq j$, since its integrand
+contains $\phi_i\phi_j$ at a point.
+\item The remaining Coulomb terms are $2J_{ij}+2J_{ji}=4J_{ij}=Z_iZ_jJ_{ij}$ between two pairs and $J_{ii}$ within a
+pair: exactly the repulsion of (\ref{eq:erq}).
+\end{enumerate}
+So the HF energy of disjoint-support orbitals equals RealQM's energy of the same pair domains, term by term, except for
+the kinetic energy at the walls. There the two part. An orbital of HF must lie in $H^1(\mathbb{R}^3)$: if its support
+is $\Omega_k$, it must vanish on the boundary of $\Omega_k$, or the jump would carry infinite kinetic energy. RealQM's
+kinetic energy is taken domain by domain, so the jump of $u_k$ to zero across a wall is not charged.
+
+This places the wall conditions exactly. \emph{Dirichlet walls} ($u_k=0$ on the wall) are HF restricted to
+disjoint supports: a subset of HF's trial functions, so its energy lies at or above HF's. \emph{Free walls} charge
+nothing for the jump and can lie below HF. \emph{Pauli walls} charge the energy of the tail the wall cuts off and lie
+in between. Table~\ref{tab:he2} shows the order on He$_2$, two closed shells, where HF and the near-exact CCSD(T)
+agree closely.
+
+\begin{table}[h]\centering\small
+\caption{He$_2$ as two pairs, $E(R)-E(\infty)$ in E$_h$. RealQM: axisymmetric, $h=0.05$, mesh-stable to $10^{-3}$
+(runs\_cc/he2\_dir.py). RHF and CCSD(T): cc-pVTZ class, PySCF (runs\_cc/he2\_ref.out). Far apart both wall types give
+$E(\mathrm{He})=-2.8620$, against the HF limit $-2.8617$: one pair domain on an atom \emph{is} HF.}
+\label{tab:he2}
+\begin{tabular}{lcccc}\toprule
+$R$ (bohr) & Dirichlet wall & RHF & CCSD(T) & free wall\\\midrule
+2 & $+0.828$ & $+0.121$ & $+0.115$ & $-0.549$\\
+3 & $+0.211$ & $+0.014$ & $+0.012$ & $-0.180$\\
+4 & $+0.057$ & $+0.001$ & $+0.001$ & $-0.054$\\\bottomrule
+\end{tabular}
+\end{table}
+
+For one pair the relation is equality: H$_2$ as one 2-electron domain is restricted HF, $-1.133585$ against the HF
+limit $-1.133630$\,E$_h$ at $R=1.4$~\cite{realqm}. The other RealQM construction of a pair, two one-electron domains
+meeting at a free wall, is the Heitler--London valence-bond wave function~\cite{hl}. The two methods with which quantum
+chemistry began are both inside RealQM, as its two ways of holding a pair.
+
+\section{Where the Pauli principle enters}\label{sec:pauli}
+
+\paragraph{What the principle is.} It has been stated in three ways, each a level deeper than the one before.
+Pauli's own statement of 1925~\cite{pauli25} is an occupation rule: no two electrons in an atom share the same four
+quantum numbers, so an orbital holds at most two electrons, of opposite spin. It was proposed to account for the
+shell structure of the periodic table and the fine detail of atomic spectra, and Pauli said in his Nobel lecture that
+he could give no logical reason for it and could not deduce it from more general assumptions~\cite{paulinobel}.
+Heisenberg and Dirac restated it in 1926 as a symmetry~\cite{heisenberg,dirac}: the wave function
+$\Psi(x_1,\dots,x_N)$, spin included in each $x_i$, changes sign when two electrons are exchanged. The occupation rule
+follows, since a determinant with two equal orbitals vanishes. In standard quantum mechanics antisymmetry is a
+postulate; its only deeper account, the spin--statistics theorem~\cite{pauli40}, belongs to relativistic field
+theory. Antisymmetry adds no term to the Hamiltonian. It acts through its consequences: around each electron a hole in
+the density of the others of the same spin (the exchange hole); an extra kinetic energy, measured below; and the
+stability of matter, for Dyson and Lenard, and Lieb and Thirring, proved that the energy of ordinary matter grows only
+in proportion to the number of particles because electrons obey it~\cite{dysonlenard,liebthirring}.
+
+RealQM states the principle in space rather than as a symmetry of a function of $3N$ variables: a domain holds at most
+two electrons, and domains do not overlap, so electrons of the same spin never share space. That is close to Pauli's
+first form, ``at most two per state'', with a state read as a region of space instead of a set of quantum numbers. It is
+a postulate too, of a different kind, and its energy has to be stated as a rule, which is where the two models part.
+
+\paragraph{Which is basic.} The implication runs one way. Antisymmetry gives exclusion: a determinant with two equal
+spin-orbitals vanishes, and any antisymmetric $\Psi$ vanishes where two electrons of the same spin coincide. Exclusion
+does not give antisymmetry. ``At most one electron per spin-orbital'' has a meaning only for independent-particle
+states; for a correlated $\Psi$ ``the same state'' is not defined, while antisymmetry is. Other rules are compatible
+with exclusion: parastatistics~\cite{green} admits up to $p$ particles per state, and a $\Psi$ required only to vanish at
+coincidence need not change sign under every exchange.
+Logically, standard quantum mechanics takes antisymmetry as basic, because it says more and the more is observed:
+exchange energies (the singlet and triplet states of helium, with the same occupation, differ in energy, and Hund's
+rule follows), Fermi--Dirac statistics (the electron gas of metals, the pressure that holds up white dwarfs), and the
+Pauli kinetic energy of molecules measured below. Empirically, exclusion came first and is what is seen: Pauli read it
+off the periodic table and the spectra, while antisymmetry is a property of a function of $3N$ variables, never
+observed itself, only through its consequences. Experiments that test the principle look for transitions it forbids,
+such as an electron falling into a filled 1s shell~\cite{vip}, and find none.
+
+This places RealQM exactly. Its ``at most two electrons per domain, domains disjoint'' is the 1925 kind of statement,
+an occupation rule with a region of space as the state. It must therefore supply by rules what antisymmetry gives
+beyond exclusion: the Pauli kinetic energy between pairs (the Pauli wall), the pressure of the electron gas (in RealQM
+it comes from the partition alone), and exchange splittings. The last are outside real-valued RealQM, which keeps spin
+out of the model: helium's singlet--triplet splitting, Hund's rule and magnetism are among its predicted failures.
+Whether the weaker principle with spatial rules is enough for chemistry is the question RealQM answers by its results.
+
+\paragraph{Why antisymmetry, and location.} Antisymmetry is a property of a function on configuration space, not of
+anything in three-dimensional space. Standard quantum mechanics justifies it three ways. By indistinguishability: if
+no measurement can tell which electron is which, exchanging two labels can change $\Psi$ only by a phase, and in three
+dimensions the phase is $\pm1$~\cite{leinaas}; experiment picks $-1$. By the spin--statistics theorem of relativistic
+field theory~\cite{pauli40}. And by its consequences, which are physics. The first argument gives the electrons labels,
+$x_1,\dots,x_N$, and then declares the labels meaningless; in a field theory there are no labels to remove.
+Indistinguishability itself bundles two claims: that all electrons have the same mass, charge and spin, which is
+observed; and that there is no fact about which is which even where they are, which is a claim of the model, supported
+by effects that appear where states overlap (antibunching of free electrons~\cite{kiesel}, exchange in spectra,
+the entropy of gases) and explained by antisymmetry, so that the argument partly circles.
+
+Where electrons are apart, location distinguishes them in both models. Standard quantum mechanics agrees: when two
+states do not overlap every exchange term vanishes, which is the relation of Section~\ref{sec:rel}. The models differ
+only for electrons sharing a region, within an atom, a bond or a contact. Standard quantum mechanics says their states
+overlap; RealQM says they are still located, each in its domain, and pays at the walls. In HF's own description they
+overlap a good deal: even after localisation only $0.1\%$ of the electrons of water and $13.8\%$ of those of chignolin
+sit where one orbital carries $90\%$ of the density (Table~\ref{tab:tails}).
+
+\paragraph{Sharing a domain.} Two electrons in one pair domain have the same place and the same function, so location
+cannot tell them apart. Sharing rests on their identity in kind: one function $u$ describes both because they respond
+to the same potential in the same way. But to be two rather than one they must differ in something, and the model
+counts two: the domain's energy contains exactly one repulsion between them, $J_{kk}$, where a single object of charge
+2 would repel itself fully ($2J_{kk}$) or not at all. In space nothing differs, so the difference is spin, the
+two-valued property RealQM counts but does not model; and a third electron cannot join because there is no third
+value. RealQM's Pauli principle is therefore spatial between pairs, by disjoint domains and the Pauli wall, and rests
+within a pair on an implicit spin label: the ``two'' of ``at most two per domain'' is spin's. Its other way of holding a
+pair, two one-electron domains meeting at a free wall, separates the electrons by location and needs no hidden label;
+it is the fully spatial form of a pair, and the one that is Heitler--London.
+
+\paragraph{How each pays for it.} In HF the Pauli principle is antisymmetry, and it acts through orthogonality: where two occupied orbitals share
+space, each must oscillate against the other, and the oscillation costs kinetic energy. The total of that cost is the
+Pauli kinetic energy
+\begin{equation}
+T_P=T_s-T_{vW}[\rho],\qquad T_s=\sum_i\int|\nabla\phi_i|^2,\qquad T_{vW}[\rho]=\int\frac{|\nabla\rho|^2}{8\rho},
+\end{equation}
+the orbital kinetic energy less that of the density treated as one function, $T_{vW}$ being the one-electron
+(hydrogen) kinetic energy written in terms of $\rho$. In RealQM the domains do not share space, and with free walls
+across which the density is continuous the kinetic energy $\sum_kZ_k\tfrac12\int|\nabla u_k|^2$ equals
+$T_{vW}[\rho]$. Basic RealQM therefore has no $T_P$: this is the missing between-pair cost behind its over-binding,
+and the Pauli wall is the rule that puts it back. The identity is a consequence of both kinetic energies going back to
+the one-electron equation, not a kinship with density functional theory.
+
+Where does HF carry its $T_P$? The orbitals HF returns are spread over the molecule, but rotating the occupied
+orbitals among themselves changes neither the determinant nor the density, and the most compact rotation (Pipek--Mezey
+localisation~\cite{pm}) gives one orbital per core, lone pair and bond, the pieces RealQM's pair rule makes into domains.
+Each point of space is classed by the share $w=\max_i2\phi_i^2/\rho$ of the density carried by its dominant localised
+orbital: $w$ near 1 is the interior of one orbital's region, a RealQM domain; small $w$ is where orbitals overlap, a
+RealQM wall. Points within $0.7$\,bohr of a heavy nucleus are counted apart, as RealQM's pseudo-core region.
+
+\begin{table}[h]\centering\small
+\caption{Where HF puts its Pauli kinetic energy $T_P=T_s-T_{vW}$ (E$_h$), by the share $w$ of the density carried
+by the dominant Pipek--Mezey orbital; cores: within $0.7$\,bohr of a heavy nucleus. Per class: share of the
+electrons, share of $T_P$, and $T_P$ per electron. PySCF grid (level 3), whose sum reproduces $T_s=\mathrm{Tr}(DT)$ to
+$3\times10^{-4}$\,E$_h$ (runs\_cc/hf\_tails.py, hf\_tails.out).}
+\label{tab:tails}
+\begin{tabular}{llrrrrr}\toprule
+ & & core & $w<0.5$ & $0.5$--$0.7$ & $0.7$--$0.9$ & $w\ge0.9$\\\midrule
+Water, 6-31G* & electrons \% & 33.8 & 30.0 & 30.0 & 6.0 & 0.1\\
+$T_P=18.36$ (24\% of $T_s$) & $T_P$ \% & 82.9 & 9.0 & 6.9 & 1.1 & 0.0\\
+ & $T_P$/electron & 4.50 & 0.55 & 0.42 & 0.34 & 0.18\\[2pt]
+CH$_4$, cc-pVTZ & electrons \% & 22.4 & 35.6 & 39.6 & 2.4 & 0.0\\
+$T_P=7.31$ (18\% of $T_s$) & $T_P$ \% & 62.8 & 22.9 & 13.9 & 0.4 & 0.0\\
+ & $T_P$/electron & 2.05 & 0.47 & 0.26 & 0.11 & 0.06\\[2pt]
+Chignolin, 6-31G* & electrons \% & 34.8 & 12.8 & 21.1 & 17.4 & 13.8\\
+$T_P=816.18$ (21\% of $T_s$) & $T_P$ \% & 72.8 & 7.3 & 10.2 & 7.3 & 2.3\\
+ & $T_P$/electron & 2.99 & 0.81 & 0.69 & 0.60 & 0.24\\[2pt]
+\bottomrule\end{tabular}\end{table}
+
+Table~\ref{tab:tails} gives the answer for water, methane and chignolin. Most of $T_P$, 83\%, 63\% and 73\%, sits in the cores, where the 1s pair and the valence overlap; that is the region RealQM covers by a pseudo-core rather than by walls. In the valence the pattern is the same in all three: $T_P$ per electron rises steadily as the dominant orbital's share falls, from 0.18, 0.11 and 0.24\,E$_h$ where one orbital dominates (methane: $w$ from $0.7$, its localised orbitals leaving almost no region with $w\ge0.9$) to 0.55, 0.47 and 0.81\,E$_h$ where no orbital carries half the density: three to four times more, at the places where RealQM has its walls. The valence $T_P$ in all is 3.13, 2.72 and 221.8\,E$_h$. What chemistry needs is not this total but its change when molecules form and meet, which for two closed shells is the repulsion RealQM's free walls lack. The table says where the Pauli wall rule has to act, at the overlaps; how large its cost must be is a separate test. HF's localised orbitals also overlap more than RealQM's domains admit: only 0.1\% of the electrons of water, and 13.8\% of chignolin's, sit where one orbital carries $90\%$ of the density.
+
+\paragraph{Where the walls sit.} The density decides where RealQM's walls are, but by a rule that must be chosen. The
+solver moves a wall by density balance, toward the side of lower density, and in production the walls are then frozen
+early (after 250 steps) while the electrons relax for some two thousand more. The energy-stationary wall obeys a
+different condition: moving a wall by $\delta n$ outward from domain $k$ changes the energy by the work against the
+pressure $P_k=Z_k[(\varepsilon_k-V)u_k^2-\tfrac12|\nabla_\tau u_k|^2]$ on its side, so the walls are at rest where the
+pressures balance, which involves each domain's own $\varepsilon_k$ and not the density alone. Water shows how far the two
+differ in practice. With its production walls moved by a shift $T$, bond domains out and lone pairs in, and held while
+the electrons relax, the independent energy is lowest at $T=0$, the production walls, and rises steeply either way
+(by $0.16$--$0.23$~E$_h$ for one or two mesh cells). The dipole, $3.50$~D there against $1.857$ measured, would reach the
+measured value only about $0.1$~bohr away, off the minimum, and there the quadrupole collapses ($\Theta_{xx}$ $0.93$
+against $2.63$~D\,\AA; at $T=0$, $2.99$). Water's walls are therefore not misplaced in the energy sense, and its
+over-polarisation is not a matter of wall position; it lies in what the model puts inside the domains and across the
+walls: the pseudo-core, the cost between pairs, or the description of a pair.
+
+\paragraph{How much the over-polarisation matters.} It is decisive for anything quantitative about how molecules
+interact, and minor for geometry and for the pattern of charge. Electrostatic interaction energies scale with the product
+of the polarities: two waters each $1.88$ times too polar ($3.50$ against $1.86$~D) interact about $3.5$ times too strongly
+by their dipoles, and groups $26\%$ too polar, as in chignolin, about $1.6$ times. Hydrogen bonds, largely electrostatic,
+come out too strong; the energy of a molecule in water scales roughly with its dipole squared, three to four times too
+large for water itself, and with it the structure, density and dielectric response of the liquid; binding energies, the
+small differences of large electrostatic terms, are not usable at this level; and reaction energies with charge
+separation inherit it. Geometry at two centres is set mostly by other terms and stays within a few per cent; the pattern of
+the surface potential, where a protein is positive or negative, is right (correlation $0.95$ for chignolin) while its size
+is $1.2$--$1.9$ times too large; and signs of energy differences within one composition can survive, as for the two GAD
+isoforms. HF/6-31G* itself over-polarises by $10$--$20\%$, which force fields accept on purpose; RealQM's $26$ to $90\%$ lies
+well beyond, and rescaling it would be fitting. The over-polarisation is therefore the main barrier between a model that
+gets the shape of the charge right and one that computes interactions: proteins in water, binding, solvation.
+
+\section{Global and local}\label{sec:loc}
+
+HF is solved globally. Each orbital is a vector of $M$ coefficients over all basis functions; the Fock matrix couples
+every orbital to the density of all the others; each SCF step diagonalises the whole of it. For chignolin
+(138 atoms, $M=1200$, 286 occupied orbitals) the orbitals HF returns spread over a median of $8.4$ atoms (participation
+number), need $18$ atoms to hold $90\%$ of their charge, and the widest extend over half the molecule (rms radius up to
+$12.0$\,bohr). Localisation is a postprocess: after the Pipek--Mezey rotation every orbital sits on at most three atoms,
+$120$ on one (cores, lone pairs), $160$ on two (bonds), $6$ on three (the $\pi$ systems of carboxylates and amides),
+median rms radius $1.4$\,bohr. That a compact rotation exists is a property of the solution: in a molecule with a gap
+the density matrix decays exponentially~\cite{kohn}. RealQM is the other way round: the partition is imposed from the
+start and is part of the energy, and whether the result is right is then a test of the model.
+
+The basis functions themselves are local but wide. In chignolin's 6-31G* basis a core function holds $99\%$ of its
+norm within $0.6$--$0.75$\,bohr, an inner valence function within $1.7$--$2.5$, and the outer valence function, a single
+Gaussian, within $3.2$--$4.7$\,bohr: past the neighbouring atom (a C--C bond is $2.9$\,bohr). Of the $712\,332$ pairs
+of functions on different atoms, $8588$ ($1.2\%$) overlap by more than $0.1$ and $34\,151$ ($4.8\%$) by more than
+$0.01$; a typical function overlaps functions on $11$ other atoms.
+
+\section{Discretisation: a basis and a mesh}\label{sec:disc}
+
+A mesh is a basis too: one local function per point, with one coefficient, the value of $u$ there. The difference is
+in what the coefficients belong to.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+ & HF (6-31G*, chignolin) & RealQM ($h=0.1$, one chignolin piece)\\\midrule
+Basis & 1200 Gaussians, fixed per element, atom-centred, overlapping & $221^3\approx1.08\times10^7$ mesh points, each
+a cell of side $0.1$\,bohr\\
+Unknowns & $C$: $1200\times286=343\,200$ coefficients, every orbital using every function & one value per point, each
+point belonging to exactly one domain; plus the walls\\
+Coupling & two-electron integrals $(\mu\nu|\lambda\sigma)$, about $M^4/8\approx2.6\times10^{11}$, recomputed each
+cycle (direct SCF) & Poisson equations for the Coulomb potential, solved on the same mesh\\
+Exchange & $K$ built from the same integrals & none (disjoint domains)\\
+Pauli principle & orthogonality of overlapping orbitals & disjoint domains, Robin cost on walls between pairs\\
+Limit & complete basis & $h\to0$\\\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{The two codes}\label{sec:code}
+
+\paragraph{HF: PySCF.} The HF runs here use PySCF~\cite{pyscf}, a Python package over compiled C libraries for the
+Gaussian integrals ($45$\,MB of compiled libraries); its restricted-HF driver, \texttt{scf/hf.py}, is $1987$ lines
+of Python. One SCF cycle: from the density matrix $D$, compute the two-electron integrals in batches and contract them
+into the Coulomb and exchange matrices $J(D)$ and $K(D)$; form $F=h+J-\tfrac12K$; extrapolate (DIIS); solve the
+generalised eigenproblem $FC=SC\varepsilon$ ($1200\times1200$); take the lowest 286 vectors; rebuild $D$. Chignolin
+converged in 12 cycles, to $E=-3799.5112$\,E$_h$, in $12\,725$\,s on 4 CPU threads.
+
+\paragraph{RealQM: molecule.js.} RealQM runs in the browser on the graphics processor: \texttt{molecule.js},
+$7054$ lines of JavaScript that generate and dispatch $48$ WebGPU compute pipelines written in WGSL, driven by a page
+of $1816$ lines (\texttt{h2\_beta.html}) and a $149$-line generator that turns a molecule's atoms and bonds into
+domains by the pair rule. One step, every mesh point in parallel: an imaginary-time update of each domain's function,
+\begin{equation}
+u\leftarrow u+\tfrac{dt}{2}\,\Delta_hu+dt\,\big(K-V_{ee}-V_\beta\big)u ,
+\end{equation}
+with $K=-V_K$ the attraction of the nuclei, $\Delta_h$ the discrete Laplacian, and the Pauli wall term $V_\beta$ on
+walls between pairs; a relaxation (with multigrid) of the Poisson equations for
+the electron potentials; renormalisation of each domain; and a free-boundary update of which domain owns each cell,
+the walls being held fixed after a set number of steps. Nothing is diagonalised and nothing is stored beyond a few
+fields per point. The whole chignolin was computed as 19 overlapping pieces (MFCC), $38\,473$\,s of GPU time in all,
+the longest piece $6131$\,s.
+
+Both ran on the same computer, an Apple M4 with 16\,GB of shared memory: HF on its CPU, RealQM on its 8-core GPU.
+
+\section{The same molecules both ways}\label{sec:cost}
+
+\paragraph{Chignolin.} Against whole-molecule HF/6-31G*, RealQM assembled from its 19 pieces gives the electrostatic
+potential on the $\rho=0.001$ surface with correlation $0.951$ and slope $1.19$, and a dipole of $88.7$\,D against
+$70.3$\,D, $7.2^\circ$ apart. HF/6-31G* itself over-polarises (water: $+21\%$ against CCSD(T)), so against a
+correlated reference RealQM's excess would be larger. The assembly in pieces is not the cause: HF computed in the same
+19 pieces, embedded in the same point charges, gives the dipole within $3\%$ of whole-molecule HF ($68.2$ against
+$70.3$\,D, $0.9^\circ$ apart) and the surface potential with correlation $0.997$ and slope $0.98$ (bare pieces:
+$+6.5\%$, $0.994$, and the energy within $7$\,kcal/mol for 138 atoms; runs\_cc/hf\_mfcc.py). The piecing costs a few
+per cent; RealQM's excess is the model's.
+
+\paragraph{Small molecules, energies.} On bond lengths and binding energies of LiH, BeH$_2$, BH and CH$^+$ against
+CCSD(T), RealQM with Pauli walls is within $2.7\%$ on bond lengths (HF $0.6\%$) and $28\%$ on binding energies (HF
+$27\%$), but its errors change sign from molecule to molecule where HF under-binds every one~\cite{realqm}. RealQM and HF
+are equally far from correlated accuracy on energies, for different reasons: HF lacks correlation, basic RealQM lacks
+$T_P$ between pairs.
+
+\section{Resolution and cost: RealQM, HF and CCSD(T)}\label{sec:rescost}
+
+\paragraph{How fine must the valence be resolved?} Chemistry happens in the valence, and its size can be read off
+the HF density (cc-pVTZ, measured from the heavy atom): the 1s pair holds $90\%$ of its charge within $0.35$\,bohr
+(oxygen in water) and $0.48$\,bohr (carbon in methane); the eight valence electrons hold half their charge within
+$1.22$ and $1.85$\,bohr and $90\%$ within $2.34$ and $3.02$\,bohr, and the density falls to $0.001$ at $4.0$ and
+$4.6$\,bohr. The valence is 6--7 times the core in radius, a few hundred times in volume. Table~\ref{tab:ladder} samples
+the HF valence density on meshes of spacing $h$, outside RealQM's pseudo-core radius, and measures what the mesh
+resolves: the von Weizs\"acker kinetic energy of the valence by finite differences, the most demanding quantity, and the
+dipole, a property of the geometry of the charge.
+
+\begin{table}[h]\centering\small
+\caption{The HF/cc-pVTZ valence density on cubic meshes of spacing $h$ (bohr), outside $r_c=0.453$ (O) and $0.684$ (C):
+valence kinetic energy $T$ (E$_h$) by finite differences of $\sqrt\rho$, and dipole (D; methane's is zero by symmetry).
+Random sub-cell offset; runs\_cc/valence\_mesh.py. Water's $T$ extrapolated as $h^2$ from the two finest meshes: $4.754$.}
+\label{tab:ladder}
+\begin{tabular}{lcccccc}\toprule
+$h$ & 0.4 & 0.3 & 0.2 & 0.15 & 0.1 & 0.075\\\midrule
+water $T$ & 4.584 & 4.638 & 4.704 & 4.726 & 4.741 & 4.746\\
+water dipole & 2.067 & 1.981 & 2.008 & 2.018 & 2.023 & 2.021\\
+methane $T$ & 3.090 & 3.143 & 3.170 & 3.182 & 3.190 & 3.193\\
+methane dipole & 0.023 & 0.032 & 0.003 & 0.001 & 0.002 & 0.001\\\bottomrule
+\end{tabular}
+\end{table}
+
+The geometry of the valence charge is resolved at $h\approx0.15$--$0.2$: the dipole is within $0.7\%$ of its converged
+value at $h=0.2$ and methane keeps its symmetry; coarser meshes wander by 2--3\%. The kinetic energy converges as $h^2$:
+water's valence misses about $0.05$\,E$_h$ (1\%) at $h=0.2$ and $0.013$\,E$_h$ ($0.3\%$, about 8\,kcal/mol) at
+$h=0.1$; excluding small spheres around the protons does not change this, so the remaining error is the cut of the
+spherical core boundary into cubes, which RealQM's pseudo-core shares, not the cusps at the protons. Absolute energies to
+1\,kcal/mol would need $h\approx0.03$--$0.04$; at $h=0.1$ energies are usable only as differences within one composition,
+checked by a mesh ladder. The test samples a given smooth density; RealQM's own functions have kinks at walls, which a
+solver run at two spacings must check.
+
+\paragraph{The same measure for Gaussian bases.} A basis has no spacing, but two measures apply. The finest valence
+feature, the width $1/\sqrt{2\alpha}$ of the tightest Gaussian acting in the valence, is $0.2$--$0.25$\,bohr in every
+basis from 6-31G* to cc-pVQZ: larger bases add angular flexibility ($f$, $g$ functions), more radial functions and
+diffuse tails, not finer valence detail. The number of functions in an atom's valence volume (a sphere of radius
+$2.5$\,bohr, $65$\,bohr$^3$), expressed as an equivalent spacing $s=(V/n)^{1/3}$, is in Table~\ref{tab:rescost}. Degrees
+of freedom undervalue Gaussians, each a shape fitted to atoms and worth far more than a mesh value; but the shapes are
+fixed, while a mesh resolves any shape at its scale.
+
+\begin{table}[h]\centering\small
+\caption{Valence degrees of freedom per carbon atom and best-case cost per atom relative to the first row of each
+method, with the best known algorithms: RealQM $\propto n$ (ideal multigrid), HF $\propto n^{2.5}$ (local, screened),
+local CCSD(T) $\propto n^{3.5}$. Estimates of order of magnitude.}
+\label{tab:rescost}
+\begin{tabular}{lrrlrrr}\toprule
+ & $n$ & $s$ (bohr) & used for & HF & local CCSD(T) & RealQM\\\midrule
+6-31G*, cc-pVDZ & 14 & 1.67 & HF & 1 & 1 & --\\
+cc-pVTZ & 30 & 1.30 & CCSD(T) & 7 & 14 & --\\
+cc-pVQZ & 55 & 1.06 & CCSD(T), large & 30 & 120 & --\\
+mesh $h=0.2$ & 8\,100 & 0.2 & RealQM & $10^7$ & $5\times10^9$ & 1\\
+mesh $h=0.1$ & 65\,000 & 0.1 & RealQM & $10^9$ & $10^{13}$ & 8\\\bottomrule
+\end{tabular}
+\end{table}
+
+Per halving of the spacing the cost per atom grows by $8$ for RealQM at best ($32$ with today's update, an explicit step with a Chebyshev preconditioner, whose
+time step is proportional to $h^2$), by $64$--$512$ for HF, by $500$--$4000$ for local CCSD(T), and by $2^{21}$ for
+canonical CCSD(T). Gaussian methods stop near $s\approx1$\,bohr, where functions become nearly linearly dependent, and do
+not need to go further for the density: HF properties converge by triple-zeta. CCSD(T) needs its larger bases for the
+cusp where two electrons meet, whose energy converges only as $X^{-3}$ in the basis level $X$; RealQM has no such cusp to
+resolve, and no such correlation either.
+
+\paragraph{$h$ against $s$.} By count, CCSD(T) is run at $s\approx1.1$--$1.3$\,bohr (cc-pVTZ, aug-cc-pVTZ; benchmarks
+$0.9$--$1.1$ with quadruple- and quintuple-zeta), six to thirteen times RealQM's $h=0.1$--$0.2$, with 200 to 2000 times
+fewer numbers per atom. At equal quality the gap is smaller: for the shape of the valence charge, aug-cc-pVTZ ($s\approx1.1$)
+brings water's HF dipole near its basis limit, as a mesh of $h\approx0.2$ brings a given density's dipole within $0.7\%$
+(Table~\ref{tab:ladder}); so $s/h\approx5$--$6$ at equal quality, and one Gaussian is worth some 100--200 mesh values.
+But $s$ is not a measure of precision, as $h$ is. Bases with the same $s$ (6-31G*, def2-SVP and cc-pVDZ all give carbon 14
+functions) have different errors; which functions a basis has matters more than how many; and the error follows no
+single law in $s$, converging almost exponentially for the HF energy, as $X^{-3}$ for the correlation energy, and slowly
+or quickly for dipoles according to whether diffuse functions are present. The precision measure of a basis is its level
+$X$ within one family. The mesh spacing $h$ is one parameter, uniform in space, refined systematically, with a known
+order: precision proper.
+
+\paragraph{Cost against attained precision.} The fair comparison is cost $C$ against the energy error $\varepsilon$, each
+towards its own method's limit. For RealQM $\varepsilon\propto h^2$: in Table~\ref{tab:ladder} the valence kinetic
+energy error falls by $3.9$ per halving of $h$, and the one-electron solver below gives the hydrogen atom
+$-0.495160$ and $-0.498745$\,E$_h$ at $h=0.2$ and $0.1$, errors $0.00484$ and $0.001255$, a ratio of $3.86$. For CCSD(T)
+the correlation energy's basis error falls as $X^{-3}$ while the number of functions grows as $X^3$, so
+$\varepsilon\propto1/M$. Table~\ref{tab:prec} sets out the consequences; the last column is the cost of a tenfold gain in
+precision.
+
+\begin{table}[h]\centering\small
+\caption{Cost against attained energy precision, each method towards its own limit, best algorithms; $C\varepsilon$ is
+the cost per unit of precision. F12: explicitly correlated, basis error roughly $X^{-5}$ to $X^{-7}$ (rough).}
+\label{tab:prec}
+\begin{tabular}{lllllr}\toprule
+ & cost $C$ & error $\varepsilon$ & $C(\varepsilon)$ & $C\varepsilon$ & $\varepsilon/10$ costs\\\midrule
+RealQM, multigrid & $h^{-3}$ & $h^2$ & $\varepsilon^{-1.5}$ & $\varepsilon^{-0.5}=h^{-1}$ & $\times32$\\
+RealQM, today & $h^{-5}$ & $h^2$ & $\varepsilon^{-2.5}$ & $\varepsilon^{-1.5}$ & $\times300$\\
+CCSD(T), local & $n^{3.5}$ per atom & $1/n$ & $\varepsilon^{-3.5}$ & $\varepsilon^{-2.5}$ & $\times3000$\\
+CCSD(T), canonical & $M^7$ & $1/M$ & $\varepsilon^{-7}$ & $\varepsilon^{-6}$ & $\times10^7$\\
+CCSD(T)-F12, local & $n^{3.5}$ per atom & $X^{-5}$--$X^{-7}$ & $\varepsilon^{-1.5}$--$\varepsilon^{-2}$ &
+$\varepsilon^{-0.5}$--$\varepsilon^{-1}$ & $\times30$--$100$\\
+HF & polynomial in $n$ & $\approx e^{-c\sqrt X}$ & polylogarithmic & small & small\\\bottomrule
+\end{tabular}
+\end{table}
+
+By numerical efficiency RealQM with a multigrid solver stands first and canonical CCSD(T) last, with the explicitly
+correlated methods closing much of the gap, which is why they were made; HF's basis error is cheap to remove, its limit
+being the model. The table measures precision towards each method's own limit, not accuracy against experiment.
+CCSD(T) converges, expensively, to about 1\,kcal/mol; RealQM converges cheaply to its model's answer, which still carries
+the model's errors. Numerical efficiency is worth something only once the limit it converges to is good enough, and that
+is what the comparisons with CCSD(T) on small systems test.
+
+\paragraph{A multigrid preconditioner (CPU prototype).} RealQM's present update is an explicit step divided by
+$M=1+dt\,T$, $T=-\tfrac12\Delta_h$, inverted approximately by five Chebyshev sweeps; the step is $dt=dv\,h^2$ with
+$dv=1.2$, so its count grows as $h^{-2}$. Because the shift $\sigma$ makes the fixed point the eigenproblem itself,
+$(H-\sigma)u=0$, whatever $M$ is, $M^{-1}$ may be replaced by one multigrid V-cycle (damped Jacobi smoothing within each
+domain on the fine level, coarse levels across walls), and larger steps taken. In a NumPy copy of the update
+(runs\_cc/dv\_mg\_test.py), on the hydrogen atom, to a residual $\|(H-\sigma)u\|<10^{-4}$:
+
+\begin{center}\small
+\begin{tabular}{lcccccc}\toprule
+ & Chebyshev, $dv=1.2$ & multigrid, $dv=20$ & $50$ & $80$ & $100$ & energy\\\midrule
+$h=0.2$ & 403 steps (9.1\,s) & 29 & 18 & 15 & 15 (0.8\,s) & $-0.495160$\\
+$h=0.1$ & 1603 steps (609\,s) & 96 & 43 & 31 & 27 (12.6\,s) & $-0.498745$\\\bottomrule
+\end{tabular}
+\end{center}
+
+The present scheme scales as predicted, $1603/403=3.98$ per halving of $h$; with the multigrid the step count barely
+grows ($15\to27$ at $dv=100$), the energy is identical to $10^{-6}$, and at $h=0.1$ the run is 59 times shorter in steps
+and 48 times in time. Very large steps fail ($dv=400$ at $h=0.2$ does not converge): the step then becomes the
+fixed-point iteration $u\leftarrow-T^{-1}(V-\sigma)u$, which need not converge. With two domains meeting at a wall the
+step count is again independent of the mesh at a fixed physical step ($dt=0.8$: 19 steps at $h=0.2$, 21 at $h=0.1$,
+against 941 for the present scheme at $h=0.1$), and the best step is $dt\approx0.8$--$1$, independent of $h$.
+
+\paragraph{The multigrid in molecule.js (GPU).} The preconditioner is now an option in molecule.js (\texttt{?pcmg=1}):
+one V-cycle on $M=1+dt\,T$, the fine level smoothing within each domain and respecting walls and cores, the coarse
+levels on their own buffers, reusing the restriction and prolongation of the existing potential multigrid. On water at
+$h=0.1$ it reproduces the present scheme exactly at the same step (independent energy $-17.61561$, dipole $1.3751$~a.u.).
+At larger steps the run was first no faster, because the outer loops (the Pauli-wall strength $\beta$ updated, and
+convergence tested, every 250 steps) were counted in steps; scheduling them in pseudo-time instead, every
+$250\times1.2/dv$ steps, gave the same answer at $dv=10$ in 450 steps and 77~s, against 2500 steps and about 285~s: 3.7
+times faster. At $dv=20$ the run settles 1.6~mHa higher, in a neighbouring wall configuration. On a chignolin piece with
+many walls two limits appeared. At $dv=10$ the run diverges within 50 steps, and it runs stably with the Pauli walls
+switched off: the wall term, $\tfrac12\beta\,n_{\rm face}/h$ per wall cell, is applied explicitly and grows as $1/h$, so it
+limits the step as the Laplacian did. At $dv=5$ the run converges but the independent energy lies 37~mHa from the
+present scheme's and the dipole 4\%: the electron potentials, relaxed by one V-cycle per step, lag behind a density
+that now changes faster. Both have direct remedies, the wall term moved into $M$ and treated implicitly, and the
+potential relaxation scaled with the step; until they are in, the multigrid remains an option, and the production
+protocol is unchanged.
+
+\paragraph{Proteins.} Chignolin's nuclei span up to $33$\,bohr. With a radius of gyration $R_g\approx2.2N^{0.38}$\,\AA\
+for $N$ residues (which gives chignolin's measured $10$\,bohr) and $4$\,bohr of density beyond the outer atoms, a protein
+of $100$ residues needs a box of about $70$\,bohr and one of $300$ residues, an average protein of about 4\,700 atoms,
+about $100$\,bohr. At $h=0.1$ that is $3.4\times10^8$ and $10^9$ mesh points; at $h=0.2$, $4\times10^7$ and
+$1.3\times10^8$. A mesh of $500^3$ at $h=0.2$ holds an average protein; its fields, about $0.5$\,GB each and some ten in
+all, fit in 16\,GB. The same protein in Gaussians is $37\,500$ functions in 6-31G* with an 11\,GB density matrix, and
+$103\,400$ in cc-pVTZ, in which canonical MP2 or CCSD(T) would need some $10^9$\,GB of amplitudes and $10^{23}$ to
+$10^{31}$ operations.
+
+\paragraph{Best-case cost for an average protein.} RealQM at $h=0.2$ with an ideal solver is limited by memory
+traffic: a sweep moves some 5\,GB, about $0.04$\,s at $120$\,GB/s, and a good multigrid needs $10^2$--$10^4$ sweeps:
+seconds to minutes on the GPU used here. HF/6-31G* with linear-scaling algorithms on a GPU: hours. Local
+CCSD(T)/cc-pVTZ: days to weeks on a large node. All three are linear in size at best; they differ in what a unit of
+resolution costs and what it buys. Today's RealQM code is far from its best case (whole chignolin, thirty times smaller,
+took $10.7$ GPU-hours), the gap being its explicit time stepping and per-domain potentials.
+
+\paragraph{RealQM against CCSD(T).} On small molecules CCSD(T) is the more accurate by far, about 1\,kcal/mol in
+energies near the basis limit, water's dipole $1.839$\,D against the measured $1.857$; it is the stand-in for experiment
+against which RealQM is tested here (He$_2$, the water dimer, the CH$_4$ and Zundel references). RealQM gives bond
+lengths at two centres within a few per cent and binding energies $28\%$ off with changing sign, and lacks the
+between-pair Pauli cost and part of the polarisation (the water dimer's induced dipole $0.11$\,D against $0.60$). On any
+computer the picture changes in one way only. Canonical CCSD(T) stays at tens of atoms even on the largest machines;
+local and fragment variants reach thousands of atoms with large resources, and more computing brings them closer to the
+exact answer. RealQM is linear in mesh points and divides across many GPUs, each taking a block of space: a protein of
+1000 residues at $h=0.1$ is about $4\times10^9$ points and $150$\,GB, one large node. But more computing converges
+RealQM only to its own answer as $h\to0$, its model error untouched. CCSD(T) is therefore the choice for accuracy
+wherever it fits; RealQM's case lies beyond it, in size and in the millions of fast evaluations that folding or dynamics
+would need, and it holds only once the model's errors have been reduced and measured against CCSD(T) on small systems.
+
+\paragraph{How standard quantum mechanics reaches proteins.} Not only by density functional theory. Each route is a
+further approximation of the $3N$-dimensional model; none computes the model itself.
+
+\begin{center}\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.0cm}>{\raggedright\arraybackslash}X}
+\toprule
+route & what it does with a protein & size reached & approximation\\\midrule
+linear-scaling DFT & the whole protein in one calculation & thousands to tens of thousands of atoms, parallel machines & the chosen functional; self-interaction error\\
+HF (GPU, linear-scaling) & the whole protein & thousands of atoms & no correlation, no dispersion; used as a reference\\
+semi-empirical (PM6/7, DFTB, GFN2-xTB) & the whole protein, fast & tens of thousands of atoms & parameters fitted to data\\
+fragment methods (FMO, MFCC) & pieces and their pairs, assembled; HF, MP2, even CCSD(T) per fragment & whole large proteins & assembly; polarisation between pieces\\
+local CCSD(T) (DLPNO) & the whole protein, correlated & up to about 1000 atoms (crambin) & local truncation, $\sim$1\,kcal/mol; large machines\\
+QM/MM & quantum mechanics (usually DFT) for an active site of 100--500 atoms, a force field for the rest & any protein & the boundary; the most common in practice\\
+learned potentials & DFT-quality energies and forces for whole proteins, fast enough for dynamics & whole proteins & DFT's errors and the training data\\\bottomrule
+\end{tabularx}
+\end{center}
+
+Most protein work is none of these: it uses force fields, fitted among other things to HF/6-31G* charges, with QM/MM where
+chemistry happens. RealQM's closest analogues are the fragment methods, as in the chignolin assembly here, and
+linear-scaling DFT on one mesh, which RealQM's local potential path would provide; it differs in computing its own model as
+it stands, with nothing fitted in its basic form.
+
+\paragraph{The two RealQM routes to proteins, as they stand.} RealQM's direct potential path keeps one full-mesh potential
+per domain, so its memory and time grow as $N^2$; on the 16\,GB used here it holds about 150 domains at $200^3$ and 40 at
+$300^3$. Cut into pieces and reassembled (MFCC), it is linear in size, and the assembly costs little: HF computed in the
+same 19 chignolin pieces, embedded in the same point charges, reproduces whole-molecule HF to $3\%$ in the dipole and
+$0.997$ in surface-potential correlation. The local path, one total potential with each domain's self-potential solved in
+a small box, would be linear on one mesh, about 470 residues at $h=0.2$ in 10\,GB. It does not yet reproduce the direct
+path: under identical settings it converges higher in energy in every test, by $39$~mHa for formaldehyde, $62$ and
+$83$~mHa for two chignolin pieces, $0.42$~E$_h$ for the alanine dipeptide and $0.83$~E$_h$ for the tryptophan piece, and two
+to four times more slowly. Higher energies in every case point to self-repulsion left in by an incompletely subtracted
+self-potential. Until that is found, pieces with the direct path are the route.
+
+\paragraph{Why not HF throughout.} HF costs about what DFT costs and has no fitted functional, but it lacks electron
+correlation, and the references computed for this work show what that does:
+
+\begin{center}\small
+\begin{tabular}{lrrr}\toprule
+ & HF & CCSD(T) & HF error\\\midrule
+Zundel proton-transfer barrier, $R$(O--O) 2.8\,\AA\ (kcal/mol) & 13.2 & 8.0 & $+65\%$\\
+same, 3.0\,\AA & 24.5 & 17.2 & $+42\%$\\
+CH$_4$ square against tetrahedron (kcal/mol) & 153.3 & 137.3 & $+12\%$\\
+water dipole, aug-cc-pVTZ (D) & 1.98 & 1.84 & $+8\%$ ($+21\%$ in 6-31G*)\\
+binding energies LiH, BeH$_2$, BH, CH$^+$ & & & $27\%$, always too weak\\\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent For proteins the decisive loss is dispersion: the van der Waals attraction is entirely correlation, and it holds
+the hydrophobic core together and drives side-chain packing and aromatic stacking; HF gives none. Barriers come out too
+high, bonds too weak and charges too polarised, at no saving, since exchange is HF's expensive term and hybrid functionals
+contain a share of it anyway. HF survives as the source of force-field charges (its over-polarisation roughly mimics a
+molecule in water, which is why it is the reference for chignolin here), as the starting point of every correlated method,
+and as a clean diagnostic. RealQM also lacks correlation as such, but its errors differ in kind: binding energies 28\% off
+with changing sign, where HF's are always too weak. That is why RealQM is measured against CCSD(T), not against HF.
+
+\section{Why 3N dimensions, and why a 3D model was not tried}\label{sec:why3n}
+
+\paragraph{Products, not sums.} Standard quantum mechanics builds its wave function from one-electron functions by
+products: $\phi_a(x_1)\phi_b(x_2)$. If two electrons moved independently, the probability of finding the first at $x_1$
+and the second at $x_2$ would be the product of the two probabilities; for non-interacting electrons the Hamiltonian
+$h_1+h_2$ is solved exactly by the product, the energies adding while the functions multiply. A sum
+$\phi_a(x_1)+\phi_b(x_2)$ is not even a wave function in configuration space: its first term does not depend on $x_2$,
+spreads uniformly over every position of the second electron, and has infinite norm in six dimensions. Sums enter one
+level up, as sums of products: products of one-electron functions are complete for functions of $N$ positions, so any
+$\Psi=\sum_Ic_I\Phi_I$, a sum of determinants; HF keeps one term, coupled cluster many, full configuration interaction
+all, and correlation is what one product cannot express. RealQM works the other way round. It describes no joint
+probability in $3N$ dimensions; its objects are charge densities in one three-dimensional space, and there the natural
+operation is the sum, $\rho=\sum_kZ_ku_k^2$, the electrons coupled through their Coulomb potentials. Configuration space
+needs products; physical space adds densities.
+
+\paragraph{No way around $3N$ within standard quantum mechanics.} Every exact reformulation either still depends on the
+$3N$-dimensional $\Psi$ or meets a provably hard condition. Density functional theory proves the energy a functional of
+the density, but the exact functional is defined by a search over all $3N$-dimensional wave functions with that
+density~\cite{levy}. The energy is an exact function of the two-electron density matrix, but deciding which such
+matrices come from an $N$-electron state, the N-representability problem, is QMA-complete~\cite{nrep}. Green's-function
+methods are exact only through a self-energy defined by the many-body problem; field theory's operators live in three
+dimensions but its states in Fock space, equivalent to $3N$ dimensions; Bohmian particles move in three dimensions but
+are guided by $\Psi$ in $3N$. And finding the ground state of general many-particle quantum systems is
+QMA-hard~\cite{qma}, the quantum analogue of NP-hard, so no exact reformulation can be expected to be computable in three
+dimensions at polynomial cost. What remains is to change the model, which is what RealQM does: not a reformulation of
+standard quantum mechanics, but a model posed in three dimensions from the start, to be judged by experiment.
+
+\paragraph{Why a three-dimensional model was not tried.} It was tried only in pieces. Schrödinger first read his wave as a
+charge density in three dimensions; for more than one electron his equation placed it in $3N$, Born's probability reading
+resolved that, and at Solvay in 1927 Born and Heisenberg declared quantum mechanics a closed theory. Hartree's method of
+1928~\cite{hartree} came closest in form: one function per electron, each in the field of the others, with no
+self-repulsion. But Hartree's orbitals overlapped and his method lacked exchange, the cost that keeps same-spin electrons
+apart; Fock and Slater~\cite{fock,slater} supplied it in 1930 by antisymmetrising, which moved the method into $3N$
+dimensions as a determinant, and it worked at once for helium and the atomic spectra. RealQM makes the step Hartree did
+not: it keeps the electrons apart in space, on disjoint domains, and supplies the cost by its walls. A three-dimensional
+model with free boundaries between electron regions is a nonlinear free-boundary problem that needs fine meshes and large
+numerical solvers, out of reach for decades, while determinants in Gaussian bases reduce to matrices and integrals that
+suited the computers of the 1950s to 1970s. When partitions of space did come, they served to interpret standard quantum
+mechanics, not as a model: Wigner--Seitz cells with one electron per atom in metals~\cite{wigner}, Daudel's loges holding
+electron pairs~\cite{daudel}, Bader's atoms in molecules~\cite{bader} and the electron localisation function~\cite{elf}
+all divide the output of a standard calculation. Making the partition itself the model, each region's function solved by
+its own Schrödinger equation and the walls among the unknowns, is RealQM's step.
+
+\section{What each leaves out}
+
+HF leaves out correlation, by its single determinant; methods with many determinants add it at steeply rising cost,
+all within a fixed basis. Basic RealQM leaves out the Pauli kinetic energy between pairs, by its free walls; the Pauli
+wall rule adds part of it, and how much is measured above. HF's form makes the Pauli principle exact and correlation
+missing; RealQM's makes the electron's own repulsion exact (no self-interaction) and the Pauli cost between pairs a
+rule. Neither is a reduction of the other. HF is the determinant model in a basis; RealQM is a model in three
+dimensions on a mesh, whose one-pair limit is HF and whose two-domain pair is Heitler--London.
+
+\begin{thebibliography}{99}
+\bibitem{kohn} W.\ Kohn, Nobel Lecture: Electronic structure of matter---wave functions and density functionals,
+\emph{Rev.\ Mod.\ Phys.}\ \textbf{71}, 1253 (1999).
+\bibitem{hartree} D.\ R.\ Hartree, The wave mechanics of an atom with a non-Coulomb central field, \emph{Proc.\ Camb.\
+Phil.\ Soc.}\ \textbf{24}, 89 (1928).
+\bibitem{fock} V.\ Fock, N\"aherungsmethode zur L\"osung des quantenmechanischen Mehrk\"orperproblems, \emph{Z.\ Phys.}\
+\textbf{61}, 126 (1930).
+\bibitem{slater} J.\ C.\ Slater, The theory of complex spectra, \emph{Phys.\ Rev.}\ \textbf{34}, 1293 (1929).
+\bibitem{realqm} C.\ Johnson, RealQM papers and simulators, \url{https://claes542.github.io/RealMolecule/gallery.html}.
+\bibitem{roothaan} C.\ C.\ J.\ Roothaan, New developments in molecular orbital theory, \emph{Rev.\ Mod.\ Phys.}\
+\textbf{23}, 69 (1951).
+\bibitem{boys} S.\ F.\ Boys, Electronic wave functions I, \emph{Proc.\ R.\ Soc.\ Lond.\ A} \textbf{200}, 542 (1950).
+\bibitem{pople} P.\ C.\ Hariharan and J.\ A.\ Pople, The influence of polarization functions on molecular orbital
+hydrogenation energies, \emph{Theor.\ Chim.\ Acta} \textbf{28}, 213 (1973).
+\bibitem{pyscf} Q.\ Sun et al., Recent developments in the PySCF program package, \emph{J.\ Chem.\ Phys.}\ \textbf{153},
+024109 (2020).
+\bibitem{hl} W.\ Heitler and F.\ London, Wechselwirkung neutraler Atome und hom\"oopolare Bindung nach der
+Quantenmechanik, \emph{Z.\ Phys.}\ \textbf{44}, 455 (1927).
+\bibitem{pauli25} W.\ Pauli, \"Uber den Zusammenhang des Abschlusses der Elektronengruppen im Atom mit der
+Komplexstruktur der Spektren, \emph{Z.\ Phys.}\ \textbf{31}, 765 (1925).
+\bibitem{paulinobel} W.\ Pauli, Exclusion principle and quantum mechanics, Nobel Lecture, 13 December 1946.
+\bibitem{heisenberg} W.\ Heisenberg, Mehrk\"orperproblem und Resonanz in der Quantenmechanik, \emph{Z.\ Phys.}\
+\textbf{38}, 411 (1926).
+\bibitem{dirac} P.\ A.\ M.\ Dirac, On the theory of quantum mechanics, \emph{Proc.\ R.\ Soc.\ Lond.\ A} \textbf{112},
+661 (1926).
+\bibitem{pauli40} W.\ Pauli, The connection between spin and statistics, \emph{Phys.\ Rev.}\ \textbf{58}, 716 (1940).
+\bibitem{dysonlenard} F.\ J.\ Dyson and A.\ Lenard, Stability of matter. I, \emph{J.\ Math.\ Phys.}\ \textbf{8}, 423
+(1967).
+\bibitem{liebthirring} E.\ H.\ Lieb and W.\ E.\ Thirring, Bound for the kinetic energy of fermions which proves the
+stability of matter, \emph{Phys.\ Rev.\ Lett.}\ \textbf{35}, 687 (1975).
+\bibitem{leinaas} J.\ M.\ Leinaas and J.\ Myrheim, On the theory of identical particles, \emph{Nuovo Cimento B}
+\textbf{37}, 1 (1977).
+\bibitem{kiesel} H.\ Kiesel, A.\ Renz and F.\ Hasselbach, Observation of Hanbury Brown--Twiss anticorrelations for free
+electrons, \emph{Nature} \textbf{418}, 392 (2002).
+\bibitem{green} H.\ S.\ Green, A generalized method of field quantization, \emph{Phys.\ Rev.}\ \textbf{90}, 270 (1953).
+\bibitem{vip} S.\ Bartalucci et al., New experimental limit on the Pauli exclusion principle violation by electrons,
+\emph{Phys.\ Lett.\ B} \textbf{641}, 18 (2006).
+\bibitem{hk} P.\ Hohenberg and W.\ Kohn, Inhomogeneous electron gas, \emph{Phys.\ Rev.}\ \textbf{136}, B864 (1964).
+\bibitem{ks} W.\ Kohn and L.\ J.\ Sham, Self-consistent equations including exchange and correlation effects,
+\emph{Phys.\ Rev.}\ \textbf{140}, A1133 (1965).
+\bibitem{b3lyp} A.\ D.\ Becke, Density-functional thermochemistry. III. The role of exact exchange, \emph{J.\ Chem.\
+Phys.}\ \textbf{98}, 5648 (1993).
+\bibitem{tf} L.\ H.\ Thomas, The calculation of atomic fields, \emph{Proc.\ Camb.\ Phil.\ Soc.}\ \textbf{23}, 542 (1927);
+E.\ Fermi, Un metodo statistico per la determinazione di alcune propriet\`a dell'atomo, \emph{Rend.\ Accad.\ Lincei}
+\textbf{6}, 602 (1927).
+\bibitem{levy} M.\ Levy, Universal variational functionals of electron densities, first-order density matrices, and
+natural spin-orbitals, \emph{Proc.\ Natl.\ Acad.\ Sci.\ USA} \textbf{76}, 6062 (1979).
+\bibitem{nrep} Y.-K.\ Liu, M.\ Christandl and F.\ Verstraete, Quantum computational complexity of the N-representability
+problem: QMA complete, \emph{Phys.\ Rev.\ Lett.}\ \textbf{98}, 110503 (2007).
+\bibitem{qma} J.\ Kempe, A.\ Kitaev and O.\ Regev, The complexity of the local Hamiltonian problem, \emph{SIAM J.\
+Comput.}\ \textbf{35}, 1070 (2006).
+\bibitem{wigner} E.\ Wigner and F.\ Seitz, On the constitution of metallic sodium, \emph{Phys.\ Rev.}\ \textbf{43}, 804
+(1933).
+\bibitem{daudel} R.\ Daudel, H.\ Brion and S.\ Odiot, Localizability of electrons in atoms and molecules---application to
+the study of the notion of shell and of the nature of chemical bonds, \emph{J.\ Chem.\ Phys.}\ \textbf{23}, 2080--2083
+(1955), doi:10.1063/1.1740669.
+\bibitem{bader} R.\ F.\ W.\ Bader, \emph{Atoms in Molecules: A Quantum Theory} (Oxford University Press, 1990).
+\bibitem{elf} A.\ D.\ Becke and K.\ E.\ Edgecombe, A simple measure of electron localization in atomic and molecular
+systems, \emph{J.\ Chem.\ Phys.}\ \textbf{92}, 5397 (1990).
+\bibitem{pbe} J.\ P.\ Perdew, K.\ Burke and M.\ Ernzerhof, Generalized gradient approximation made simple, \emph{Phys.\
+Rev.\ Lett.}\ \textbf{77}, 3865 (1996).
+\bibitem{xalpha} J.\ C.\ Slater, A simplification of the Hartree--Fock method, \emph{Phys.\ Rev.}\ \textbf{81}, 385 (1951).
+\bibitem{pm} J.\ Pipek and P.\ G.\ Mezey, A fast intrinsic localization procedure applicable for ab initio and
+semiempirical linear combination of atomic orbital wave functions, \emph{J.\ Chem.\ Phys.}\ \textbf{90}, 4916 (1989).
+\end{thebibliography}
+\end{document}
