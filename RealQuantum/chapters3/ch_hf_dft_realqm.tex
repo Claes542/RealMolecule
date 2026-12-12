@@ -402,16 +402,16 @@ Limit & complete basis & $h\to0$\\\bottomrule
 \section{The two codes}\label{hfr-sec:code}
 
 \paragraph{HF: PySCF.} The HF runs here use PySCF~\cite{pyscf}, a Python package over compiled C libraries for the
-Gaussian integrals ($45$\,MB of compiled libraries); its restricted-HF driver, \texttt{scf/hf.py}, is $1987$ lines
-of Python. One SCF cycle: from the density matrix $D$, compute the two-electron integrals in batches and contract them
+Gaussian integrals; its restricted-HF driver, \texttt{scf/hf.py}, is $1987$ lines of Python code (sizes in
+Table~\ref{hfr-tab:codesize}). One SCF cycle: from the density matrix $D$, compute the two-electron integrals in batches and contract them
 into the Coulomb and exchange matrices $J(D)$ and $K(D)$; form $F=h+J-\tfrac12K$; extrapolate (DIIS); solve the
 generalised eigenproblem $FC=SC\varepsilon$ ($1200\times1200$); take the lowest 286 vectors; rebuild $D$. Chignolin
 converged in 12 cycles, to $E=-3799.5112$\,E$_h$, in $12\,725$\,s on 4 CPU threads.
 
 \paragraph{RealQM: molecule.js.} RealQM runs in the browser on the graphics processor: \texttt{molecule.js},
-$7054$ lines of JavaScript that generate and dispatch $48$ WebGPU compute pipelines written in WGSL, driven by a page
-of $1816$ lines (\texttt{h2\_beta.html}) and a $149$-line generator that turns a molecule's atoms and bonds into
-domains by the pair rule. One step, every mesh point in parallel: an imaginary-time update of each domain's function,
+$7167$ lines of JavaScript code that generate and dispatch WebGPU compute pipelines written in WGSL (created at $49$
+places in the source), driven by a page of $1394$ lines of code (\texttt{h2\_beta.html}) and a $169$-line generator
+that turns a molecule's atoms and bonds into domains by the pair rule. One step, every mesh point in parallel: an imaginary-time update of each domain's function,
 \begin{equation}
 u\leftarrow u+\tfrac{dt}{2}\,\Delta_hu+dt\,\big(K-V_{ee}-V_\beta\big)u ,
 \end{equation}
@@ -423,6 +423,43 @@ fields per point. The whole chignolin was computed as 19 overlapping pieces (MFC
 the longest piece $6131$\,s.
 
 Both ran on the same computer, an Apple M4 with 16\,GB of shared memory: HF on its CPU, RealQM on its 8-core GPU.
+
+\paragraph{Code size.} Table~\ref{hfr-tab:codesize} counts both codes the same way: lines that are neither blank nor comments, and
+for PySCF exactly the Python modules and compiled libraries that a restricted-HF calculation (water, 6-31G*) loads.
+PySCF is a general-purpose package and \texttt{molecule.js} carries many experimental options, so neither is a minimal
+implementation of its method; the comparison is one of scale. Hartree--Fock in a Gaussian basis rests on about three
+times the code of RealQM before its compiled integral library is counted; RealQM is one program with no library for
+the computation (the browser supplies WebGPU; the three.js library only draws the picture).
+\begin{table}[ht]\centering\small
+\hfrfit{\begin{tabular}{lrrl}\toprule
+ & files & code lines (all lines) & compiled libraries\\\midrule
+PySCF, what an RHF run loads & 55 & $25\,275$ ($31\,003$) & 3.1\,MB C (libcint 1.8\,MB)\\
+\quad of which \texttt{scf/hf.py} & 1 & $1987$ ($2501$) & \\
+RealQM, what the page loads & 4 & $8847$ ($11\,517$) & none\\
+\quad of which \texttt{molecule.js} & 1 & $7167$ ($9321$) & \\\midrule
+PySCF in full, all methods & 649 & ($426\,422$) & 42.6\,MB (libxc 36.7\,MB)\\\bottomrule
+\end{tabular}}
+\caption{Size of the two codes, counted on 12 December 2026 (PySCF as installed for this work).}\label{hfr-tab:codesize}
+\end{table}
+
+\paragraph{The three-line code.} Behind its $7167$ lines, the RealQM solver is three coupled time-evolution equations
+for each domain $k$, stepped explicitly at every mesh point~\cite{hfr-realqm}:
+\begin{align}
+\dot u_k-\tfrac12\Delta u_k+V_k u_k&=0\ \text{ in }\Omega_k,\qquad \partial_n u_k+\beta_k u_k=0\ \text{ on its walls},\label{hfr-eq:threeline}\\
+\dot\phi_k-\Delta\phi_k&=4\pi u_k^2\ \text{ in }\mathbb R^3,\\
+\dot\chi_k+s_k|\nabla\chi_k|&=0\ \text{ in }\mathbb R^3,
+\end{align}
+with $u_k$ renormalised after each step. The first relaxes each function toward the lowest state of its domain
+($V_k$ the nuclei and the potentials $\phi_l$ of the other electrons; $\beta_k=0$ on a free wall, $\sqrt{-2\varepsilon_k}$
+on a Pauli wall); the second relaxes each electron's Coulomb potential, the Poisson equation in heat-equation form; the
+third moves the boundary of $\Omega_k$, the zero level of $\chi_k$, at a speed $s_k$ set by the density jump across it,
+until the partition is stationary (in production the walls are then held). Each line is one stencil update on the
+graphics processor; the rest of \texttt{molecule.js} is the pair rule and the walls' bookkeeping, acceleration (the
+preconditioned step, multigrid), options and diagnostics. Hartree--Fock's mathematical core can be written as briefly,
+as the Roothaan--Hall equations $F(C)\,C=S\,C\,\varepsilon$ with $F=h+J(D)-\tfrac12K(D)$, but those lines call two
+operations that are not local: the two-electron integrals over pairs of Gaussians (the compiled library of
+Table~\ref{hfr-tab:codesize}) and a dense generalised eigenproblem. That is where HF's code and its cost lie. RealQM's three lines
+contain no integral and nothing to diagonalise: every operation is a neighbour-to-neighbour update on the mesh.
 
 \section{The same molecules both ways}\label{hfr-sec:cost}
 
