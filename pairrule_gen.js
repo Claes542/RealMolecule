@@ -199,7 +199,12 @@
         S.forEach(x => {
           if (opts.lpsplit && LPs.includes(x)) {
             const other = LPs.find(y => y !== x) || S.find(y => !LPs.includes(y));
-            const xv = nrm(crs(x.d, other.d)), pid = nextPair++, dd = nrm(x.d);
+            // opts.lprot (deg, 2026-12-12): turn the cut about the lone-pair axis (x -> x cos + (d x x) sin). Water: 0 =
+            // halves on either side of the plane of the two lone pairs (each leaning toward one H's side); 90 = halves
+            // within that plane, one leaning outward (away from the H-O-H plane), one inward (toward the other lone
+            // pair). Default 0 = the rule above.
+            const dd = nrm(x.d), pid = nextPair++, rot = (opts.lprot || 0) * Math.PI / 180;
+            const x0 = nrm(crs(x.d, other.d)), xv = nrm(add(scl(x0, Math.cos(rot)), scl(crs(dd, x0), Math.sin(rot))));
             [1, -1].forEach(sg => C.push({ d: nrm(add(scl(dd, Math.cos(tl)), scl(xv, sg * Math.sin(tl)))), e: 1, s: 1, kind: 'LP/2 ' + el, pair: pid }));
           } else C.push(x);
         });
