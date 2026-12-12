@@ -478,6 +478,17 @@ operations that are not local: the two-electron integrals over pairs of Gaussian
 Table~\ref{tab:codesize}) and a dense generalised eigenproblem. That is where HF's code and its cost lie. RealQM's three lines
 contain no integral and nothing to diagonalise: every operation is a neighbour-to-neighbour update on the mesh.
 
+\paragraph{What the sizes say.} Each method's code is as large as what it must construct. Hartree--Fock's comes from
+its basis: Gaussians need the two-electron integrals over pairs of basis functions, half of its code, and then a dense
+eigensolver. DFT's comes from its one changed term: the exchange--correlation functional is not known, so several
+hundred approximations to it are implemented, and that term alone is some $35$ times all of Hartree--Fock. RealQM's
+comes from its three equations: with nothing to integrate analytically and nothing to diagonalise it needs no library,
+and most of its lines are options, diagnostics and acceleration around three local updates. The sizes say nothing
+about accuracy; PySCF's buy generality, basis sets and decades of validated functionals. They measure how much each
+method places in libraries rather than in its equations, and with it what one person can read and check (all of
+RealQM; no one reads libxc), where the code runs (RealQM in a web browser on any graphics processor, with nothing to
+install), and what a change costs (splitting lone pairs, a new construction of this month, took about twenty-five lines of code).
+
 \section{The same molecules both ways}\label{sec:cost}
 
 \paragraph{Chignolin.} Against whole-molecule HF/6-31G*, RealQM assembled from its 19 pieces gives the electrostatic
