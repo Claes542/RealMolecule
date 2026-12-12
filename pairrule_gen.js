@@ -184,8 +184,34 @@
         fr = best.f; S = best.ord.map(k => secs[k]);
       }
       S = fr.order.map(k => S[k]);                            // idx 2,3 in the order the frame assigns them
-      const base = S.reduce((s, x) => s + x.s, 0), extra = (VAL[el] - base) / 4;
       resMax = Math.max(resMax, fr.res);
+      // opts.frame14 / opts.lpsplit (2026-12-11): the atom's sectors as cells of molecule.js splitType 14 (nearest of n
+      // directions, each cell at its sector's direction) instead of the type-13 frame. frame14 alone keeps the payloads
+      // (the control); lpsplit also replaces every lone pair (2e) by two one-electron halves, partners (free wall
+      // between them), at d cos(ld) +- x sin(ld) (opts.ld degrees, default 10, as mode=cells ?ld=): x is the normal of
+      // the plane of this lone pair and another of the atom's lone pairs (water: in the molecular plane, as lay=tet), or
+      // for a single lone pair the normal of the plane of the lone pair and the atom's first sector that is not one.
+      // Shares: a half carries 1 (lone pair 2 -> 1 per half). Nothing fitted; the energy decides 2hom vs split.
+      if (opts.frame14 || opts.lpsplit) {
+        const LPs = S.filter(x => x.e === 2 && x.kind.startsWith('LP'));
+        const tl = (opts.ld !== undefined ? opts.ld : 10) * Math.PI / 180;
+        let C = [];
+        S.forEach(x => {
+          if (opts.lpsplit && LPs.includes(x)) {
+            const other = LPs.find(y => y !== x) || S.find(y => !LPs.includes(y));
+            const xv = nrm(crs(x.d, other.d)), pid = nextPair++, dd = nrm(x.d);
+            [1, -1].forEach(sg => C.push({ d: nrm(add(scl(dd, Math.cos(tl)), scl(xv, sg * Math.sin(tl)))), e: 1, s: 1, kind: 'LP/2 ' + el, pair: pid }));
+          } else C.push(x);
+        });
+        const m = C.length, extraM = (VAL[el] - C.reduce((s, x) => s + x.s, 0)) / m, firstM = entries.length;
+        C.forEach((x, k) => {
+          const e = { el, atom: i, p: P, Z: x.e, Znuc: x.s + extraM, rc: rcT[el], spt: 14, idx: k, dir: nrm(x.d), first: firstM, m, pairId: x.pair || 0, kind: x.kind };
+          entries.push(e); pairIds.push(e.pairId); eTot += e.Z; kTot += e.Znuc;
+        });
+        log.push('atom ' + i + ' ' + el + ': ' + m + ' cells (splitType 14' + (opts.lpsplit ? ', lone pairs split' : '') + '): ' + C.map(x => x.kind + ' ' + x.e + 'e').join(' | ') + '  kernel ' + VAL[el]);
+        continue;
+      }
+      const base = S.reduce((s, x) => s + x.s, 0), extra = (VAL[el] - base) / 4;
       S.forEach((x, k) => {
         const e = { el, atom: i, p: P, Z: x.e, Znuc: x.s + extra, rc: rcT[el], spt: 13, idx: k, ax: fr.ax, hb: fr.hb, hl: fr.hl, tw: fr.tw, pairId: x.pair || 0, kind: x.kind };
         entries.push(e); pairIds.push(e.pairId); eTot += e.Z; kTot += e.Znuc;
