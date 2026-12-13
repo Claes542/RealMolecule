@@ -161,7 +161,12 @@
       } else {                                                // sp3: bonds + lone pairs completing the tetrahedron
         let secs = nb[i].map(b => bondSec(b));
         const ds = secs.map(x => x.d);
-        if (L === 1) secs.push({ d: nrm(scl(ds.reduce(add, [0, 0, 0]), -1)), e: 2, s: 2, kind: 'LP ' + el });
+        if (L === 1) {
+          // 2026-12-13: with three COPLANAR bonds (planar NH3, the inversion transition state) the bond sum vanishes and the lone
+          // pair has no defined side: take the normal of the bond plane (either side; both are equivalent there).
+          const sm = ds.reduce(add, [0, 0, 0]);
+          secs.push({ d: Math.hypot(sm[0], sm[1], sm[2]) > 1e-6 ? nrm(scl(sm, -1)) : nrm(crs(ds[0], ds[1])), e: 2, s: 2, kind: 'LP ' + el });
+        }
         else if (L === 2) {
           if (ds.length !== 2) throw new Error('atom ' + i + ': two lone pairs need two bonds');
           const bis = nrm(add(ds[0], ds[1])), nv = nrm(crs(ds[0], ds[1]));
@@ -192,12 +197,17 @@
       // the plane of this lone pair and another of the atom's lone pairs (water: in the molecular plane, as lay=tet), or
       // for a single lone pair the normal of the plane of the lone pair and the atom's first sector that is not one.
       // Shares: a half carries 1 (lone pair 2 -> 1 per half). Nothing fitted; the energy decides 2hom vs split.
-      if (opts.frame14 || opts.lpsplit) {
+      if (opts.frame14 || opts.lpsplit || opts.lpaxial) {
         const LPs = S.filter(x => x.e === 2 && x.kind.startsWith('LP'));
         const tl = (opts.ld !== undefined ? opts.ld : 10) * Math.PI / 180;
         let C = [];
         S.forEach(x => {
-          if (opts.lpsplit && LPs.includes(x)) {
+          if (opts.lpaxial && LPs.includes(x)) {
+            // opts.lpaxial (2026-12-13): the lone pair as two one-electron partner halves on OPPOSITE sides, +d and -d (planar NH3:
+            // one above, one below the plane, the p-like pair). Same construction along an inversion path so errors can cancel.
+            const pid = nextPair++, dd = nrm(x.d);
+            C.push({ d: dd, e: 1, s: 1, kind: 'LP/2ax ' + el, pair: pid }); C.push({ d: scl(dd, -1), e: 1, s: 1, kind: 'LP/2ax ' + el, pair: pid });
+          } else if (opts.lpsplit && LPs.includes(x)) {
             const other = LPs.find(y => y !== x) || S.find(y => !LPs.includes(y));
             // opts.lprot (deg, 2026-12-12): turn the cut about the lone-pair axis (x -> x cos + (d x x) sin). Water: 0 =
             // halves on either side of the plane of the two lone pairs (each leaning toward one H's side); 90 = halves
