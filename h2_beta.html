@@ -278,6 +278,16 @@
   // mode=he2 (2026-11-24): two closed-shell He atoms at +-R/2, each ONE 2hom domain (Z=2, Znuc=2, no core) -- the
   // Pauli-wall test in 3D. Free wall (beta 0) binds falsely in axisym (-0.55 Ha at R=2); ?beta=sqrt(-2 eps)&betainter=1
   // charges the wall between the atoms (axisym: +0.056 at R=2, RHF +0.121).
+  // mode=h3 (2026-12-13): BENT H + H2. Three bare protons in the xy-plane, one electron each: H_a, H_b at (-+R/2, 0) (the H2),
+  // H_c at (0, ?D=) on the perpendicular through the H2 centre (C2v approach; equilateral when D = R sqrt3/2). ?pair=ab (default)
+  // | ac | bc: the partner pair (USER_PAIR_ID, free wall between them); every other wall Pauli (use ?beta=1&betasc=N: beta =
+  // sqrt(-2 eps) self-consistent). Collinear H3 is the axisym runs_cc/h3_pauli.py; this is the bent / triangular path.
+  else if (MODE === 'h3') {
+    var DH3 = parseFloat(q.get('D') || '8');
+    [[-R / 2, 0], [R / 2, 0], [0, DH3]].forEach(function (p, n) { atoms.push({ i: N2 + p[0] / h, j: N2 + p[1] / h, k: N2, Z: 1, el: 'H' + 'abc'[n] }); Z.push(1); Znuc.push(1); RC.push(0); });
+    var PH3 = q.get('pair') || 'ab';
+    window.USER_PAIR_ID = [0, 1, 2].map(function (n) { return PH3.indexOf('abc'[n]) >= 0 ? 1 : 0; });
+  }
   else if (MODE === 'he2') { [-R / 2, R / 2].forEach(function (x, n) { atoms.push({ i: N2 + x / h, j: N2, k: N2, Z: 2, el: 'He' + n }); Z.push(2); Znuc.push(2); RC.push(0); }); }
   // mode=x: the lone pseudo-atom (reference); mode=xh: X at -R/2, H at +R/2; mode=xh2: linear H-X-H, X-H = R
   else if (MODE === 'x') addX(0);
