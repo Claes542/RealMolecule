@@ -45,6 +45,62 @@ pair of electrons, each on its own region of space. This chapter puts the two mo
 computed both ways. HF here is a stand-in for experiment and a diagnostic, not the yardstick: it lacks electron
 correlation, and its accuracy is stated where it is used.
 
+\section[What standard QM is]{What standard quantum mechanics is, and what every method starts from}\label{hfr-sec:start}
+
+Standard quantum mechanics rests on two postulates of 1926: the state of $N$
+electrons is one function in $3N$-dimensional configuration space (Schr\"odinger), and that function changes sign when
+two electrons are exchanged (Heisenberg and Dirac). The determinant is the simplest form satisfying the second; the
+correlated methods are better approximations to the same function; DFT, though it works with a three-dimensional density,
+defines its exact functional through it (Levy's constrained search minimises over antisymmetric functions giving the
+density); force fields and machine-learned potentials are fitted to or trained on results computed from it. The chain is
+therefore: two postulates, the determinant as their practical form, and every method in major use. RealQM replaces both
+postulates: $N$ functions in three dimensions on disjoint domains in place of one function in $3N$, and Pauli's rule of
+1925, at most two electrons per domain, in place of antisymmetry (Section~\ref{hfr-sec:pauli}). It is therefore a different
+model, compared with standard quantum mechanics as a proxy for experiment, not an approximation to its antisymmetric
+function.
+
+Every antisymmetric $N$-electron function can be written as a sum of determinants of one-electron functions: the
+determinants of a complete one-electron basis are a basis for all of them. That completeness, together with the fact
+that a determinant's energy reduces to one- and two-electron integrals, is why the determinant is the starting point of
+standard quantum chemistry. It is not forced by the theory: Hylleraas's helium function of 1929 contains the
+inter-electron distance $r_{12}$ directly and converges far faster than any sum of determinants, and pair functions
+(geminals), correlation factors in $r_{ij}$ and learned many-electron orbitals are all admissible. What all of them
+share is antisymmetry imposed on one function in $3N$ dimensions. Table~\ref{hfr-tab:start} sorts the methods in major use by
+what they start from.
+\begin{table}[ht]\centering\small
+\hfrfit{\begin{tabular}{lll}\toprule
+method & starting point & use today\\\midrule
+\multicolumn{3}{l}{\emph{from determinant(s) of one-electron functions}}\\
+Kohn--Sham DFT (LDA, GGA, hybrids) and TDDFT & one Kohn--Sham determinant & by far the most used\\
+Hartree--Fock & one determinant & reference for correlated methods\\
+MP2; coupled cluster CCSD, CCSD(T), DLPNO, EOM & HF determinant + corrections & the accuracy standard\\
+configuration interaction (CISD, full, selected) & sums of determinants & benchmarks\\
+CASSCF, CASPT2, NEVPT2, MRCI; DMRG & several determinants; determinant space & bond breaking, metals\\
+quantum Monte Carlo (VMC, DMC, FCIQMC) & determinant $\times$ correlation factor & high-accuracy niche\\
+F12 (explicitly correlated) & HF determinant + $r_{12}$ terms & accurate small molecules\\
+valence bond, GVB & non-orthogonal determinants & interpretation\\
+semi-empirical, tight binding (PM7, GFN-xTB) & minimal-basis determinant, fitted & large systems, screening\\
+quantum-computer algorithms (VQE, phase estimation) & HF state & research\\\midrule
+\multicolumn{3}{l}{\emph{not from determinants of one-electron functions}}\\
+force fields (AMBER, CHARMM) & no electrons; charges fitted to HF & dominant for biomolecules\\
+machine-learned potentials & trained on DFT or CCSD(T) & fast-growing\\
+Poisson--Boltzmann, continuum & classical electrostatics, given charges & common\\
+orbital-free DFT & density only & niche (warm dense matter)\\
+Hylleraas, explicitly correlated Gaussians & functions of $r_{12}$ & few-electron precision\\
+reduced-density-matrix (v2RDM) & two-electron density matrix & niche\\
+neural-network wave functions & determinants of many-electron orbitals & research\\
+RealQM & disjoint 3D domains, no antisymmetrisation & this work\\\bottomrule
+\end{tabular}}
+\caption{Methods in major use by their starting point.}\label{hfr-tab:start}
+\end{table}
+
+Every quantum method in major use starts from determinants of one-electron functions. The methods that do not are either
+not quantum at all --- force fields, machine-learned potentials, continuum electrostatics, which carry most large-scale
+practice and are themselves fitted or trained on calculations built on determinants --- or quantum methods confined to few
+electrons or special regimes. Orbital-free DFT is the only one in wide use that computes electrons in three dimensions
+without orbitals, and it is limited by the construction of its functional for the kinetic energy; RealQM computes them in three
+dimensions with the kinetic energy of Schr\"odinger's one-electron equation on each domain.
+
 \section{Hartree--Fock}\label{hfr-sec:hf}
 
 \paragraph{The determinant.} HF takes $\Psi$ to be one Slater determinant of $N$ orthonormal spin-orbitals,
@@ -777,62 +833,6 @@ mechanics, not as a model: Wigner--Seitz cells with one electron per atom in met
 electron pairs~\cite{hfr-daudel}, Bader's atoms in molecules~\cite{Bader90} and the electron localisation function~\cite{hfr-elf}
 all divide the output of a standard calculation. Making the partition itself the model, each region's function solved by
 its own Schrödinger equation and the walls among the unknowns, is RealQM's step.
-
-\section{What every method starts from}\label{hfr-sec:start}
-
-Every antisymmetric $N$-electron function can be written as a sum of determinants of one-electron functions: the
-determinants of a complete one-electron basis are a basis for all of them. That completeness, together with the fact
-that a determinant's energy reduces to one- and two-electron integrals, is why the determinant is the starting point of
-standard quantum chemistry. It is not forced by the theory: Hylleraas's helium function of 1929 contains the
-inter-electron distance $r_{12}$ directly and converges far faster than any sum of determinants, and pair functions
-(geminals), correlation factors in $r_{ij}$ and learned many-electron orbitals are all admissible. What all of them
-share is antisymmetry imposed on one function in $3N$ dimensions. Table~\ref{hfr-tab:start} sorts the methods in major use by
-what they start from.
-\begin{table}[ht]\centering\small
-\hfrfit{\begin{tabular}{lll}\toprule
-method & starting point & use today\\\midrule
-\multicolumn{3}{l}{\emph{from determinant(s) of one-electron functions}}\\
-Kohn--Sham DFT (LDA, GGA, hybrids) and TDDFT & one Kohn--Sham determinant & by far the most used\\
-Hartree--Fock & one determinant & reference for correlated methods\\
-MP2; coupled cluster CCSD, CCSD(T), DLPNO, EOM & HF determinant + corrections & the accuracy standard\\
-configuration interaction (CISD, full, selected) & sums of determinants & benchmarks\\
-CASSCF, CASPT2, NEVPT2, MRCI; DMRG & several determinants; determinant space & bond breaking, metals\\
-quantum Monte Carlo (VMC, DMC, FCIQMC) & determinant $\times$ correlation factor & high-accuracy niche\\
-F12 (explicitly correlated) & HF determinant + $r_{12}$ terms & accurate small molecules\\
-valence bond, GVB & non-orthogonal determinants & interpretation\\
-semi-empirical, tight binding (PM7, GFN-xTB) & minimal-basis determinant, fitted & large systems, screening\\
-quantum-computer algorithms (VQE, phase estimation) & HF state & research\\\midrule
-\multicolumn{3}{l}{\emph{not from determinants of one-electron functions}}\\
-force fields (AMBER, CHARMM) & no electrons; charges fitted to HF & dominant for biomolecules\\
-machine-learned potentials & trained on DFT or CCSD(T) & fast-growing\\
-Poisson--Boltzmann, continuum & classical electrostatics, given charges & common\\
-orbital-free DFT & density only & niche (warm dense matter)\\
-Hylleraas, explicitly correlated Gaussians & functions of $r_{12}$ & few-electron precision\\
-reduced-density-matrix (v2RDM) & two-electron density matrix & niche\\
-neural-network wave functions & determinants of many-electron orbitals & research\\
-RealQM & disjoint 3D domains, no antisymmetrisation & this work\\\bottomrule
-\end{tabular}}
-\caption{Methods in major use by their starting point.}\label{hfr-tab:start}
-\end{table}
-
-Every quantum method in major use starts from determinants of one-electron functions. The methods that do not are either
-not quantum at all --- force fields, machine-learned potentials, continuum electrostatics, which carry most large-scale
-practice and are themselves fitted or trained on calculations built on determinants --- or quantum methods confined to few
-electrons or special regimes. Orbital-free DFT is the only one in wide use that computes electrons in three dimensions
-without orbitals, and it is limited by the construction of its functional for the kinetic energy; RealQM computes them in three
-dimensions with the kinetic energy of Schr\"odinger's one-electron equation on each domain.
-
-\paragraph{Two postulates under all of it.} Beneath the determinant lie the two postulates of 1926: the state of $N$
-electrons is one function in $3N$-dimensional configuration space (Schr\"odinger), and that function changes sign when
-two electrons are exchanged (Heisenberg and Dirac). The determinant is the simplest form satisfying the second; the
-correlated methods are better approximations to the same function; DFT, though it works with a three-dimensional density,
-defines its exact functional through it (Levy's constrained search minimises over antisymmetric functions giving the
-density); force fields and machine-learned potentials are fitted to or trained on results computed from it. The chain is
-therefore: two postulates, the determinant as their practical form, and every method in major use. RealQM replaces both
-postulates: $N$ functions in three dimensions on disjoint domains in place of one function in $3N$, and Pauli's rule of
-1925, at most two electrons per domain, in place of antisymmetry (Section~\ref{hfr-sec:pauli}). It is therefore a different
-model, compared with standard quantum mechanics as a proxy for experiment, not an approximation to its antisymmetric
-function.
 
 \section{What each leaves out}
 
