@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html><head>
+<meta charset="utf-8">
+<title>Protein–protein Brownian dynamics from surface potentials</title>
+<style>
+  body { margin: 0; background: #0a0a0a; color: #ddd; font-family: monospace; padding: 8px; font-size: 12px; }
+  h3 { color: #4fc3f7; margin: 4px 0; }
+  .panel { display: inline-block; vertical-align: top; padding: 8px; background: #111; border: 1px solid #444; margin: 4px; max-width: 520px; }
+  button, select, input { font-family: monospace; background: #111; color: #fff; border: 1px solid #555; padding: 3px 8px; }
+  canvas { background: #050510; border: 1px solid #444; }
+  .num { color: #ffe082; } .dim { color: #888; }
+  table { border-collapse: collapse; } td, th { padding: 2px 8px; border-bottom: 1px solid #333; text-align: right; }
+</style>
+</head><body>
+<h3>Protein–protein Brownian dynamics from surface potentials</h3>
+<div class="panel">
+Each protein is a rigid body carrying <b>effective atom charges fitted to its computed surface potential</b>
+(<code>runs_cc/esp_fit_charges.py</code>: the charges reproduce the potential outside the &rho;&nbsp;=&nbsp;0.001 surface).
+Charge sets: <b>RealQM</b> (assembled from pieces), <b>HF</b> (reference), or <b>net charge only</b> (all charge at the centre: the
+control that has no surface pattern).<br><br>
+Model, declared: charges interact by screened Coulomb in water (&epsilon;&nbsp;78.5, Debye length from the ionic strength; the
+low-dielectric protein interior and desolvation are left out); heavy atoms exclude each other by a soft contact wall (3.0&nbsp;&Aring;);
+no dispersion, no hydrophobic term, no flexibility. Diffusion: Stokes–Einstein (translation and rotation, both bodies),
+Ermak–McCammon steps.<br><br>
+<b>Association rate</b> by the Northrup–Allison–McCammon method: start on the b-sphere, count the fraction &beta; that reaches an
+<i>encounter</i> (&ge;&nbsp;3 heavy-atom pairs within 4.5&nbsp;&Aring;) before escaping to the q-sphere;
+k = k<sub>D</sub>(b)&beta; / [1 &minus; (1&minus;&beta;) k<sub>D</sub>(b)/k<sub>D</sub>(q)].
+</div>
+<div class="panel">
+  A: <select id="recA"></select> &nbsp; B: <select id="recB"></select><br><br>
+  charges: <select id="set"><option value="rq">RealQM</option><option value="ref">HF</option><option value="net">net charge only</option></select>
+  &nbsp; ionic strength (M): <input id="I" type="number" value="0.15" step="0.01" style="width:60px"><br><br>
+  trajectories: <input id="N" type="number" value="200" style="width:60px">
+  &nbsp; b (&Aring;): <input id="b" type="number" value="40" style="width:50px"> &nbsp; q (&Aring;): <input id="q" type="number" value="100" style="width:50px"><br><br>
+  <button id="run">Run</button> <button id="stop">Stop</button> <button id="watch">Watch one</button>
+  <div id="status" style="margin-top:8px"></div>
+  <div id="live" style="margin-top:8px" class="dim"></div>
+  <div id="res" style="margin-top:8px"></div>
+</div>
+<div class="panel"><canvas id="cv" width="520" height="420"></canvas><div class="dim">projection on x–y; red negative, blue positive charge, size by |q|.<br>Run = fast sampling with large steps far out (the picture jumps; only the statistics matter).<br>Watch one = fixed 2 ps steps (?wdt=), green trail = centre of B.</div></div>
+<script>
+'use strict';
+// ---------- constants (kcal/mol, Angstrom, ps) ----------
+const BOHR = 0.529177, KT = 0.0019872 * 298.15, COUL = 332.0637, EPS = 78.5, ETA = 8.9e-4;
+const KT_J = 1.380649e-23 * 298.15;
+const RECS = ['chig_mfcc_q'];
+const q_ = new URLSearchParams(location.search);
+let stopFlag = false;
+const $ = id => document.getElementById(id);
+for (const s of ['recA', 'recB']) for (const r of RECS) { const o = document.createElement('option'); o.value = o.textContent = r; $(s).appendChild(o); }
+if (q_.get('A')) $('recA').value = q_.get('A'); if (q_.get('B')) $('recB').value = q_.get('B');
+for (const k of ['set', 'I', 'N', 'b', 'q']) if (q_.get(k)) $(k).value = q_.get(k);
+
+// ---------- a rigid body from a charge record ----------
+async function loadBody(name, set) {
+  const d = await (await fetch('protein_esp/' + name + '.json', { cache: 'no-cache' })).json();
+  const n = d.atoms.length, x = new Float64Array(3 * n), q = new Float64Array(n), heavy = [];
+  let c = [0, 0, 0];
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { x[3 * i + k] = d.atoms[i][k + 1] * BOHR; c[k] += x[3 * i + k] / n; }
+  for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) x[3 * i + k] -= c[k];
+  const qs = d[set === 'net' ? 'q_rq' : 'q_' + set], Q = qs.reduce((s, v) => s + v, 0);
+  for (let i = 0; i < n; i++) { q[i] = set === 'net' ? 0 : qs[i]; if (d.atoms[i][0] !== 'H') heavy.push(i); }
+  let rg = 0; for (let i = 0; i < n; i++) rg += x[3 * i] ** 2 + x[3 * i + 1] ** 2 + x[3 * i + 2] ** 2; rg = Math.sqrt(rg / n);
+  let rmax = 0; for (let i = 0; i < n; i++) rmax = Math.max(rmax, Math.hypot(x[3 * i], x[3 * i + 1], x[3 * i + 2]));
+  // hydrodynamic radius: sphere of the same Rg (sqrt(5/3) Rg) plus a 1.5 A hydration shell (declared estimate)
+  const RH = Math.sqrt(5 / 3) * rg + 1.5;
+  const Dt = KT_J / (6 * Math.PI * ETA * RH * 1e-10) * 1e8;           // m^2/s -> A^2/ps
+  const Dr = KT_J / (8 * Math.PI * ETA * (RH * 1e-10) ** 3) * 1e-12;  // 1/s -> 1/ps
+  const body = { name, n, x, q, heavy: Int32Array.from(heavy), Q, net: set === 'net', rg, rmax, RH, Dt, Dr };
+  if (body.net) { body.n = 1; body.x = new Float64Array(3); body.q = Float64Array.of(Q); body.heavyAll = Int32Array.from(heavy); body.xAll = x; }
+  return body;
+}
+
+// ---------- rotation helpers ----------
+const I3 = () => [1, 0, 0, 0, 1, 0, 0, 0, 1];
+function rotMul(R, w) {            // R <- exp([w]x) R, Rodrigues
+  const th = Math.hypot(w[0], w[1], w[2]); if (th < 1e-14) return R;
+  const k = [w[0] / th, w[1] / th, w[2] / th], c = Math.cos(th), s = Math.sin(th), v = 1 - c;
+  const M = [c + k[0] * k[0] * v, k[0] * k[1] * v - k[2] * s, k[0] * k[2] * v + k[1] * s,
+             k[1] * k[0] * v + k[2] * s, c + k[1] * k[1] * v, k[1] * k[2] * v - k[0] * s,
+             k[2] * k[0] * v - k[1] * s, k[2] * k[1] * v + k[0] * s, c + k[2] * k[2] * v];
+  const O = new Array(9);
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) O[3 * i + j] = M[3 * i] * R[j] + M[3 * i + 1] * R[3 + j] + M[3 * i + 2] * R[6 + j];
+  return O;
+}
+function randRot() { let R = I3(); for (let k = 0; k < 4; k++) R = rotMul(R, [Math.PI * (2 * Math.random() - 1), Math.PI * (2 * Math.random() - 1), Math.PI * (2 * Math.random() - 1)]); return R; }
+function place(body, R, c, out, idx) {   // world coordinates of the atoms listed in idx (or all) -> out
+  const x = body.xAll || body.x, m = idx ? idx.length : x.length / 3;
+  for (let t = 0; t < m; t++) { const i = idx ? idx[t] : t;
+    for (let a = 0; a < 3; a++) out[3 * t + a] = c[a] + R[3 * a] * x[3 * i] + R[3 * a + 1] * x[3 * i + 1] + R[3 * a + 2] * x[3 * i + 2]; }
+}
+let gs = null; function gauss() { if (gs !== null) { const v = gs; gs = null; return v; }
+  let u, v, s; do { u = 2 * Math.random() - 1; v = 2 * Math.random() - 1; s = u * u + v * v; } while (s >= 1 || s === 0);
+  const f = Math.sqrt(-2 * Math.log(s) / s); gs = v * f; return u * f; }
+
+// ---------- forces: screened Coulomb between charges, soft wall between heavy atoms ----------
+function makeSystem(A, B, I) {
+  const kap = Math.sqrt(I) / 3.04;   // 1/A, Debye length 3.04/sqrt(I) A at 298 K
+  const S = { A, B, kap, RA: I3(), RB: I3(), cB: [0, 0, 0],
+    xa: new Float64Array(3 * A.n), xb: new Float64Array(3 * B.n),
+    ha: new Float64Array(3 * (A.heavyAll || A.heavy).length), hb: new Float64Array(3 * (B.heavyAll || B.heavy).length) };
+  return S;
+}
+const SIG = 3.0, KW = 10.0;          // contact wall: E = KW (SIG - r)^2 kcal/mol for heavy pairs closer than SIG
+function forces(S, wantContacts) {
+  const { A, B, kap } = S; const c0 = [0, 0, 0];
+  place(A, S.RA, c0, S.xa); place(B, S.RB, S.cB, S.xb);
+  const F = [0, 0, 0], TA = [0, 0, 0], TB = [0, 0, 0]; let E = 0, nc = 0, minD = 1e9;
+  const pair = (pi, pj, fx, fy, fz) => {  // force (fx,fy,fz) on the B point pj, minus on the A point pi
+    F[0] += fx; F[1] += fy; F[2] += fz;
+    const rb = [pj[0] - S.cB[0], pj[1] - S.cB[1], pj[2] - S.cB[2]];
+    TB[0] += rb[1] * fz - rb[2] * fy; TB[1] += rb[2] * fx - rb[0] * fz; TB[2] += rb[0] * fy - rb[1] * fx;
+    TA[0] -= pi[1] * fz - pi[2] * fy; TA[1] -= pi[2] * fx - pi[0] * fz; TA[2] -= pi[0] * fy - pi[1] * fx;
+  };
+  for (let i = 0; i < A.n; i++) { const qi = A.q[i]; if (qi === 0) continue; const pi = [S.xa[3 * i], S.xa[3 * i + 1], S.xa[3 * i + 2]];
+    for (let j = 0; j < B.n; j++) { const qj = B.q[j]; if (qj === 0) continue;
+      const dx = S.xb[3 * j] - pi[0], dy = S.xb[3 * j + 1] - pi[1], dz = S.xb[3 * j + 2] - pi[2];
+      const r2 = dx * dx + dy * dy + dz * dz, r = Math.sqrt(r2), ex = Math.exp(-kap * r);
+      const e = COUL * qi * qj * ex / (EPS * r); E += e;
+      const f = e * (1 + kap * r) / r2;   // -dE/dr / r
+      pair(pi, [S.xb[3 * j], S.xb[3 * j + 1], S.xb[3 * j + 2]], f * dx, f * dy, f * dz);
+    } }
+  // contacts and wall only when the bodies can touch
+  const dc = Math.hypot(S.cB[0], S.cB[1], S.cB[2]);
+  if (dc < A.rmax + B.rmax + 5) {
+    place(A, S.RA, c0, S.ha, A.heavyAll || A.heavy); place(B, S.RB, S.cB, S.hb, B.heavyAll || B.heavy);
+    const na = S.ha.length / 3, nb = S.hb.length / 3;
+    for (let i = 0; i < na; i++) { const pi = [S.ha[3 * i], S.ha[3 * i + 1], S.ha[3 * i + 2]];
+      for (let j = 0; j < nb; j++) {
+        const dx = S.hb[3 * j] - pi[0], dy = S.hb[3 * j + 1] - pi[1], dz = S.hb[3 * j + 2] - pi[2];
+        const r2 = dx * dx + dy * dy + dz * dz; if (r2 > 20.25) continue;
+        const r = Math.sqrt(r2); nc++; if (r < minD) minD = r;
+        if (r < SIG) { E += KW * (SIG - r) ** 2; const f = 2 * KW * (SIG - r) / r; pair(pi, [S.hb[3 * j], S.hb[3 * j + 1], S.hb[3 * j + 2]], f * dx, f * dy, f * dz); }
+      } }
+  }
+  return { F, TA, TB, E, nc, minD, dc };
+}
+
+// ---------- one trajectory: start on the b-sphere, end at an encounter or the q-sphere ----------
+// async (2026-12-15): yields to the browser every ~40 ms so the display follows the trajectory, not only its end
+async function trajectory(S, b, qR, maxSteps, onStep) {
+  const { A, B } = S, D = A.Dt + B.Dt;
+  S.RA = randRot(); S.RB = randRot();
+  let u = [gauss(), gauss(), gauss()], nu = Math.hypot(...u); S.cB = u.map(v => b * v / nu);
+  const contact = A.rmax + B.rmax; let tLast = performance.now(), tSim = 0;
+  for (let st = 0; st < maxSteps; st++) {
+    const f = forces(S, true);
+    if (f.nc >= 3) return { hit: true, steps: st, E: f.E };
+    if (f.dc > qR) return { hit: false, steps: st };
+    // adaptive step: large far away (the step's rms ~ a tenth of the gap), 0.2 ps near contact
+    const gap = Math.max(0, f.dc - contact);
+    const dt = Math.min(50, Math.max(0.2, (0.1 * gap) ** 2 / (2 * D)));
+    const sT = Math.sqrt(2 * D * dt); tSim += dt;
+    let drift = f.F.map(v => D * v / KT * dt); const dn = Math.hypot(...drift); if (dn > 0.5) drift = drift.map(v => v * 0.5 / dn);
+    for (let k = 0; k < 3; k++) S.cB[k] += drift[k] + sT * gauss();
+    const wA = [0, 1, 2].map(k => Math.max(-0.1, Math.min(0.1, A.Dr * f.TA[k] / KT * dt)) + Math.sqrt(2 * A.Dr * dt) * gauss());
+    const wB = [0, 1, 2].map(k => Math.max(-0.1, Math.min(0.1, B.Dr * f.TB[k] / KT * dt)) + Math.sqrt(2 * B.Dr * dt) * gauss());
+    S.RA = rotMul(S.RA, wA); S.RB = rotMul(S.RB, wB);
+    if (onStep && performance.now() - tLast > 40) { onStep(f, st, tSim); await new Promise(r => setTimeout(r, 0)); tLast = performance.now(); }
+  }
+  return { hit: false, steps: maxSteps, capped: true };
+}
+
+// k_D(r) for the monopole (net charges) in screened Coulomb, centrosymmetric: 4 pi D / int_r^inf exp(U/kT)/s^2 ds
+function kD(r, A, B, kap) {
+  const D = A.Dt + B.Dt; let s = 0; const ds = 0.05;
+  for (let x = r; x < r + 5000; x += ds) { const xm = x + ds / 2; const U = COUL * A.Q * B.Q * Math.exp(-kap * xm) / (EPS * xm); s += Math.exp(U / KT) / (xm * xm) * ds; }
+  s += 1 / (r + 5000);
+  return 4 * Math.PI * D / s;   // A^3/ps
+}
+const TO_M = 6.02214e23 * 1e-27 * 1e12;   // A^3/ps -> M^-1 s^-1
+
+// ---------- drawing ----------
+function draw(S, trail) {
+  const cv = $('cv'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
+  const sc = 4.0, ox = cv.width / 2 - 40, oy = cv.height / 2;
+  if (trail && trail.length > 1) { g.strokeStyle = '#3a5'; g.beginPath(); trail.forEach((p, i) => i ? g.lineTo(ox + sc * p[0], oy - sc * p[1]) : g.moveTo(ox + sc * p[0], oy - sc * p[1])); g.stroke(); }
+  for (const [body, R, c] of [[S.A, S.RA, [0, 0, 0]], [S.B, S.RB, S.cB]]) {
+    const x = body.xAll || body.x, m = x.length / 3, w = new Float64Array(3 * m); place(body, R, c, w);
+    for (let i = 0; i < m; i++) { const qv = body.xAll ? 0 : body.q[i];
+      g.fillStyle = qv < -0.05 ? '#e0574f' : qv > 0.05 ? '#4f8fe0' : '#777';
+      const rr = 1.5 + Math.min(4, 3 * Math.abs(qv));
+      g.beginPath(); g.arc(ox + sc * w[3 * i], oy - sc * w[3 * i + 1], rr, 0, 2 * Math.PI); g.fill(); } }
+}
+
+// ---------- runs ----------
+async function setup() {
+  const set = $('set').value, I = parseFloat($('I').value);
+  const A = await loadBody($('recA').value, set), B = await loadBody($('recB').value, set);
+  return makeSystem(A, B, I);
+}
+async function run() {
+  stopFlag = false;
+  const S = await setup(), N = parseInt($('N').value), b = parseFloat($('b').value), qR = parseFloat($('q').value);
+  const set = $('set').value, I = parseFloat($('I').value);
+  let hit = 0, done = 0, capped = 0, steps = 0; const t0 = performance.now();
+  const kb = kD(b, S.A, S.B, S.kap), kq = kD(qR, S.A, S.B, S.kap);
+  const info = `A ${S.A.name} (Q ${S.A.Q.toFixed(2)}, R_H ${S.A.RH.toFixed(1)} A, D_t ${S.A.Dt.toFixed(4)} A2/ps, D_r ${S.A.Dr.toExponential(2)} /ps)`;
+  console.log('PPBD start ' + info + ' set ' + set + ' I ' + I + ' kappa^-1 ' + (1 / S.kap).toFixed(1) + ' A b ' + b + ' q ' + qR + ' k_D(b) ' + (kb * TO_M).toExponential(3));
+  while (done < N && !stopFlag) {
+    const live = (f, st, tSim) => { draw(S); $('live').innerHTML = `trajectory ${done + 1}: step ${st}, ${(tSim / 1000).toFixed(2)} ns, centre distance ${f.dc.toFixed(1)} &Aring;, contacts ${f.nc}, E ${f.E.toFixed(2)} kcal/mol`; };
+    const r = await trajectory(S, b, qR, 400000, live); done++; steps += r.steps; if (r.hit) hit++; if (r.capped) capped++;
+    const beta = hit / done, k = kb * beta / (1 - (1 - beta) * kb / kq), se = Math.sqrt(beta * (1 - beta) / done);
+    $('status').innerHTML = `${done}/${N} trajectories, ${hit} encounters, ${capped} capped, ${((performance.now() - t0) / 1000).toFixed(0)} s`;
+    $('res').innerHTML = `<table><tr><th>charges</th><th>I (M)</th><th>&beta;</th><th>k_on (M<sup>-1</sup>s<sup>-1</sup>)</th></tr>` +
+      `<tr><td>${set}</td><td>${I}</td><td class=num>${beta.toFixed(3)} &plusmn; ${se.toFixed(3)}</td><td class=num>${(k * TO_M).toExponential(2)}</td></tr></table>` +
+      `<span class=dim>k_D(b) ${(kb * TO_M).toExponential(2)}, k_D(q) ${(kq * TO_M).toExponential(2)}; ${info}</span>`;
+    if (done % 5 === 0 || done === N) console.log('PPBD step=' + done + ' of ' + N + ' set ' + set + ' I ' + I + ' beta ' + beta.toFixed(4) + ' +- ' + se.toFixed(4) + ' k_on ' + (k * TO_M).toExponential(3) + ' capped ' + capped + ' mean steps ' + (steps / done).toFixed(0));
+    draw(S); $('live').innerHTML += r.hit ? ' &mdash; <b>ENCOUNTER</b>' : ' &mdash; escaped'; await new Promise(r => setTimeout(r, 0));
+  }
+  console.log('DUMPED (PPBD done)');
+}
+async function watch() {
+  stopFlag = false; const S = await setup(), b = parseFloat($('b').value), qR = parseFloat($('q').value);
+  // animate one trajectory in chunks
+  const D = S.A.Dt + S.B.Dt; S.RA = randRot(); S.RB = randRot();
+  let u = [gauss(), gauss(), gauss()], nu = Math.hypot(...u); S.cB = u.map(v => b * v / nu);
+  const trail = []; let tW = 0;
+  const tick = () => { if (stopFlag) return;
+    // steps per frame: 50 far away, 5 within 5 A of contact, so the approach is seen step by step
+    let r = null; for (let k = 0; k < 2; k++) { r = trajectory1(S, D); tW += parseFloat(q_.get('wdt') || '2');
+      if (r.nc >= 3 || r.dc > qR) break; }
+    trail.push(S.cB.slice()); if (trail.length > 400) trail.shift(); draw(S, trail);
+    $('status').innerHTML = `${(tW / 1000).toFixed(2)} ns, centre distance ${r.dc.toFixed(1)} A, contacts ${r.nc}, E ${r.E.toFixed(2)} kcal/mol` + (r.nc >= 3 ? ' — ENCOUNTER' : r.dc > qR ? ' — escaped' : '');
+    if (r.nc < 3 && r.dc <= qR) requestAnimationFrame(tick); };
+  tick();
+}
+// one step of the same dynamics, for watching (2026-12-15): FIXED dt (?wdt=, default 2 ps: rms shift 0.34 A, rotation ~2 deg
+// per step) instead of the adaptive one (up to 50 ps: 2.4 A and 10 deg per step far out, which made the picture jump)
+function trajectory1(S, D) {
+  const { A, B } = S, f = forces(S, true);
+  const dt = parseFloat(q_.get('wdt') || '2'), sT = Math.sqrt(2 * D * dt);
+  let drift = f.F.map(v => D * v / KT * dt); const dn = Math.hypot(...drift); if (dn > 0.5) drift = drift.map(v => v * 0.5 / dn);
+  for (let k = 0; k < 3; k++) S.cB[k] += drift[k] + sT * gauss();
+  S.RA = rotMul(S.RA, [0, 1, 2].map(k => Math.max(-0.1, Math.min(0.1, A.Dr * f.TA[k] / KT * dt)) + Math.sqrt(2 * A.Dr * dt) * gauss()));
+  S.RB = rotMul(S.RB, [0, 1, 2].map(k => Math.max(-0.1, Math.min(0.1, B.Dr * f.TB[k] / KT * dt)) + Math.sqrt(2 * B.Dr * dt) * gauss()));
+  return f;
+}
+$('run').onclick = run; $('stop').onclick = () => { stopFlag = true; }; $('watch').onclick = watch;
+setup().then(draw);
+if (q_.get('auto') === '1') run();
+</script>
+</body></html>

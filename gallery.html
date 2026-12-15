@@ -270,11 +270,73 @@ footer a { color: #4fc3f7; text-decoration: none; }
       <a href="protein_simulator.html" style="color:#66bb6a;font-size:13px">&#9654; Open the 3D surface viewer</a> &middot;
       <a href="realqm_towards_proteins.pdf" style="color:#66bb6a;font-size:13px">the article (PDF)</a> &middot;
       <a href="realqm_vs_hf.pdf" style="color:#66bb6a;font-size:13px">HF, DFT and RealQM (PDF)</a> &middot;
-      <a href="#news-proteins" style="color:#66bb6a;font-size:13px">news</a>
+      <a href="#news-proteins" style="color:#66bb6a;font-size:13px">news</a> &middot;
+      <a href="#protein-speed" style="color:#66bb6a;font-size:13px" onclick="event.preventDefault();openTo('protein-speed')">speed: whole proteins on a laptop</a>
     </div>
     <div style="margin-top:7px;font-size:12px;color:#7a8a7a">Earlier protein pages use a reduced model, not the
       pair-rule construction above: <a href="protein_reduce.html" style="color:#80cbc4">extractor</a> &middot;
       <a href="chignolin_bd.html" style="color:#80cbc4">chignolin Brownian dynamics</a>.</div>
+    </details>
+  </div>
+  <div id="protein-speed" class="card" style="border-color:#66bb6a;background:#0c140c;padding:18px">
+    <details>
+    <summary style="cursor:pointer;list-style:none;outline:none">
+      <h3 style="font-size:19px;color:#66bb6a;margin:0;display:inline">&#9889;&nbsp; Proteins on a Laptop: Speed</h3>
+      <span style="color:#ffd54f;font-size:13px;margin-left:8px">work in progress &middot; December 2026</span>
+      <span style="color:#5a7a5a;font-size:12px">&nbsp;&#9656; click to expand</span>
+    </summary>
+    <div class="desc" style="font-size:13.5px;margin-top:7px">
+      <b>How large a protein RealQM can hold, and how fast</b>, on one laptop: an Apple M4 with 16&nbsp;GB of memory
+      shared between processor and GPU (about 10&nbsp;GB usable by the GPU), running in the browser. All electrons of
+      the protein are stepped together on one mesh. Measured, not estimated:
+      <table style="border-collapse:collapse;margin:8px 0;font-size:12.5px;color:#c8d8c8;width:100%;table-layout:fixed">
+      <colgroup><col style="width:34%"><col style="width:20%"><col style="width:46%"></colgroup>
+      <tr><th align="left" style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">Run</th><th align="left" style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">Before</th><th align="left" style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">Now</th></tr>
+      <tr><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">Chignolin piece, to convergence</td><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">3342 s</td><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere"><b>570 s</b>, same energy</td></tr>
+      <tr><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">Whole chignolin: 138 atoms, 300&sup3; mesh</td><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">5.6 s/step</td><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere"><b>0.79 s/step</b> (13 min per 1000 steps)</td></tr>
+      <tr><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">Villin HP36: 596 atoms, 300&sup3; mesh</td><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere">&mdash;</td><td style="padding:3px 6px;border-bottom:1px solid #1f2f1f;vertical-align:top;overflow-wrap:anywhere"><b>3.4 s/step</b>, fits in about 1 GB</td></tr>
+      </table>
+      The chignolin step went from 5.6 to 0.79&nbsp;s mainly because each mesh cell no longer tests itself against
+      every atom core on every step: a flag per cell, recomputed only when the nuclei move, does it once.
+      <p style="margin:8px 0 2px"><b style="color:#ffd54f">Not yet.</b> No whole protein has been run to convergence
+      on one mesh. The one-mesh (local) potential path still sits 39&nbsp;mHa above the direct path on formaldehyde.
+      The step cost grows with the number of domains (villin: 4&times; the domains of chignolin, 4.4&times; the time),
+      which is the next target. At villin's coarse mesh (h&nbsp;=&nbsp;0.18&nbsp;bohr) the walls between domains cycle
+      instead of settling. So the whole-protein runs measure speed and capacity, not results; the validated route is
+      still the pieces assembled in the Protein Simulator card, checked against Hartree&ndash;Fock.</p>
+      <p style="margin:8px 0 2px"><b style="color:#80d8ff">On this laptop.</b> A piece of up to about 70 electrons
+      converges in minutes; a protein or a binding pocket assembled from pieces takes hours. A whole protein of up to
+      about 600 atoms fits on one mesh. The aim is 100 residues (about 1500 atoms) on a 400&sup3; mesh: within memory,
+      not yet tried.</p>
+      <p style="margin:8px 0 2px"><b style="color:#80d8ff">On a bigger computer</b> (estimate, not run). The mesh work
+      is limited by memory bandwidth: 120&nbsp;GB/s on the M4, 546 on an M4&nbsp;Max, 819 on an M3&nbsp;Ultra, about
+      3300 on a data-centre GPU (H100). That suggests 4&ndash;7&times; on a top Mac and up to about 25&times; on a
+      data-centre GPU. A Mac with 128&ndash;512&nbsp;GB could hold a 600&ndash;800&sup3; mesh, enough for a whole
+      kinase (about 4500 atoms). Hardware does not fix the per-domain cost, the coarse-mesh convergence or the model:
+      the surface potential has the right pattern but is 1.2&ndash;1.9&times; too strong, and binding energies,
+      dispersion and solvent are out of reach. The deliverable is the electrostatic picture of a protein, not docking
+      scores.</p>
+      <p id="protein-bench" style="margin:8px 0 2px"><b style="color:#80d8ff">Run the benchmark on your own computer.</b>
+      The same three tests, in the browser (Chrome with WebGPU; open the JavaScript console and read the
+      <code>Step N &hellip; (X ms/2steps)</code> lines, X/2 ms per step):
+      <a href="realqm_bench/h2_beta.html?mode=gen&amp;betanowall=1&amp;rcC=0.684&amp;rcN=0.549&amp;rcO=0.453&amp;inner=1&amp;conv=0.00003&amp;blog=300&amp;nmax=400&amp;reset&amp;beta=1&amp;betaiso=1&amp;betasc=250&amp;betamix=0.5&amp;chg=250&amp;freezeat=250&amp;win=100000&amp;dv=1.2&amp;stopdrho=3e-5&amp;h=0.1&amp;box=16&amp;mol=formaldehyde&amp;pc=5&amp;normint=1&amp;mg=1&amp;pot=direct" style="color:#80cbc4">1. formaldehyde</a> (correctness: converges near step 2250 to E&nbsp;=&nbsp;&minus;22.518502, about
+      2&nbsp;min on the M4) &middot;
+      <a href="realqm_bench/h2_beta.html?mode=gen&amp;betanowall=1&amp;rcC=0.684&amp;rcN=0.549&amp;rcO=0.453&amp;inner=1&amp;conv=0.00003&amp;blog=50&amp;nmax=400&amp;reset&amp;beta=1&amp;betaiso=1&amp;betasc=50&amp;betamix=0.5&amp;chg=250&amp;freezeat=250&amp;win=100000&amp;dv=1.2&amp;h=0.115&amp;box=34.5&amp;mol=chignolin&amp;pot=local&amp;locbox=1&amp;locwall=1000&amp;pc=5&amp;normint=1&amp;mg=1" style="color:#80cbc4">2. whole chignolin</a> (M4: 0.79&nbsp;s/step) &middot;
+      <a href="realqm_bench/h2_beta.html?mode=gen&amp;betanowall=1&amp;rcC=0.684&amp;rcN=0.549&amp;rcO=0.453&amp;inner=1&amp;conv=0.00003&amp;blog=50&amp;nmax=400&amp;reset&amp;beta=1&amp;betaiso=1&amp;betasc=50&amp;betamix=0.5&amp;chg=250&amp;freezeat=250&amp;win=100000&amp;dv=1.2&amp;h=0.18&amp;box=54&amp;mol=villin&amp;pot=local&amp;locbox=1&amp;locwall=1000&amp;pc=5&amp;normint=1&amp;mg=1" style="color:#80cbc4">3. villin HP36</a> (M4: 3.4&nbsp;s/step). Or download
+      <a href="realqm_bench.zip" style="color:#80cbc4">realqm_bench.zip</a> (214&nbsp;kB; <a href="realqm_bench/README.md" style="color:#80cbc4">README</a>
+      with a fourth, size test for large machines) and serve it locally. Keep the window visible and the screen
+      unlocked: WebGPU stalls behind a locked screen.</p>
+      <p style="margin:8px 0 2px;color:#9aab9a;font-size:12.5px"><b>First use of the surface charges.</b>
+      <a href="protein_pair_bd.html" style="color:#80cbc4">Protein pair Brownian dynamics</a> moves two rigid
+      chignolins in the field of atom charges fitted to the RealQM surface potential (screened by salt water) and counts
+      how often they meet. An early demonstration: the encounter rate comes out the same with RealQM charges as with
+      Hartree&ndash;Fock charges, within the statistics of 400 trajectories.</p>
+    </div>
+    <div style="margin-top:9px">
+      <a href="#protein-sim" style="color:#66bb6a;font-size:13px" onclick="event.preventDefault();openTo('protein-sim')">&#9654; Protein Simulator (the validated pieces)</a> &middot;
+      <a href="realqm_towards_proteins.pdf" style="color:#66bb6a;font-size:13px">the article (PDF)</a> &middot;
+      <a href="protein_pair_bd.html" style="color:#66bb6a;font-size:13px">protein pair dynamics</a>
+    </div>
     </details>
   </div>
   <div id="reaction-sim" class="card" style="border-color:#ff7043;background:#160d0a;padding:18px">
