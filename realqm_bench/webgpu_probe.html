@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>WebGPU probe</title></head>
+<body style="font-family:monospace">
+<pre id="out">probing...</pre>
+<script>
+// Prints the WebGPU adapter and the limits that decide the largest mesh, to the page and to the console
+// (headless Chrome copies console lines to stderr with --enable-logging=stderr).
+(async () => {
+  const out = [];
+  const say = s => { out.push(s); console.log('PROBE ' + s); document.getElementById('out').textContent = out.join('\n'); };
+  if (!navigator.gpu) { say('NO navigator.gpu: WebGPU is off in this browser'); say('PROBE_DONE fail'); return; }
+  const a = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!a) { say('NO ADAPTER: WebGPU is present but no GPU adapter was returned'); say('PROBE_DONE fail'); return; }
+  const i = a.info || (a.requestAdapterInfo ? await a.requestAdapterInfo() : {});
+  say('adapter: vendor=' + i.vendor + ' architecture=' + i.architecture + ' device=' + i.device + ' description=' + i.description);
+  const L = a.limits;
+  for (const k of ['maxBufferSize', 'maxStorageBufferBindingSize', 'maxStorageBuffersPerShaderStage',
+                   'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup', 'maxComputeWorkgroupsPerDimension'])
+    say(k + '=' + L[k]);
+  const GB = L.maxStorageBufferBindingSize / 2 ** 30;
+  for (const n of [300, 400, 600, 800]) say('mesh ' + n + '^3: one field ' + (4 * n ** 3 / 2 ** 30).toFixed(2) + ' GiB, ' +
+      (4 * n ** 3 <= Math.min(L.maxBufferSize, L.maxStorageBufferBindingSize) ? 'fits the buffer limit' : 'EXCEEDS the buffer limit'));
+  if (L.maxStorageBuffersPerShaderStage < 9) say('WARNING maxStorageBuffersPerShaderStage < 9: the preconditioner kernel will not build');
+  // a tiny compute pass, to see that kernels really run
+  const d = await a.requestDevice();
+  const buf = d.createBuffer({ size: 4 * 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  const rd = d.createBuffer({ size: 4 * 1024, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  const m = d.createShaderModule({ code: '@group(0) @binding(0) var<storage, read_write> x: array<f32>;\n' +
+    '@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) g: vec3u) { x[g.x] = f32(g.x) * 2.0; }' });
+  const p = d.createComputePipeline({ layout: 'auto', compute: { module: m, entryPoint: 'main' } });
+  const e = d.createCommandEncoder(), c = e.beginComputePass();
+  c.setPipeline(p); c.setBindGroup(0, d.createBindGroup({ layout: p.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer: buf } }] }));
+  c.dispatchWorkgroups(16); c.end(); e.copyBufferToBuffer(buf, 0, rd, 0, 4096); d.queue.submit([e.finish()]);
+  await rd.mapAsync(GPUMapMode.READ); const v = new Float32Array(rd.getMappedRange());
+  say('compute test: x[1023]=' + v[1023] + (v[1023] === 2046 ? ' OK' : ' WRONG'));
+  say('PROBE_DONE ok');
+})().catch(e => { console.log('PROBE error ' + e); console.log('PROBE_DONE fail'); });
+</script>
+</body></html>

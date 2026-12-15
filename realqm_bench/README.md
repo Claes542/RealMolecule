@@ -48,3 +48,18 @@ is 2 GB; a GPU or browser buffer limit below that will refuse it.
 
 Speed and capacity only. Whole-protein runs on one mesh (the local path) are not yet validated: on formaldehyde
 the local path sits 39 mHa above the direct path. The validated route is pieces checked against Hartree-Fock.
+
+## 5. On a rented cloud GPU (Linux, NVIDIA): `run_cloud.sh`
+
+    bash run_cloud.sh probe     # 1 minute: does WebGPU start, which GPU, which limits
+    bash run_cloud.sh           # probe + tests 1-3 + the size test, about 1 hour; results in results/SUMMARY.txt
+
+Installs Chrome and the Vulkan loader (apt, Ubuntu 22.04/24.04), serves this folder on 127.0.0.1:8770 and runs each
+test in headless Chrome (`--headless=new --use-angle=vulkan --enable-features=Vulkan --enable-unsafe-webgpu`), reading
+the console lines from Chrome's log. Untested on Linux so far; the probe page `webgpu_probe.html` was checked in
+headless Chrome on the M4.
+
+- In containers (RunPod, vast.ai) set `NVIDIA_DRIVER_CAPABILITIES=all` before the pod starts, or Vulkan sees no GPU.
+- The solver binds 9 storage buffers in one kernel (the per-cell core mask). If the probe reports
+  `maxStorageBuffersPerShaderStage` below 9, add `&coremask=0` to the URLs (slower whole-protein steps).
+- Send back the `results` folder.
