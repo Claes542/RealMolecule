@@ -416,10 +416,19 @@ $-2$, and in the gas phase PBE places its highest occupied level at $+0.07$\,Ha,
 $+0.05$\,Ha: the extra electrons are not bound, which is the self-interaction error of a pure functional, and the
 calculation only converged when started from the HF density. RealQM excludes self-interaction by construction. In
 practice PBE would be used with a solvent model, which binds these electrons; every method here is in vacuum.
-\item On this laptop the RealQM pieces took $2.1$\,h against $3.5$\,h for HF and $5.6$\,h for $\omega$B97X on the
-whole molecule. The comparison is GPU against one CPU core, and it is not against fragment methods: HF on the same
-pieces takes $1$--$130$\,s each, faster than RealQM per piece. What the table shows is cost comparable to standard
-quantum chemistry at accuracy between the force field and the exact-exchange references, with nothing fitted.
+\item The times do not compare the methods fairly. The references ran on one CPU core, while HF and DFT run
+well on many cores and on GPUs, and HF on the same pieces takes $1$--$130$\,s each, faster than RealQM per piece.
+What the table does show is how the cost grows. RealQM by pieces grows linearly with size: villin
+(596 atoms, 71 pieces) took $9.1$\,h against chignolin's $2.1$\,h, for $4.3$ times the atoms. Conventional HF and
+DFT grow formally as $N^4$ and $N^3$ in the number $N$ of basis functions, in practice about as $N^2$--$N^3$ at
+protein size; linear cost in standard quantum chemistry needs dedicated linear-scaling or fragment methods.
+RealQM's cost rests on computing the valence electrons only, each core being replaced by the inner cutoff $r_c$: a
+uniform mesh at $h=0.1$ cannot carry a C, N or O 1s core, which would need a mesh several times finer. In a Gaussian
+basis the cores are cheap, so this saving is RealQM's and not HF's. Leaving the cores out is standard practice
+wherever they are costly --- pseudopotentials in plane-wave DFT, frozen cores in correlated methods --- since
+chemistry is set by the valence shell; what matters is how well the core's Pauli push on the valence electrons is
+represented, which for RealQM is the inner cutoff and part of the documented shortfall. Valence-only does not cause
+the linear scaling, which comes from the locality of the pieces.
 \end{itemize}
 
 \subsection{A binding pocket}
