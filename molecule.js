@@ -8940,11 +8940,11 @@ function draw() {
       circle(nx, ny, 6);
       const _frozen = window.USER_FROZEN_ATOMS || [];
       if (nucForceTotal[n] && _frozen.indexOf(n) < 0) {
-        const arrowScale = (window.USER_ARROW_SCALE || 250) * forceScale;
+        const arrowScale = (window.USER_ARROW_SCALE || 250) * forceScale / 5;   // 2026-12-16: length /5 on every page
         const ft = nucForceTotal[n];
         const fx = ft[0], fy = ft[1];
         if (fx*fx + fy*fy > 1e-16) {
-          stroke(255, 255, 0); strokeWeight(2);
+          stroke(255, 255, 0); strokeWeight(0.4);   // width /5 (was 2)
           line(nx, ny, nx + fx * arrowScale, ny + fy * arrowScale);
         }
         stroke(255); strokeWeight(1);
