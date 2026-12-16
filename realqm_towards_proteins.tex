@@ -214,7 +214,7 @@ Smaller C core & $r_C$ $0.684\to0.567\to0.45$ & formaldehyde slope $1.82/1.82/1.
 \end{table}
 Nothing has been tuned to remove the shortfall.
 
-\subsection{The seat: where the walls stand}
+\subsection{The seat: where the walls stand}\label{sec:seat}
 The walls between a lone pair and the bond pairs of the same atom are placed by density continuity. Integrating the
 CCSD valence density over RealQM's own domains shows what that does: in formaldehyde each oxygen lone-pair domain
 holds $1.69$ CCSD electrons and the C=O pair $2.36$, where RealQM puts $2$ in each. The test moves the walls, by about
@@ -364,13 +364,63 @@ The assembled protein has the reference's pattern over its whole surface (sign a
 $91.9$ against $70.3$\,D, $6^\circ$ apart (Figure~\ref{fig:chig}). Its size factor, $1.24$, is below the neutral pieces'
 $1.6$--$1.7$ because the net charge, exact by construction, dominates the potential of the whole. The aromatic residues
 agree least well, Tyr2 at $0.81$ and Trp9 at $0.72$. Each piece is computed alone, so the polarisation of one residue
-by its neighbours is missing; the run with every piece embedded in the AMBER charges of the rest follows.
+by its neighbours is missing; Section~\ref{sec:stdqm} gives the run with every piece embedded in the AMBER
+charges of the rest.
 \begin{figure}[H]
 \centering\includegraphics[width=0.95\textwidth]{figs_proteins/chignolin_esp.pdf}
 \caption{Chignolin: the potential on the $\rho=0.001$ surface, RealQM assembled from nineteen pieces (left) and
 HF/6-31G* of the whole protein (right), front and back. Each side on its own colour scale, so the panels compare the
 pattern; RealQM's potential is $1.24$ times stronger overall.}\label{fig:chig}
 \end{figure}
+
+\subsection{Against standard quantum chemistry: HF, hybrid and fast DFT}\label{sec:stdqm}
+The nineteen pieces were rerun with every piece embedded in the AMBER point charges of the rest of the
+protein~\cite{pdb2pqr}, using the two-phase protocol and multigrid preconditioner of the current solver, and set
+against four references at the same geometry: HF/6-31G*, the hybrid functional $\omega$B97X~\cite{wb97x} and the
+pure functional PBE~\cite{pbe} with density fitting (all 6-31G*, PySCF~\cite{pyscf}, whole molecule, 1200 basis
+functions), and the AMBER force-field charges. Every method is evaluated on the same 3000 points of the HF
+$\rho=0.001$ surface, and the dipole about the same origin. Table~\ref{tab:stdqm} takes $\omega$B97X as the
+reference.
+\begin{table}[H]
+\centering\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Method & time (s) & $|\mu|$ (D) & ratio & angle & corr & slope \\
+\midrule
+$\omega$B97X/6-31G* & $20\,226$ & $67.39$ & $1$ & $0^\circ$ & $1$ & $1$ \\
+HF/6-31G* & $12\,725$ & $70.29$ & $1.04$ & $0.9^\circ$ & $0.999$ & $1.04$ \\
+PBE/6-31G*, density fitted & $20\,355$$^{a}$ & $47.32$ & $0.70$ & $10.1^\circ$ & $0.986$ & $0.72$ \\
+AMBER charges & --- & $79.80$ & $1.18$ & $3.8^\circ$ & $0.972$ & $1.12$ \\
+RealQM, 19 embedded pieces & $7\,527$$^{b}$ & $88.44$ & $1.31$ & $7.6^\circ$ & $0.947$ & $1.23$ \\
+\bottomrule
+\end{tabular}
+\caption{Chignolin: surface potential and dipole against $\omega$B97X/6-31G*, and wall-clock time on one laptop
+(Apple M4, 16\,GB). The quantum-chemistry references ran on the CPU and used effectively one core; RealQM ran on the
+GPU. $^{a}$\,Started from the converged HF density; the standard start failed to converge in $80$ cycles
+($14\,979$\,s). $^{b}$\,Includes one piece slowed by a locked screen; without it about $6300$\,s.}
+\label{tab:stdqm}
+\end{table}
+Against HF the same RealQM pieces give dipole ratio $1.26$, angle $6.7^\circ$, correlation $0.953$ and slope
+$1.19$. The embedding changes little: the unembedded pieces gave $0.956$ and $1.24$ (Table~\ref{tab:frag}). The
+protocol does not change the result either: the same pieces run on 10 December with the earlier protocol took
+$38\,473$\,s and gave $88.72$\,D, $7.2^\circ$, $0.951$ and $1.19$ against HF.
+
+Four things stand out.
+\begin{itemize}
+\item HF and $\omega$B97X agree closely (correlation $0.999$, $4\%$ apart). For the potential outside a protein the
+choice among exact-exchange references hardly matters, so the comparison does not hinge on which one is taken.
+\item RealQM has the pattern and overshoots the size: correlation $0.95$, slope $1.23$, dipole $1.31$ times
+$\omega$B97X. This is the known excess from too polar C--N and C--O bonds (Section~\ref{sec:seat}).
+\item PBE errs by a similar amount in the opposite direction, slope $0.72$ and dipole $0.70$. Chignolin carries
+$-2$, and in the gas phase PBE places its highest occupied level at $+0.07$\,Ha, above the lowest empty one at
+$+0.05$\,Ha: the extra electrons are not bound, which is the self-interaction error of a pure functional, and the
+calculation only converged when started from the HF density. RealQM excludes self-interaction by construction. In
+practice PBE would be used with a solvent model, which binds these electrons; every method here is in vacuum.
+\item On this laptop the RealQM pieces took $2.1$\,h against $3.5$\,h for HF and $5.6$\,h for $\omega$B97X on the
+whole molecule. The comparison is GPU against one CPU core, and it is not against fragment methods: HF on the same
+pieces takes $1$--$130$\,s each, faster than RealQM per piece. What the table shows is cost comparable to standard
+quantum chemistry at accuracy between the force field and the exact-exchange references, with nothing fitted.
+\end{itemize}
 
 \subsection{A binding pocket}
 The streptavidin--biotin complex (PDB 1STP~\cite{stp}) is the test of a binding site. The tetramer (6976 atoms with
@@ -462,5 +512,9 @@ high-affinity biotin binding to streptavidin, \emph{Science} \textbf{243}, 85 (1
 \bibitem{pdb2pqr} T.\ J.\ Dolinsky, J.\ E.\ Nielsen, J.\ A.\ McCammon and N.\ A.\ Baker, PDB2PQR: an automated
 pipeline for the setup of Poisson--Boltzmann electrostatics calculations, \emph{Nucleic Acids Res.} \textbf{32},
 W665 (2004).
+\bibitem{wb97x} J.-D.\ Chai and M.\ Head-Gordon, Systematic optimization of long-range corrected hybrid density
+functionals, \emph{J.\ Chem.\ Phys.} \textbf{128} (2008) 084106.
+\bibitem{pbe} J.\,P.\ Perdew, K.\ Burke and M.\ Ernzerhof, Generalized gradient approximation made simple,
+\emph{Phys.\ Rev.\ Lett.} \textbf{77} (1996) 3865--3868.
 \end{thebibliography}
 \end{document}

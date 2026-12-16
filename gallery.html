@@ -305,14 +305,26 @@ footer a { color: #4fc3f7; text-decoration: none; }
       which is the next target. At villin's coarse mesh (h&nbsp;=&nbsp;0.18&nbsp;bohr) the walls between domains cycle
       instead of settling. So the whole-protein runs measure speed and capacity, not results; the validated route is
       still the pieces assembled in the Protein Simulator card, checked against Hartree&ndash;Fock.</p>
-      <p id="protein-chig-prel" style="margin:8px 0 2px"><b style="color:#80d8ff">Chignolin against Hartree&ndash;Fock
-      (preliminary, 15 December 2026).</b> The 19 pieces rerun with the new code: 7527&nbsp;s on the M4 GPU, against
-      38473&nbsp;s on 10 December and 12725&nbsp;s for HF/6-31G* on the whole molecule (CPU of the same laptop).
-      The potential on HF&rsquo;s &rho;&nbsp;=&nbsp;0.001 surface (3000 points) is unchanged by the speed-up:
-      dipole 88.44&nbsp;D against HF 70.29&nbsp;D (ratio 1.26, 6.7&deg; apart), correlation 0.953, slope 1.19,
-      RMS 0.042&nbsp;Ha (10 December: 88.72&nbsp;D, 7.2&deg;, 0.951, 1.19). AMBER charges, fitted to HF potentials,
-      come closer: 79.80&nbsp;D, 3.2&deg;, correlation 0.972, slope 1.08. RealQM has the pattern, about 20% too strong.
-      The hybrid DFT (&omega;B97X) and fast DFT (PBE) rows, with their times, are running.</p>
+      <div id="protein-chig-prel" style="margin:8px 0 2px"><b style="color:#80d8ff">Chignolin against standard quantum
+      chemistry (16 December 2026).</b> The 19 pieces, each embedded in the AMBER charges of the rest, against four
+      references on the same 3000 points of the &rho;&nbsp;=&nbsp;0.001 surface, all on this laptop, with
+      &omega;B97X/6-31G* (hybrid DFT) as reference:
+      <table style="border-collapse:collapse;margin:6px 0;font-size:12px;color:#c8d8c8;width:100%;table-layout:fixed">
+      <colgroup><col style="width:34%"><col style="width:22%"><col style="width:14%"><col style="width:15%"><col style="width:15%"></colgroup>
+      <tr><th align="left" style="padding:2px 5px;border-bottom:1px solid #1f2f1f">Method</th><th align="left" style="padding:2px 5px;border-bottom:1px solid #1f2f1f">Time</th><th align="left" style="padding:2px 5px;border-bottom:1px solid #1f2f1f">Dipole ratio</th><th align="left" style="padding:2px 5px;border-bottom:1px solid #1f2f1f">Corr.</th><th align="left" style="padding:2px 5px;border-bottom:1px solid #1f2f1f">Slope</th></tr>
+      <tr><td style="padding:2px 5px;overflow-wrap:anywhere">&omega;B97X (hybrid DFT)</td><td style="padding:2px 5px">5.6 h</td><td style="padding:2px 5px">1</td><td style="padding:2px 5px">1</td><td style="padding:2px 5px">1</td></tr>
+      <tr><td style="padding:2px 5px;overflow-wrap:anywhere">Hartree&ndash;Fock</td><td style="padding:2px 5px">3.5 h</td><td style="padding:2px 5px">1.04</td><td style="padding:2px 5px">0.999</td><td style="padding:2px 5px">1.04</td></tr>
+      <tr><td style="padding:2px 5px;overflow-wrap:anywhere">PBE (fast DFT)</td><td style="padding:2px 5px;overflow-wrap:anywhere">5.7 h, from the HF start</td><td style="padding:2px 5px">0.70</td><td style="padding:2px 5px">0.986</td><td style="padding:2px 5px">0.72</td></tr>
+      <tr><td style="padding:2px 5px;overflow-wrap:anywhere">AMBER charges</td><td style="padding:2px 5px">&mdash;</td><td style="padding:2px 5px">1.18</td><td style="padding:2px 5px">0.972</td><td style="padding:2px 5px">1.12</td></tr>
+      <tr><td style="padding:2px 5px;overflow-wrap:anywhere"><b>RealQM pieces</b></td><td style="padding:2px 5px"><b>2.1 h</b> (GPU)</td><td style="padding:2px 5px">1.31</td><td style="padding:2px 5px">0.947</td><td style="padding:2px 5px">1.23</td></tr>
+      </table>
+      HF and &omega;B97X agree, so the reference hardly matters. RealQM has the pattern and is about 25% too strong;
+      PBE is about 30% too weak, and for this &minus;2 peptide in vacuum it leaves the extra electrons unbound
+      (self-interaction) and converged only from the HF density. The speed-up left RealQM's result unchanged
+      (10 December: 10.7 h, same numbers). Fair reading: cost comparable to whole-molecule HF and DFT on one CPU core,
+      not to HF on the same pieces (1&ndash;130 s each), at accuracy between the force field and the exact-exchange
+      references, with nothing fitted. Details in <a href="realqm_towards_proteins.pdf" style="color:#80cbc4">the
+      article</a>, section &ldquo;Against standard quantum chemistry&rdquo;.</div>
       <p style="margin:8px 0 2px"><b style="color:#80d8ff">On this laptop.</b> A piece of up to about 70 electrons
       converges in minutes; a protein or a binding pocket assembled from pieces takes hours. A whole protein of up to
       about 600 atoms fits on one mesh. The aim is 100 residues (about 1500 atoms) on a 400&sup3; mesh: within memory,
