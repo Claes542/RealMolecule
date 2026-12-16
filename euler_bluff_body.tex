@@ -1,5 +1,5 @@
 % Incompressible Euler Flow: Turbulence vs Blow-up
-% Johan Hoffman and Claes Johnson. DRAFT.
+% Claes Johnson. DRAFT.
 \documentclass[11pt]{article}
 \usepackage[margin=1.15in]{geometry}
 \usepackage{amsmath,amssymb}
@@ -11,9 +11,7 @@
 \newcommand{\eps}{\varepsilon}
 
 \title{\vspace{-2em}Incompressible Euler Flow: Turbulence vs Blow-up}
-\author{Johan Hoffman\\[0.2em]
-\small KTH Royal Institute of Technology, Stockholm
-\and Claes Johnson\\[0.2em]
+\author{Claes Johnson\\[0.2em]
 \small KTH Royal Institute of Technology, Stockholm}
 \date{\today}
 
@@ -289,6 +287,129 @@ down the scales, and the cascade terminates nowhere because nothing terminates i
 theorem then says that a dissipative weak solution \emph{cannot} have exponent above $1/3$, so the
 proved and computed halves together bound the exponent from one side without the phenomenology.
 
+\section{Weak, strong, and stable}\label{sec:wss}
+
+The solution concept of Section~\ref{sec:weak} has three ingredients, and since each is sometimes
+taken for the whole it is worth saying what each one does and what it cannot do.
+
+\paragraph{The role of weak.} A weak solution satisfies the equations on average: tested against a
+smooth function the residual vanishes, at a point it need not. This is the only form in which the
+equations stay meaningful for the flow of Section~\ref{sec:vorticity}, whose gradients are unbounded.
+It is also the form that is computed --- a Galerkin method is weak by construction, and General
+Galerkin returns a solution whose residual is small when tested against smooth functions and large
+pointwise --- and the form in which the questions come, since drag, lift and the dissipation rate
+are integrals. What weak cannot do alone is select. Weak solutions of Euler are not unique, by the
+convex-integration programme~\cite{dls,bdlis,isett}; the weak formulation gives the equations their
+meaning, not their answer.
+
+\paragraph{The role of strong.} A strong solution satisfies the equations pointwise, with the
+derivatives they contain. It has three roles, and none of them is to be the flow behind a body.
+
+The first is as a \emph{reference}. Where a smooth solution exists --- on the forward surface, in
+attachment, at early times --- it is the flow, and any acceptable concept must return it. That is
+weak--strong uniqueness: a dissipative weak solution, and even a measure-valued one, coincides with
+the strong solution for as long as the strong solution exists~\cite{bds}. It is a consistency
+condition, and a solution concept that failed it would be disqualified before any comparison with a
+fluid.
+
+The second is as a \emph{detector}. Strong norms --- the residual in $L_2$, the gradient in
+$L_\infty$ --- measure how far a flow has left smoothness. In the computations of~\cite{blowupHJ} the
+breakdown of a smooth Euler solution shows exactly there: the residual becomes large in the strong
+norm while staying small in the weak one. That is what we there called blowup, and it is turbulence:
+bounded velocity, unbounded gradient, the weak residual still small.
+
+The third is as the \emph{computable quantity in the error estimate}, and it is the one that makes
+the concept work. For an output $\psi$, the computed solution $U$ and the exact $u$, with $\varphi$
+the solution of the dual (adjoint) problem linearised about them,
+\begin{equation}\label{eq:dwr}
+\psi(u)-\psi(U) \;=\; (R(U),\varphi) \;=\; (R(U),\varphi-\pi\varphi)
+\;\le\; \sum_K \|h\,R(U)\|_K\,\|h^{-1}(\varphi-\pi\varphi)\|_K
+\;\lesssim\; \|h\,R(U)\|\;\|\grad\varphi\| .
+\end{equation}
+The first equality is the definition of the dual problem. The second is \emph{Galerkin
+orthogonality}: the residual of a Galerkin solution vanishes against the discrete test space, so the
+interpolant $\pi\varphi$ can be subtracted for nothing. That subtraction is what turns the weak
+residual, which cannot be evaluated, into the \emph{strong} residual $R(U)$ on each element,
+which can, multiplied by the mesh size and paired with the derivative of the dual. So the output
+estimate is strong and weak at once: the strong residual is computed element by element and may be
+large, as it is in turbulence, while the product $\|h R(U)\|$ is small, which is the weak residual
+being small; and $\|\grad\varphi\|$ is the stability factor of the output. In General Galerkin the
+orthogonality holds up to the stabilisation term, which is itself a weighted least-squares term in
+the strong residual and is carried in the estimate. The same weighted bound on $R(U)$, from the
+energy estimate, is what proves in Section~\ref{sec:weak} that the limit is a weak solution: one
+bound serves both the existence of the weak solution and the error in its outputs.
+
+What strong is not is the solution past separation. Potential flow is strong, unique, and unstable
+(Section~\ref{sec:dalembert}). Strong is the reference and the detector; it is not the answer to
+what happens behind the body.
+
+\paragraph{Weak--strong uniqueness is a stability statement.} The proof of weak--strong uniqueness
+is worth looking at, because it already contains the third ingredient. For a dissipative weak
+solution $v$ and a smooth solution $u$ with the same boundary conditions, the relative energy
+satisfies
+\begin{equation}\label{eq:relen}
+\frac{d}{dt}\,\frac12\|v-u\|^2 \;\le\; -\int (v-u)^{\!\top} S(u)\,(v-u)\,dx ,
+\qquad\text{so}\qquad
+\|v-u\|(t)\;\le\;\|v-u\|(0)\,\exp\Big(\int_0^t\|S(u)\|_{L_\infty}\,ds\Big),
+\end{equation}
+where $S(u)$ is the strain, the symmetric part of $\grad u$~\cite{bds}. The rotational, skew part of
+$\grad u$ drops out exactly, since $w^{\top}\Omega\,w=0$: rotation is harmless, strain amplifies. The
+exponential is a \emph{stability factor}. Uniqueness holds as long as it is finite and means
+something only while it is moderate; at a separation, where $|\grad u|$ is large, it is
+astronomical on the convective time scale, which is the instability of
+Section~\ref{sec:dalembert} seen from the side of uniqueness. Weak--strong uniqueness is therefore
+not a separate requirement from sensitivity. It is sensitivity, in the one case where a strong
+solution is available to measure it against.
+
+\paragraph{At a blowup the factor diverges.} By Beale--Kato--Majda~\cite{bkm} a smooth solution
+ceases at $T_*$ exactly when $\int_0^{T_*}\|\operatorname{curl}u\|_{L_\infty}dt=\infty$, and strain and
+vorticity are comparable in $L_\infty$ up to a logarithm. So the bound~\eqref{eq:relen} diverges at
+every Euler blowup: at its singular time each constructed singular solution is, in the worst case,
+infinitely sensitive to its data. The bound is an upper bound, and whether perturbations actually
+grow that fast is decided by the strain along the trajectory, not by the vorticity --- which makes it
+a computable question. For some constructions it is answered already: the profiles found by machine
+learning in~\cite{unstable} are unstable by construction, the data having to be tuned with extreme
+precision. For those proved stable within a symmetry class, the question that matters is the one of
+the paragraph on stability in Section~\ref{sec:blowup}: growth under perturbations that break the
+symmetry. We would propose computing it --- linearising about the constructed solution and solving
+the adjoint up to $T_*$. If the factor diverges, the singular solution is a mathematical object no
+fluid can reproduce, as potential flow is; if it stays bounded under general perturbations, it is a
+physical event, the onset of transition, and a stronger result than any so far.
+
+\paragraph{Stability only by computation.} The bound~\eqref{eq:relen} is a worst case. For a
+turbulent flow it grows exponentially with the Reynolds number, and it treats every output alike: it
+cannot tell that the drag is stable while the velocity at a point is not. The actual sensitivity of
+an output is carried by the adjoint (dual) problem, driven by the output's own data and run backwards
+in time through the turbulent field, where strain stretches the dual solution in some regions and
+compresses it in others and rotation mixes it. Most of the potential growth cancels, and no a priori
+estimate follows the signs. Solving the adjoint does. The computed stability factors for drag are
+moderate~\cite{book,drag} where the bound is exponential in the Reynolds number, and that gap is the
+content of output well-posedness.
+
+There is an asymmetry here worth recording. \emph{Instability} can be proved: one growing mode is
+enough, and the short-wave criteria of Friedlander and Vishik and of Lifschitz and
+Hameiri~\cite{fv,lh} show that a steady three-dimensional Euler flow with a hyperbolic stagnation
+point is unstable --- which is the rear of potential flow. \emph{Stability of an output} along a
+turbulent trajectory is a statement about cancellation over all perturbations, and we know of no way
+to obtain it except by computing it. The negative half of the concept, that smooth solutions are not
+what is observed, is provable; the positive half, that outputs are determined, is computational.
+
+We should be exact about the standing of the computed factor. It is itself an approximation, the
+adjoint being solved on a mesh of the same kind as the flow, so it is an estimate and not a proved
+bound. Making it rigorous would require bounding the error in the adjoint as well --- by interval
+arithmetic, for instance, of the kind now used to certify the perturbation argument in the
+constructions of Section~\ref{sec:blowup}. That is open, and it is perhaps where the two programmes
+could meet: their rigour applied to the stability factor of an output rather than to the lifespan of
+a single trajectory.
+
+\paragraph{The solution concept, stated.} A solution of the Euler equations for a given
+configuration and given outputs is a dissipative weak solution, consistent with the strong solution
+where one exists, together with the computed stability factors of the outputs. It is a pair, the
+computed flow $u_h$ and the computed adjoint $\varphi_h$, and together they give each output's value
+and its error bound. An output with a moderate factor is determined; an output with a huge factor is
+not, and no refinement will make it so. The concept therefore answers questions and can decline
+them, which is what distinguishes it from existence.
+
 \section{The constructed singular solutions}\label{sec:blowup}
 
 Against this stands a programme, now substantially successful, that constructs solutions
@@ -336,7 +457,10 @@ the claim: no forcing to object to, no low-regularity data, and a machine-checke
 as correct and our argument does not depend on whether it is --- what follows would be unaffected by
 a verification or by a retraction.
 
-It is also the cleanest illustration of both points above, which is why we give it separately.
+It is also the cleanest illustration of both points above, which is why we give it separately. Since then Alp\"oge, Buckmaster and Coiculescu~\cite{abc} have given finite-time blowup for unforced
+three-dimensional Euler from smooth \emph{periodic} data, with the velocity bounded and the
+vorticity unbounded at the origin. It lies in the same class, classical up to the singular time, and
+what follows applies to it unchanged.
 
 Its data is \emph{smooth}, and that settles the matter without appeal to any delicate theorem. Local
 well-posedness for Euler with smooth, compactly supported data gives a unique \emph{classical}
@@ -644,6 +768,19 @@ with $C^{1,1/3-}$ velocity~I: $C^\infty$ 1D limiting profiles}, arXiv:2605.15149
 \bibitem{stable} A.~Ganeshram, V.~Duruisseaux and A.~Anandkumar, \emph{Self-similar singularity of
 the Euler equations on $\mathbb{R}^3$}, arXiv:2609.10867 (2026); and \emph{Stability framework for
 the singularity of the Euler equations on $\mathbb{R}^3$}, arXiv:2609.10860 (2026).
+
+\bibitem{bds} Y.~Brenier, C.~De~Lellis and L.~Sz\'ekelyhidi~Jr., \emph{Weak-strong uniqueness for
+measure-valued solutions}, Comm.\ Math.\ Phys.\ \textbf{305} (2011) 351--361.
+
+\bibitem{fv} S.~Friedlander and M.~M.~Vishik, \emph{Instability criteria for the flow of an inviscid
+incompressible fluid}, Phys.\ Rev.\ Lett.\ \textbf{66} (1991) 2204--2206.
+
+\bibitem{lh} A.~Lifschitz and E.~Hameiri, \emph{Local stability conditions in fluid dynamics}, Phys.\
+Fluids A \textbf{3} (1991) 2644--2651.
+
+\bibitem{unstable} Y.~Wang et al., \emph{Discovery of unstable singularities}, arXiv:2509.14185 (2025).
+
+\bibitem{abc} L.~Alp\"oge, T.~Buckmaster and G.~Coiculescu, arXiv:2611.26772 (19 November 2026).
 
 \end{thebibliography}
 

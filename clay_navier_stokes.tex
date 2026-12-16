@@ -321,6 +321,96 @@ and \eqref{eq:apost} is what meets it: the claim is not that a particular simula
 turbulent, but that the output of the computation comes with a bound which can be evaluated, and
 which is small.
 
+\section{Weak, strong and stable}\label{sec:wss}
+
+The solution concept of the preceding sections has three ingredients, and since each is sometimes
+taken for the whole it is worth stating what each one does and what it cannot do. The same analysis
+for the inviscid case, where it bears on the constructed Euler singularities, is given
+in~\cite{eulerbluff}.
+
+\paragraph{The role of weak.} A weak solution satisfies the equations on average: tested against a
+smooth function the residual vanishes, at a point it need not. It is the only form that stays
+meaningful for a turbulent flow, whose gradients grow like $\nu^{-1/2}$; it is the form that is
+computed, a Galerkin method being weak by construction; and it is the form in which the questions
+come, since drag, lift and the outputs~\eqref{eq:output} are integrals. What weak cannot do alone is
+select. Leray's weak solutions are not known to be unique, and for Euler weak solutions are known
+\emph{not} to be~\cite{dls,bdlis,isett}. The weak formulation gives the equations their meaning, not
+their answer.
+
+\paragraph{The role of strong.} A strong solution satisfies the equations pointwise. It has three
+roles, and none of them is to be the turbulent flow.
+
+The first is as a \emph{reference}. Where a smooth solution exists --- at low Reynolds number, at
+early times, in attached flow --- it is the flow, and any acceptable concept must return it. That is
+weak--strong uniqueness, which goes back to Leray~\cite{leray}: a weak solution satisfying the energy
+inequality coincides with the strong solution as long as the strong solution exists. It is a
+consistency condition.
+
+The second is as a \emph{detector}. Strong norms --- the residual in $L_2$, the gradient in
+$L_\infty$ --- measure how far a flow has left smoothness. A turbulent computed solution has a
+residual small in the weak norm and large in the strong one (Section~\ref{sec:posssol}); the strong
+norm is what registers the turbulence~\cite{blowupHJ}.
+
+The third is as the \emph{computable quantity in the output error estimate}, and it is the one that
+makes the concept work. With $U$ the computed solution, $\varphi$ the dual solution of
+\eqref{eq:dualrep}, and $\pi\varphi$ its interpolant on the mesh,
+\begin{equation}\label{eq:galorth}
+M(u)-M(U) \;=\; (R(U),\varphi) \;=\; (R(U),\varphi-\pi\varphi)
+\;\le\; \sum_K \|h\,R(U)\|_K\,\|h^{-1}(\varphi-\pi\varphi)\|_K
+\;\lesssim\; \|h\,R(U)\|\;\|\grad\varphi\| .
+\end{equation}
+The second equality is \emph{Galerkin orthogonality}: the residual of a Galerkin solution vanishes
+against the discrete test space, so the interpolant can be subtracted for nothing. That step turns
+the weak residual, which cannot be evaluated, into the \emph{strong} residual on each element, which
+can, multiplied by the mesh size and paired with the derivative of the dual. The estimate is
+therefore strong and weak at once: the strong residual may be large, as it is in turbulence, while
+$\|hR(U)\|$ is small, which is the weak residual being small; and $\|\grad\varphi\|$ is the stability
+factor $S$ of \eqref{eq:apost}. In a stabilised method orthogonality holds up to the stabilisation
+term, which is a weighted least-squares term in the strong residual and is carried in the estimate.
+The same weighted bound on the strong residual, from the energy estimate, is what shows that the
+limit of the computed solutions is a weak solution. One bound serves both the existence of the weak
+solution and the error in its outputs.
+
+\paragraph{Weak--strong uniqueness is a stability statement.} The proof of weak--strong uniqueness
+already contains the third ingredient. For a weak solution $v$ with the energy inequality and a
+strong solution $u$ with the same data,
+\begin{equation}\label{eq:relen}
+\frac{d}{dt}\,\frac12\|v-u\|^2 + \nu\|\grad(v-u)\|^2 \;\le\; -\int (v-u)^{\!\top} S(u)\,(v-u)\,dx ,
+\qquad
+\|v-u\|(t)\;\le\;\|v-u\|(0)\,\exp\Big(\int_0^t\|S(u)\|_{L_\infty}ds\Big),
+\end{equation}
+with $S(u)$ the strain, the symmetric part of $\grad u$; the rotational, skew part drops out
+exactly. The exponential is a stability factor. Uniqueness holds while it is finite and means
+something only while it is moderate; for a turbulent flow it is exponential in the Reynolds number.
+Weak--strong uniqueness is therefore not a requirement separate from sensitivity. It is sensitivity,
+in the one case where a strong solution is available to measure it against. And by the
+Beale--Kato--Majda criterion~\cite{bkm}, which holds for Navier--Stokes as for Euler, a smooth
+solution ceases at $T_*$ only if $\int_0^{T_*}\|\operatorname{curl}u\|_{L_\infty}dt=\infty$; strain
+and vorticity being comparable up to a logarithm, the factor in~\eqref{eq:relen} diverges at
+\emph{every} blowup. A singular solution is, at its singular time, infinitely sensitive to its data
+in the worst case. We return to this in Section~\ref{sec:unforced}.
+
+\paragraph{Stability only by computation.} The bound~\eqref{eq:relen} is a worst case, and it treats
+every output alike: it cannot tell that the drag is stable while the velocity at a point is not. The
+actual sensitivity of an output is carried by the dual solution, and it is moderate for mean-value
+outputs for the reason given in Section~3: along a turbulent trajectory the growth the dual
+accumulates over one interval is largely undone over the next. No a priori estimate follows those
+signs; solving the dual does. There is an asymmetry here. \emph{Instability} can be proved: one
+growing mode is enough, and steady flows with a hyperbolic stagnation point --- the rear of potential
+flow past a body --- are unstable by the short-wave criteria of Friedlander and Vishik and of
+Lifschitz and Hameiri~\cite{fv,lh}, which is the instability behind the resolution of d'Alembert's
+paradox~\cite{dalembert}. \emph{Stability of an output} along a turbulent trajectory is a statement
+about cancellation over all perturbations, and we know of no way to obtain it except by computing it.
+The computed factor is itself an approximation, the dual being solved on a mesh, so it is an estimate
+and not a proved bound; making it rigorous would require bounding the error in the dual as well, for
+instance by interval arithmetic. That is open.
+
+\paragraph{The solution concept, stated.} A solution for given data and given outputs is a weak
+solution, consistent with the strong solution where one exists, together with the computed stability
+factors of the outputs. It is a pair, the computed flow and the computed dual, and together they give
+each output's value and its error bound. An output with a moderate factor is determined; an output
+with a huge factor is not, and no refinement will make it so.
+
 \section{Test of the OpenAI solution against the reformulation}\label{sec:ai}
 
 On 8 September 2026 OpenAI announced a solution of the Clay problem in the form of a proof that a
@@ -448,6 +538,56 @@ Set this beside the flow the problem is advertised as being about. Turbulence at
 vanishing like $\nu^{1/3}$, which is the opposite behaviour, or else forcing diverging like
 $\nu^{-1}$, which is not a fluid at all.
 
+
+\section{The unforced claims of November 2026}\label{sec:unforced}
+
+The argument of Sections~\ref{sec:ai} and~\ref{app:nu}, and of the conclusion, is about a
+\emph{forced} construction. Two later announcements are not forced, and they must be met on
+different ground.
+
+On 19 November 2026 Alp\"oge, Buckmaster and Coiculescu~\cite{abc} gave finite-time blowup for the
+\emph{unforced} three-dimensional Euler equations from smooth periodic data: the velocity stays
+bounded and the vorticity becomes unbounded at one point. On 20 November Alp\"oge and
+Buckmaster~\cite{ab} posted a proof of finite-time blowup for the unforced Navier--Stokes equations,
+described by the authors as heavily assisted by language models, with a formalisation in Lean; the
+interval-arithmetic certificate on which the perturbation argument rests lies outside the
+formalisation and had not been released, and as of early December no independent verification had
+been reported. We take no position on its correctness. What matters here is what follows if it is
+correct.
+
+\paragraph{What no longer applies.} If correct, the result is not (C) but the negation of (A), or of
+(B) in the periodic setting: a fluid doing it to itself, with no force to point at. The argument that
+``(C) is not $\neg$(A), and the gap is the force'' does not reach it, and we do not claim that it
+does.
+
+\paragraph{What still applies.} Three things, and none of them depends on the force.
+
+\emph{The rescaling.} Without a force, \eqref{eq:rescale} maps a solution at viscosity one to a
+solution at viscosity $\nu$ with data $a\,v_0(bx)$, $a=\nu b$, and the Reynolds number of the data,
+amplitude times length over viscosity, is unchanged, since $a\,b^{-1}/\nu=1$: every member of the family has the Reynolds number
+$\mathrm{Re}_0$ of the unit-viscosity datum. So an
+unforced blowup is a statement at one Reynolds number, that of its datum, and the family over all
+$\nu>0$ is again one result. The physical question --- what happens to a \emph{given} datum as the
+viscosity falls --- is a different question, and the construction does not address it. For the flows
+the problem is advertised as being about, what happens is turbulence: bounded velocity, gradients
+growing like $\nu^{-1/2}$, dissipation that does not vanish.
+
+\emph{The outputs.} A singularity at one point at one instant changes no mean-value output. The drag
+on a body and the dissipation rate of a wake are integrals, and a single point of unbounded vorticity
+contributes nothing to them that a mesh could detect or an experiment measure. The singular solution
+and the reformulated problem of Section~\ref{sec:possform} do not meet: the first concerns pointwise
+values, which the second does not ask about because they are not determined.
+
+\emph{The stability.} By Section~\ref{sec:wss} the worst-case stability factor diverges at every
+blowup. Whether perturbations actually grow that fast along the constructed solution is decided by
+the strain, not the vorticity, and it is computable: linearise about the constructed solution and
+solve the dual problem up to the singular time. If the factor diverges under general perturbations,
+the singular solution is a mathematical object which no fluid, whose data are never exact, can
+reproduce --- the status of potential flow in d'Alembert's paradox~\cite{dalembert}. If it stays
+bounded, the singularity is a physical event, and a stronger result than the theorem states. Either
+answer would be informative, and neither is part of the claim as announced. We propose it as the
+test an unforced construction should be asked to pass, alongside the reporting of its constants as
+functions of $\nu$ proposed in Section~\ref{app:nu}.
 
 \section{Cases of computed solutions, with assessment of uniqueness}
 
@@ -840,7 +980,9 @@ $\neg$(A), and the gap between them is exactly the force. A proof of (C) exhibit
 be done \emph{to} a fluid; (A) asks whether a fluid does it to itself. The announced
 solution~\cite{openai} is a proof of the first kind, and its force is not a mechanism but a residual
 solved backwards (Section~\ref{sec:ai}). \emph{Even if it is formally correct, it does not settle} (A).
-The question everyone means by the Navier--Stokes problem is where it was on 7 September 2026.
+The question everyone means by the Navier--Stokes problem is where it was on 7 September 2026. An \emph{unforced} construction, as announced on 20 November~\cite{ab}, would be a different matter,
+and Section~\ref{sec:unforced} states what of the above it leaves standing: one Reynolds number, no
+effect on any output, and a stability factor that diverges at the singular time.
 
 And it does not settle anything about fluids either, for the reason of
 Section~\ref{app:nu}: held to an admissible forcing class the singular point solution vanishes as
@@ -971,6 +1113,26 @@ limites non lin\'eaires}, Dunod, Paris, 1969.
 
 \bibitem{blog} C.~Johnson, posts under the label \emph{clay problem},
 \url{https://claesjohnson.blogspot.com/search/label/clay\%20problem}.
+\bibitem{abc} L.~Alp\"oge, T.~Buckmaster and G.~Coiculescu, arXiv:2611.26772 (19 November 2026).
+
+\bibitem{ab} L.~Alp\"oge and T.~Buckmaster, \emph{Finite-time blow-up for the Navier--Stokes
+equations}, preprint, 20 November 2026; \url{https://github.com/tristanbuckmaster/navier-stokes}.
+
+\bibitem{bkm} J.~T.~Beale, T.~Kato and A.~Majda, \emph{Remarks on the breakdown of smooth solutions
+for the 3-D Euler equations}, Comm.\ Math.\ Phys.\ \textbf{94} (1984) 61--66.
+
+\bibitem{fv} S.~Friedlander and M.~M.~Vishik, \emph{Instability criteria for the flow of an inviscid
+incompressible fluid}, Phys.\ Rev.\ Lett.\ \textbf{66} (1991) 2204--2206.
+
+\bibitem{lh} A.~Lifschitz and E.~Hameiri, \emph{Local stability conditions in fluid dynamics}, Phys.\
+Fluids A \textbf{3} (1991) 2644--2651.
+
+\bibitem{blowupHJ} J.~Hoffman and C.~Johnson, \emph{Blowup of incompressible Euler solutions},
+BIT Numer.\ Math.\ \textbf{48} (2008) 285--307.
+
+\bibitem{eulerbluff} C.~Johnson, \emph{Incompressible Euler Flow: Turbulence vs Blow-up}, preprint,
+December 2026.
+
 \end{thebibliography}
 
 \end{document}

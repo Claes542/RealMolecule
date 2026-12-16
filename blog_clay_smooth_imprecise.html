@@ -1,0 +1,52 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Smooth or Not Smooth? The Clay Navier–Stokes Problem Cannot Tell</title>
+<script>window.MathJax={tex:{inlineMath:[['$','$']],displayMath:[['$$','$$']]}};</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-chtml.js"></script>
+<style>body{max-width:720px;margin:40px auto;font-family:Georgia,serif;font-size:15px;line-height:1.5;color:#222;padding:0 16px}h1{font-size:23px}h2{font-size:18px;margin-top:1.6em}</style>
+</head><body><h1>Smooth or Not Smooth? The Clay Navier–Stokes Problem Cannot Tell</h1>
+<p>The Clay Navier–Stokes Problem asks whether solutions of the incompressible Navier–Stokes equations stay smooth for all time, or break down. It is posed as a sharp alternative: smooth (A, B) or not smooth (C, D). This post makes one point: <strong>the formulation lacks the precision needed to tell the two apart.</strong> It gives no quantitative meaning to "smooth", so there is no possibility to distinguish a smooth solution from a non-smooth one by any finite means: not by computation, not by observation, not by any bound one could check.</p>
+<h2>What "smooth" means in the official formulation</h2>
+<p>Fefferman's statement requires initial data $u^0$ that are $C^\infty$ and divergence free, decaying with all derivatives,</p>
+<p>$$|\partial_x^\alpha u^0(x)| \le C_{\alpha K}(1+|x|)^{-K} \quad \text{for all } \alpha, K,$$</p>
+<p>and calls a solution <em>physically reasonable</em> if</p>
+<p>$$p,\,u \in C^\infty(\mathbb{R}^3\times[0,\infty)), \qquad \int_{\mathbb{R}^3}|u(x,t)|^2\,dx < C \ \text{ for all } t\ge 0 .$$</p>
+<p>That is all. Smooth means: every derivative finite, at every point, at every time.</p>
+<p><strong>No constant has a size.</strong> The data constants $C_{\alpha K}$ are any finite numbers. The energy bound $C$ is any finite number. Nothing bounds $\|\nabla u\|_\infty$, or any other derivative, in terms of the data, the viscosity $\nu$ or time. Nothing is uniform as $\nu\to 0$. A velocity gradient of $10^{100}$ is smooth. So is $10^{10^{100}}$.</p>
+<h2>Smooth and non-smooth cannot be distinguished</h2>
+<p>Consider two outcomes:</p>
+<ol>
+<li>a solution whose gradient grows to $10^{100}$ and then decays: <strong>smooth</strong>, case (A);</li>
+<li>a solution whose gradient grows without bound in finite time: <strong>not smooth</strong>, case (C).</li>
+</ol>
+<p>No computation can separate them. Resolving a gradient of $10^{100}$ needs a mesh of size about $10^{-100}$ times the flow scale. No experiment can separate them either: the continuum description of a fluid fails at the molecular scale, around $10^{-9}$ m, more than ninety orders of magnitude before that. Both outcomes produce the same flow at every scale that can be computed or measured. The Clay formulation puts them on opposite sides of a million-dollar line.</p>
+<p>A turbulent flow makes the same point from the other side. At high Reynolds number the velocity gradients are of size $(\epsilon/\nu)^{1/2}$, where $\epsilon$ is the dissipation rate, and the dissipation scale lies far below any computational mesh. On every mesh that can be used, the strong residual of the equations is large: the flow is non-smooth in every practical sense. Yet for $\nu>0$ it may well be $C^\infty$, and then it is "smooth" in the Clay sense. The definition cannot tell a laminar flow from a fully turbulent one.</p>
+<p>A dichotomy whose two sides cannot be told apart by any finite test is not a precise question, about fluid flow or about anything else. It asks whether certain numbers are finite, while leaving their size completely open: analysis without numbers.</p>
+<h2>The "reasonable leeway" is given on the wrong axis</h2>
+<p>Fefferman writes that, to give reasonable leeway to solvers while retaining the heart of the problem, a proof of any one of four statements is accepted. The leeway is in the <strong>domain</strong> ($\mathbb{R}^3$ or the periodic torus) and the <strong>forcing</strong> (allowed in the breakdown cases). There is no leeway in the <strong>notion of solution</strong>. All four statements are about $C^\infty$ solutions, with every constant left free.</p>
+<p>That is where precision is missing. A precise formulation would attach sizes to the constants: bounds on derivatives in terms of the data, $\nu$ and $t$, uniform as $\nu\to 0$. Or it would ask about the quantities that can actually be computed and measured.</p>
+<h2>Smooth with constants</h2>
+<p>$C^\infty$ can be given a quantitative meaning by stating the size of the constants. For example: a velocity $u$ is <em>smooth on scale $h$ to tolerance $\delta$</em> if</p>
+<p>$$h\,\|\nabla u\|_\infty \le \delta, \qquad h^2\,\|\nabla^2 u\|_\infty \le \delta ,$$</p>
+<p>with $h$ and $\delta$ given numbers, set by the data, the viscosity and the purpose. This is a statement that can be checked, on a computer or in a laboratory, and smooth and non-smooth become distinguishable: a gradient of $10^{100}$ is non-smooth on every scale that will ever be resolved. The question "does the solution stay smooth?" then has a meaning: does it stay smooth on scale $h$ to tolerance $\delta$, and for how long? For a turbulent flow the honest answer is no, below the scale of the computation, and this is exactly what the strong residual measures.</p>
+<h2>What a precise formulation looks like</h2>
+<p>In <em>Computational Turbulent Incompressible Flow</em> (2007), Johan Hoffman and I gave a quantitative notion of solution. The residual of an approximate solution $\hat u$ is measured in two norms:</p>
+<ul>
+<li><strong>weak:</strong> $\|R(\hat u)\|_{-1}$, the residual tested against smooth functions;</li>
+<li><strong>strong:</strong> $\|R(\hat u)\|_{0}$, the residual point by point.</li>
+</ul>
+<p>An <em>ε-weak solution</em> has a small weak residual, $\|R(\hat u)\|_{-1}\le\epsilon$.</p>
+<ul>
+<li>If the strong residual is also small, the solution is <strong>smooth</strong>.</li>
+<li>If the strong residual is large and grows as the mesh is refined, the solution is <strong>turbulent</strong>: it satisfies the equations in mean but not point by point.</li>
+</ul>
+<p>This is a distinction between smooth and non-smooth that <strong>can be made</strong>, by computing the two residuals.</p>
+<p>What is well posed is then not the solution point by point, but <strong>mean-value outputs</strong> $M(u)=\int u\cdot\psi\,dx\,dt$, such as drag and lift. Through a dual (adjoint) problem,</p>
+<p>$$|M(u)-M(w)| \le S(\psi)\,(\epsilon_u+\epsilon_w),$$</p>
+<p>where the stability factor $S(\psi)$ is a computable number. Here every quantity has a size, and every claim can be checked.</p>
+<h2>Conclusion</h2>
+<p>The Clay Navier–Stokes Problem asks smooth or not smooth, but defines smooth without a single quantitative constant. As a result:</p>
+<ul>
+<li>a smooth solution and a non-smooth one cannot be distinguished by any finite computation or observation;</li>
+<li>a turbulent flow, non-smooth in every practical sense, counts as smooth;</li>
+<li>the "reasonable leeway" is offered in the domain and the forcing, never in the one place where precision is missing.</li>
+</ul>
+<p>What, then, is the meaning of $C^\infty$ without any quantification of its constants? A statement that all derivatives are finite, with no bound on how large they may be, can be neither confirmed nor refuted by any finite computation, and a proof of either alternative would deliver no number that could be checked. Smooth without constants is a word without a measure. It can be given a meaning, and the step is simple: include the size of the constants. Without that step the Clay formulation asks a question whose two answers cannot be told apart, and it leaves untouched the open questions of fluid mechanics: turbulence, dissipation as $\nu\to 0$, and which outputs can be predicted.</p></body></html>
