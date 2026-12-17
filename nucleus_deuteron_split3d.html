@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html><body style="margin:0;background:#000">
+<script>
+// 2SPLIT DEUTERON in 3D (2026-12-17): p | e | p on the x axis, every particle a cloud, NO point charges
+// (explicit USER_Z_NUC=[0,0,0], meaningful after the 2026-12-17 molecule_nucleus.js fix). Electron relaxes (mass ?me=,
+// default 1), protons mass 1, free walls (no locks), hom-Neumann, curvReg 0. From nucleus_deuteron_continuity.html.
+// Mirror of correlated H- / Ps-: exact equal-mass E = -0.2620 (Ps-), threshold p + 'neutron' (Ps-like) -0.25.
+// ?d= proton seed distance (default 1.5), ?scr= box (default 12), ?n= grid (default 200).
+(function() {
+  var Q = new URLSearchParams(location.search);
+  var ME = parseFloat(Q.get('me') || '1'), d = parseFloat(Q.get('d') || '1.5');
+  var scr = parseFloat(Q.get('scr') || '12'), gridN = parseInt(Q.get('n') || '200'), N2 = gridN / 2, h = scr / gridN;
+  var atoms = [
+    { i: N2, j: N2, k: N2, Z: 1, el: 'e' },
+    { i: Math.round(N2 - d / h), j: N2, k: N2, Z: 1, el: 'P' },
+    { i: Math.round(N2 + d / h), j: N2, k: N2, Z: 1, el: 'P' } ];
+  var NP = parseInt(Q.get('np') || '2');   // ?np=1: the 'neutron' e|p reference (proton seed at +d), same box and rules
+  if (NP === 1) atoms.splice(1, 1);
+  window.USER_NUCLEUS_MODE = true; window.USER_NN = gridN; window.USER_ATOMS = atoms; window.USER_SCREEN = scr;
+  window.USER_STEPS = 10000000; window.USER_DYNAMICS = false;
+  window.USER_Z = atoms.map(function(){return 1;}); window.USER_Z_NUC = atoms.map(function(){return 0;}); window.USER_RC = atoms.map(function(){return 0;});
+  window.USER_MASS = atoms.map(function(a){return a.el === 'e' ? ME : 1;}); window.USER_CHARGE = atoms.map(function(a){return a.el === 'e' ? -1 : 1;});
+  window.USER_DV = parseFloat(Q.get('dv') || String(0.12 * Math.min(ME, 1)));
+  window.USER_DIRICHLET_EP = false; window.USER_CURV_REG = 0.0;
+  window.INIT_ZEFF = 1; window.CONVERGENCE_THRESHOLD = 1e-9;
+})();
+function axis() {   // density and label along +x through the centre (slice slot 0 density, slot 1 label)
+  var sd = window._sliceData, S = window._sliceS; if (!sd || !S) return null;
+  var N2 = Math.floor(S / 2), SS2 = S * S, out = [], prof = [];
+  var lab = function (i) { return Math.round(sd[SS2 + i * S + N2]) % 1000; }, den = function (i) { return sd[i * S + N2]; };
+  var prev = lab(N2);
+  for (var i = N2 + 1; i < S; i++) { var l = lab(i); if (l !== prev) { out.push('x' + ((i - N2) * window.USER_SCREEN / S).toFixed(2) + ':' + prev + '>' + l + ' in1=' + den(i - 1).toExponential(3) + ' out1=' + den(i).toExponential(3)); prev = l; } }
+  for (var i = N2; i < S; i += Math.max(1, Math.round(S / 40))) prof.push(den(i).toExponential(2));
+  return 'seams=' + out.join(' | ') + ' prof=' + prof.join(',');
+}
+var s = document.createElement('script'); s.src = 'molecule_nucleus.js?t=' + Date.now();
+s.onload = function () { var p = document.createElement('script'); p.src = 'https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js'; document.body.appendChild(p); };
+document.body.appendChild(s);
+setInterval(function () {
+  var a = axis(); if (!a) return;
+  var t = ''; try { t = ' T=' + E_T.toFixed(5) + ' VeK=' + E_eK.toFixed(5) + ' Vee=' + E_ee.toFixed(5) + ' VKK=' + E_KK.toFixed(5); } catch (e) {}
+  console.log('SPLIT E=' + Number(window._prevE).toFixed(6) + t + ' ' + a);
+}, 30000);
+</script>
+</body></html>

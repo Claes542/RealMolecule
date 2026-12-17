@@ -53,6 +53,10 @@ const _atoms = window.USER_ATOMS || [
 while (_atoms.length < MAX_ATOMS) _atoms.push({ i: N2, j: N2, Z: 0, el: '' });
 const atomLabels = _atoms.map(a => a.el);
 // Build unique nucleus list for V_KK (electrons on same nucleus share position)
+// 2026-12-17 FIX: in NUCLEUS_MODE an EXPLICIT window.USER_Z_NUC means exactly that point charge, 0 = none. Before, Z_nuc=0
+// fell back to Z (the particle count), so every cloud was attracted to +1 point charges at all seeds (K, no charge factor)
+// and V_KK added +1*+1 repulsion between seeds. Pages that omit USER_Z_NUC keep the old behaviour.
+const NUC_ZN_EXPLICIT = NUCLEUS_MODE && Array.isArray(window.USER_Z_NUC);
 // Z_eff = valence charge (core electrons screen full nuclear charge)
 const _nucMap = new Map(); // key "i,j,k" -> { idx, Z_eff, elecIndices }
 for (let e = 0; e < _atoms.length; e++) {
@@ -63,8 +67,8 @@ for (let e = 0; e < _atoms.length; e++) {
   const k = a.k !== undefined ? a.k : N2;
   const key = a.i + "," + a.j + "," + k;
   // Z_eff for nuclear repulsion uses Z_nuc (screened by core electrons in r_c)
-  if (_nucMap.has(key)) { _nucMap.get(key).Z_eff += zNucVal || zEl; _nucMap.get(key).elecIndices.push(e); }
-  else _nucMap.set(key, { idx: _nucMap.size, Z_eff: zNucVal || zEl, elecIndices: [e] });
+  if (_nucMap.has(key)) { _nucMap.get(key).Z_eff += NUC_ZN_EXPLICIT ? zNucVal : (zNucVal || zEl); _nucMap.get(key).elecIndices.push(e); }
+  else _nucMap.set(key, { idx: _nucMap.size, Z_eff: NUC_ZN_EXPLICIT ? zNucVal : (zNucVal || zEl), elecIndices: [e] });
 }
 const uniqueNuclei = [..._nucMap.values()]; // [{idx, Z_eff, elecIndices}, ...]
 // Map electron index -> unique nucleus index
@@ -305,6 +309,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   // Full nuclear potential (all nuclei) minus other-electron repulsion (no self-repulsion)
   // ITP: kinetic + potential. PotherBuf has charge-weighted potential in NUCLEUS_MODE.
   let hd = p.half_d / atoms[myL].mass;
+  ${window.USER_FLAT_E ? 'if (atoms[myL].charge < 0.0) { Uo[id] = Ui[u32(atoms[myL].posI) * p.S2 + u32(atoms[myL].posJ) * p.S + u32(atoms[myL].posK)]; return; }   // 2026-12-17 USER_FLAT_E: electron = its CENTRE value on its CURRENT domain (stays flat as a free boundary moves; FREEZE kept stale values in cells taken over)' : ''}
   ${window.USER_FREEZE_ECORE ? 'if (atoms[myL].charge < 0.0) { Uo[id] = uc; return; }   // freeze: electron held rigid (constant-density sphere, mass-irrelevant)' : ''}
   ${window.USER_IMPLICIT_E
     ? 'Uo[id] = (uc * (1.0 + p.dt * (K[id] - 2.0 * Pi[id])) + hd * (lap + 6.0 * uc)) / (1.0 + 6.0 * hd);   // semi-implicit (implicit-kinetic backward-Euler Jacobi sweep): unconditionally stable, same fixed point as explicit'
@@ -393,6 +398,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let lap = u_ip + u_im + u_jp + u_jm + u_kp + u_km - 6.0 * uc;
 
   let hd = p.half_d / atoms[myL].mass;
+  ${window.USER_FLAT_E ? 'if (atoms[myL].charge < 0.0) { Uo[id] = Ui[u32(atoms[myL].posI) * p.S2 + u32(atoms[myL].posJ) * p.S + u32(atoms[myL].posK)]; return; }   // 2026-12-17 USER_FLAT_E: electron = its CENTRE value on its CURRENT domain (stays flat as a free boundary moves; FREEZE kept stale values in cells taken over)' : ''}
   ${window.USER_FREEZE_ECORE ? 'if (atoms[myL].charge < 0.0) { Uo[id] = uc; return; }   // freeze: electron held rigid (constant-density sphere)' : ''}
   let itpStep = uc + hd * lap + p.dt * (K[id] - 2.0 * Pi[id]) * uc;
 
@@ -697,9 +703,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let i = (cell / (NM * NM)) + 1u;
   let id = i * p.S2 + j * p.S + k;
   let myLabel = label[id];
-  if (myLabel == dom.idx) { return; }
-  let ci = atoms[myLabel].charge;
-  let cj = atoms[dom.idx].charge;
+  // 2026-12-17 FIX (code review): Pm is the potential of domain dom.idx's WHOLE density (int u^2 = Z particles), so the
+  // per-particle weight is the SIGN product; c_i*c_j double-counted |charge|>1 clouds (alpha -2 core: core-p -4<1/r>, not -2).
+  // Own domain: each of its Z particles feels the other Z-1 -> (Z-1)/Z of its own potential (2hom pair: one J[phi^2] in E);
+  // before, the own domain got nothing (no intra-pair repulsion). Z=1 domains: unchanged (factor 0).
+  if (myLabel == dom.idx) {
+    let Zs = atoms[myLabel].Z;
+    if (Zs > 1.0) { Pother[id] += ((Zs - 1.0) / Zs) * Pm[id]; }
+    return;
+  }
+  let ci = sign(atoms[myLabel].charge);
+  let cj = sign(atoms[dom.idx].charge);
   Pother[id] += ci * cj * Pm[id];
 }
 `;
@@ -738,6 +752,39 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 }
 `;
 
+// 2026-12-17: NUCLEUS_MODE Poisson boundary. The per-domain Jacobi solve never writes the box faces (they stayed 0 =
+// grounded box, offset ~ +Q_i Q_j / R_eff in E). Set the faces to the MONOPOLE of the domain's own density about the box
+// centre: P = 0.5 * Z_m / r (convention Lap P = -2 pi rho, int u^2 = Z_m). Exact for compact centred charge; dipole error
+// for off-centre domains; no help where a cloud reaches the faces. window.USER_POISSON_BC = 'zero' restores the old box.
+const poissonBoundaryWGSL = `
+${paramStructWGSL}
+${atomStructWGSL}
+struct DomIdx { idx: u32, _p0: u32, _p1: u32, _p2: u32 }
+@group(0) @binding(0) var<uniform> p: P;
+@group(0) @binding(1) var<storage, read_write> Pb: array<f32>;
+@group(0) @binding(2) var<uniform> dom: DomIdx;
+@group(0) @binding(3) var<storage, read> atoms: array<Atom>;
+${cellIdxWGSL}
+@compute @workgroup_size(256)
+fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+  let S = p.S; let F = S * S;
+  let cell = cellIdx(gid);
+  if (cell >= 6u * F) { return; }
+  let f = cell / F; let r = cell % F; let a = r / S; let b = r % S;
+  var i: u32 = a; var j: u32 = b; var k: u32 = 0u;
+  if (f == 0u) { i = 0u; j = a; k = b; }
+  else if (f == 1u) { i = p.NN; j = a; k = b; }
+  else if (f == 2u) { i = a; j = 0u; k = b; }
+  else if (f == 3u) { i = a; j = p.NN; k = b; }
+  else if (f == 4u) { i = a; j = b; k = 0u; }
+  else { i = a; j = b; k = p.NN; }
+  let c = f32(p.N2);
+  let dx = (f32(i) - c) * p.h; let dy = (f32(j) - c) * p.h; let dz = (f32(k) - c) * p.h;
+  let rr = max(sqrt(dx * dx + dy * dy + dz * dz), 1e-6);
+  Pb[i * p.S2 + j * p.S + k] = 0.5 * atoms[dom.idx].Z / rr;
+}
+`;
+
 // Jacobi smoother for single-field Poisson: Lap(P) = -2*pi*rho
 const jacobiSmoothWGSL = `
 ${paramStructWGSL}
@@ -763,7 +810,8 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
               + Pin[id + p.S]  + Pin[id - p.S]
               + Pin[id + 1u]   + Pin[id - 1u];
   let rhs = p.h2 * p.TWO_PI * rhoTotal[id];
-  Pout[id] = 0.3333 * Pc + (sum_nbr + rhs) / 9.0;
+  // 2026-12-17: was 0.3333 * Pc -> fixed point -lap P + 3e-4 P/h^2 = 2 pi rho (SCREENED, length 5.8 bohr at h0.1); same fix as molecule.js 2026-12-07
+  Pout[id] = (1.0 / 3.0) * Pc + (sum_nbr + rhs) / 9.0;
 }
 `;
 
@@ -1417,7 +1465,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let soft_k = p.h2;  // Coulomb softening: r=sqrt(r²+h²) matching original
   for (var n: u32 = 0u; n < ${NELEC}u; n++) {
     let Za = atoms[n].Z;
-    let Zn = select(Za, atoms[n].Z_nuc, atoms[n].Z_nuc > 0.0);
+    let Zn = ${NUC_ZN_EXPLICIT ? 'atoms[n].Z_nuc' : 'select(Za, atoms[n].Z_nuc, atoms[n].Z_nuc > 0.0)'};
     if (Za <= 0.0 && Zn <= 0.0) { continue; }
     let di = (f32(i) - f32(atoms[n].posI)) * p.h;
     let dj = (f32(j) - f32(atoms[n].posJ)) * p.h;
@@ -1467,7 +1515,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   for (var n: u32 = range.start; n < end; n++) {
     let Za = atoms[n].Z;
-    let Zn = select(Za, atoms[n].Z_nuc, atoms[n].Z_nuc > 0.0); // nuclear charge (defaults to Z)
+    let Zn = ${NUC_ZN_EXPLICIT ? 'atoms[n].Z_nuc' : 'select(Za, atoms[n].Z_nuc, atoms[n].Z_nuc > 0.0)'}; // nuclear charge (defaults to Z)
     if (Za <= 0.0 && Zn <= 0.0) { continue; }
     let dx = xi - f32(atoms[n].posI) * p.h;
     let dy = yj - f32(atoms[n].posJ) * p.h;
@@ -1494,7 +1542,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let rj=sqrt(jdx*jdx+jdy*jdy+jdz*jdz)*p.h; let Rb=${Number(window.USER_JELLIUM_R).toFixed(4)}; let Qb=${Number(window.USER_JELLIUM_Q||2).toFixed(4)};
     let vin = (3.0*Qb/(2.0*Rb)) - (Qb/(2.0*Rb*Rb*Rb))*rj*rj; let vout = Qb/max(rj,1e-4);
     K[id] = K[id] + select(vout, vin, rj < Rb); }` : ''}
-  ${NUCLEUS_MODE ? '// skip Voronoi bestU — shell split sets it below' : 'bestU[id] = bU;'}
+  ${NUCLEUS_MODE && (window.USER_SHELL_ZONES || (window.USER_SHELL_RADIUS && window.USER_SHELL_INNER && window.USER_SHELL_OUTER)) ? '// skip Voronoi bestU — shell split sets it below' : 'bestU[id] = bU;   // 2026-12-17: also in nucleus mode WITHOUT shells (Voronoi seeds), else U starts and stays 0'}
 ${(function() {
     var sr = window.USER_SHELL_RADIUS;
     var si = window.USER_SHELL_INNER;  // array of inner domain indices
@@ -2782,6 +2830,19 @@ async function initGPU() {
       { binding: 2, resource: { buffer: sicBuf } },
       { binding: 3, resource: { buffer: residualBuf } },
     ]});
+    // 2026-12-17 nucleus-mode Poisson boundary (monopole) bind groups: per domain, for both ping-pong buffers
+    window._pbcOn = NUCLEUS_MODE && window.USER_POISSON_BC !== 'zero';
+    if (window._pbcOn) {
+      const pbcMod = await compileShader('poissonBoundary', poissonBoundaryWGSL);
+      window._pbcPL = await device.createComputePipelineAsync({ layout: 'auto', compute: { module: pbcMod, entryPoint: 'main' } });
+      window._pbcBG = [];
+      for (let m = 0; m < NELEC; m++) {
+        window._pbcBG[m] = [sicBuf, PselfScratchBuf].map(function (buf) { return device.createBindGroup({ layout: window._pbcPL.getBindGroupLayout(0), entries: [
+          { binding: 0, resource: { buffer: paramsBuf } }, { binding: 1, resource: { buffer: buf } },
+          { binding: 2, resource: { buffer: domainBufs[m] } }, { binding: 3, resource: { buffer: atomBuf } } ]}); });
+      }
+      console.log('Nucleus Poisson boundary: monopole 0.5*Z/r on box faces (USER_POISSON_BC=zero to disable)');
+    }
     // SIC V-cycle bind groups: residual, restrict, prolong for self-potential solve
     sicResidualBG = device.createBindGroup({ layout: computeResidualPL.getBindGroupLayout(0), entries: [
       { binding: 0, resource: { buffer: paramsBuf } },
@@ -3209,9 +3270,12 @@ async function doSteps(n) {
       } else {
         enc.clearBuffer(sicBuf);
       }
+      if (window._pbcOn && window._pbcBG && window._pbcBG[m]) {
+        for (let q = 0; q < 2; q++) { const bp = enc.beginComputePass(); bp.setPipeline(window._pbcPL); bp.setBindGroup(0, window._pbcBG[m][q]); dispatchLinear(bp, 6 * S * S); bp.end(); }
+      }
       // Warm start: Jacobi only (no V-cycle, previous solution is close)
       // Cold start: full V-cycle
-      const SIC_SMOOTH = hasWarm ? 8 : 4;
+      const SIC_SMOOTH = hasWarm ? (window.USER_SIC_SMOOTH || (NUCLEUS_MODE ? 128 : 8)) : 4;  // 2026-12-17: 8 warm sweeps left the long-wave potential ~40% relaxed after 36k steps (nucleus mode: 128)
       for (let js = 0; js < SIC_SMOOTH; js++) {
         sp = enc.beginComputePass();
         sp.setPipeline(jacobiSmoothPL);

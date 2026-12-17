@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html><body style="margin:0;background:#000">
+<script>
+// FLAT-ELECTRON NESTED DEUTERON (2026-12-17): nucleus_deuterium_2shell.html with the electron core held UNIFORM and
+// frozen (USER_CONST_ECORE + USER_FREEZE_ECORE: zero kinetic energy, so its mass is irrelevant) inside a FIXED radius
+// ?re= (default 0.45; with ?free=1 only the SEED of a free e-p boundary), inner proton shell out to ?r2= (default 0.9), outer proton shell beyond; BOTH boundaries locked;
+// hom-Neumann everywhere (DIRICHLET_EP false), as nucleus_deuteron_continuity.html (July, two fixed protons).
+// Reads charge continuity rho_e/rho_p across r=re from the central slice (same readout as the continuity page).
+(function() {
+  var Q = new URLSearchParams(location.search), re = parseFloat(Q.get('re') || '0.45'), r2 = parseFloat(Q.get('r2') || '0.9');
+  var gridN = 200, scr = 10, N2 = 100, h = scr / gridN;
+  var rIn = 0.5 * (re + r2), rOut = r2 + 0.3;
+  var atoms = [
+    { i: N2, j: N2, k: N2, Z: 1, el: 'e' },
+    { i: N2, j: N2, k: Math.round(N2 + rIn / h), Z: 1, el: 'P' },
+    { i: N2, j: N2, k: Math.round(N2 + rOut / h), Z: 1, el: 'P' } ];
+  window.USER_NUCLEUS_MODE = true; window.USER_NN = gridN; window.USER_ATOMS = atoms; window.USER_SCREEN = scr;
+  window.USER_STEPS = 1000000; window.USER_DYNAMICS = false;
+  window.USER_Z = [1, 1, 1]; window.USER_Z_NUC = [0, 0, 0]; window.USER_RC = [0, 0, 0]; window.USER_MASS = [1, 1, 1];
+  window.USER_CHARGE = [-1, 1, 1];
+  window.USER_SHELL_RADIUS = re;
+  window.USER_SHELL_ZONES = [ { rMax: re, atoms: [0] }, { rMax: r2, atoms: [1] }, { rMax: 1e9, atoms: [2] } ];
+  window.USER_CONST_ECORE = true; window.USER_FREEZE_ECORE = true; window.USER_FLAT_E = Q.get('free') === '1';   // free boundary: keep the electron flat on its current domain
+  window.USER_DIRICHLET_EP = false; window.USER_CURV_REG = 0.0;
+  window.USER_LOCKED_GROUPS = Q.get('free') === '1' ? [[1, 2]] : [[0, 1], [1, 2]];   // ?free=1: electron-proton boundary FREE (moves by density continuity)
+  window.INIT_ZEFF = 1; window.CONVERGENCE_THRESHOLD = 1e-9;
+  window._re = re;
+})();
+function continuity() {
+  var sd = window._sliceData, S = window._sliceS; if (!sd || !S) return null;
+  var N2 = Math.floor(S / 2), SS2 = S * S, out = [];
+  var lab = function (i) { return Math.round(sd[SS2 + i * S + N2]) % 1000; }, den = function (i) { return sd[i * S + N2]; };
+  var prev = lab(N2);
+  for (var i = N2 + 1; i < S; i++) { var l = lab(i); if (l !== prev) { out.push({ r: ((i - N2) * 0.05).toFixed(2), from: prev, to: l, inside: den(i - 2), last: den(i - 1), first: den(i), out1: den(i + 1) }); prev = l; } }
+  var prof = []; for (var i = N2; i < Math.min(S, N2 + 40); i += 2) prof.push(den(i).toExponential(2));
+  return { seams: out, centre: den(N2), prof: prof };
+}
+var s = document.createElement('script'); s.src = 'molecule_nucleus.js?t=' + Date.now();
+s.onload = function () { var p = document.createElement('script'); p.src = 'https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.0/p5.min.js'; document.body.appendChild(p); };
+document.body.appendChild(s);
+setInterval(function () {
+  var c = continuity(); if (!c) return;
+  var t = ''; try { t = ' T=' + E_T.toFixed(4) + ' VeK=' + E_eK.toFixed(4) + ' Vee=' + E_ee.toFixed(4) + ' VKK=' + E_KK.toFixed(4); } catch (e) {}
+  console.log('FLAT re=' + window._re + ' E=' + Number(window._prevE).toFixed(5) + t + ' seams=' + c.seams.map(function (q) { return 'r' + q.r + ':' + q.from + '>' + q.to + ' in2=' + q.inside.toExponential(3) + ' in1=' + q.last.toExponential(3) + ' out1=' + q.first.toExponential(3) + ' out2=' + q.out1.toExponential(3); }).join(' | ') + ' prof=' + c.prof.join(','));
+}, 15000);
+</script>
+</body></html>
