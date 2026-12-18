@@ -42,6 +42,16 @@ def laplacian(mask, h, dirichlet_walls=False):
     A = sp.csr_matrix((-np.ones(len(rows)), (rows, cols)), shape=(mask.sum(),)*2) + sp.diags(diag)
     return A/h**2
 
+def wallfaces(mask):
+    """number of faces of each cell of mask that touch ANOTHER domain (not the box edge)."""
+    N = mask.shape[0]; cnt = np.zeros(mask.shape, int)
+    for ax in range(3):
+        for sgn in (1, -1):
+            nb = np.roll(mask, -sgn, axis=ax); edge = np.zeros(mask.shape, bool)
+            sl = [slice(None)]*3; sl[ax] = (N-1) if sgn == 1 else 0; edge[tuple(sl)] = True
+            cnt += (mask & ~edge & ~nb)
+    return cnt[mask]
+
 def domains(kind, X, Y, Z):
     if kind == 'one': return [np.ones(X.shape, bool)]
     if kind == 'plane': return [Z > 0, Z <= 0]
@@ -51,11 +61,13 @@ def domains(kind, X, Y, Z):
         return [lab == i for i in range(4)]
     raise ValueError(kind)
 
-def solve(kind, nk, zk, ga, a=1.4, gr=0.0, b=0.45, L=14.0, N=48, it=200, tol=1e-7, mix=0.5, verbose=False, cm=True, dw=False):
+def solve(kind, nk, zk, ga, a=1.4, gr=0.0, b=0.45, L=14.0, N=48, it=200, tol=1e-7, mix=0.5, verbose=False, cm=True, dw=False, robin=False):
     h, X, Y, Z = grid(L, N); D = domains(kind, X, Y, Z); M = len(D); A = sum(nk); c = (1 - 1/A) if cm else 1.0
     Ka = kernel(lambda r: np.exp(-r/a)/r, N, h); Kb = kernel(lambda r: np.exp(-r/b)/r, N, h) if gr else None
     Kc = kernel(lambda r: 1/r, N, h)
     Hk = [c*HB2M*laplacian(m, h, dw) for m in D]
+    WF = [wallfaces(m) for m in D] if robin else None   # soft Pauli wall: du/dn = -beta u, beta = sqrt(max(V-eps,0)/(c hb2m))
+    epsk = [None]*len(D); Rk = [np.zeros(m.sum()) for m in D]   # Robin wall diagonal (enters T as the wall term)
     r2 = X*X + Y*Y + Z*Z; phi = []
     for m in D:                                                    # start: Gaussian pushed into each domain
         g = np.zeros(X.shape); cx = np.array([X[m].mean(), Y[m].mean(), Z[m].mean()])*0.5
@@ -65,7 +77,7 @@ def solve(kind, nk, zk, ga, a=1.4, gr=0.0, b=0.45, L=14.0, N=48, it=200, tol=1e-
         rho = [p*p for p in phi]
         UN = [-ga*conv(Ka, r, N, h) + (gr*conv(Kb, r, N, h) if gr else 0) for r in rho]
         UC = [E2*conv(Kc, r, N, h) for r in rho]
-        T = sum(nk[k]*(phi[k][D[k]] @ (Hk[k] @ phi[k][D[k]]))*h**3 for k in range(M))
+        T = sum(nk[k]*(phi[k][D[k]] @ (Hk[k] @ phi[k][D[k]]) + Rk[k] @ phi[k][D[k]]**2)*h**3 for k in range(M))
         En = 0; Ec = 0
         for k in range(M):
             for j in range(M):
@@ -81,8 +93,12 @@ def solve(kind, nk, zk, ga, a=1.4, gr=0.0, b=0.45, L=14.0, N=48, it=200, tol=1e-
             V = sum((nk[j] - (j == k))*UN[j] for j in range(M))
             if zk[k]: V = V + (zk[k]/nk[k])*sum((zk[j]*(nk[j]-1)/nk[j] if j == k else zk[j])*UC[j] for j in range(M))
             H = Hk[k] + sp.diags(V[D[k]])
+            if robin and epsk[k] is not None:
+                beta = np.sqrt(np.maximum(V[D[k]] - epsk[k], 0)/(c*HB2M))
+                Rk[k] = c*HB2M*WF[k]*(beta*h/(1 + 0.5*beta*h))/h**2   # face Robin: 0 = Neumann, beta->inf = face Dirichlet
+                H = H + sp.diags(Rk[k])
             e, v = eigsh(H, k=1, which='SA', v0=phi[k][D[k]], tol=1e-9)
-            u = np.zeros(X.shape); u[D[k]] = np.abs(v[:, 0]); u /= np.sqrt((u*u).sum()*h**3); new.append(u); eps.append(e[0])
+            u = np.zeros(X.shape); u[D[k]] = np.abs(v[:, 0]); u /= np.sqrt((u*u).sum()*h**3); new.append(u); eps.append(e[0]); epsk[k] = e[0]
         phi = [np.sqrt(mix*u*u + (1-mix)*p*p) for u, p in zip(new, phi)]
         phi = [p/np.sqrt((p*p).sum()*h**3) for p in phi]
     rho_t = sum(nk[k]*phi[k]**2 for k in range(M))
