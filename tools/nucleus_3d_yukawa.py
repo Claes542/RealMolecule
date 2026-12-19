@@ -4,6 +4,7 @@ Each domain k holds n_k nucleons (Z_k protons) in one shared orbital (n_k<=2: 1 
 Kinetic: 7-point Laplacian with NO links across domain walls (free / Neumann walls), Dirichlet at the box edge,
 times c = 1-1/A (centre-of-mass correction, as in the 1D model).
 Pair force between ALL nucleons V = -ga e^{-r/a}/r + gr e^{-r/b}/r; Coulomb e^2/r between protons.
+Optional nucleon-volume cap (2026-12-19): E_cap = K/2 int max(n-n0,0)^2, n = total nucleon density (needs mix ~300/K).
 Pairs within a domain n(n-1)/2, between domains n_k n_j (i!=j rule). Potentials by zero-padded FFT convolution."""
 import numpy as np
 import scipy.sparse as sp
@@ -61,7 +62,7 @@ def domains(kind, X, Y, Z):
         return [lab == i for i in range(4)]
     raise ValueError(kind)
 
-def solve(kind, nk, zk, ga, a=1.4, gr=0.0, b=0.45, L=14.0, N=48, it=200, tol=1e-7, mix=0.5, verbose=False, cm=True, dw=False, robin=False):
+def solve(kind, nk, zk, ga, a=1.4, gr=0.0, b=0.45, L=14.0, N=48, it=200, tol=1e-7, mix=0.5, verbose=False, cm=True, dw=False, robin=False, K=0.0, n0=1.0):
     h, X, Y, Z = grid(L, N); D = domains(kind, X, Y, Z); M = len(D); A = sum(nk); c = (1 - 1/A) if cm else 1.0
     Ka = kernel(lambda r: np.exp(-r/a)/r, N, h); Kb = kernel(lambda r: np.exp(-r/b)/r, N, h) if gr else None
     Kc = kernel(lambda r: 1/r, N, h)
@@ -85,12 +86,14 @@ def solve(kind, nk, zk, ga, a=1.4, gr=0.0, b=0.45, L=14.0, N=48, it=200, tol=1e-
                 pc = zk[k]*(zk[k]-1)/2 if j == k else (zk[k]*zk[j] if j > k else 0)
                 if pn: En += pn*(rho[k]*UN[j]).sum()*h**3
                 if pc: Ec += pc*(rho[k]*UC[j]).sum()*h**3
-        E = T + En + Ec
+        ntot = sum(nk[k]*rho[k] for k in range(M)); over = np.maximum(ntot - n0, 0) if K else 0*ntot
+        Ecap = 0.5*K*(over*over).sum()*h**3                                 # nucleon-volume cap: K/2 int max(n-n0,0)^2
+        E = T + En + Ec + Ecap
         if verbose: print(itn, E, T, En, Ec, flush=True)
         if abs(E - Eold) < tol and itn > 5: break
         Eold = E; new = []; eps = []
         for k in range(M):
-            V = sum((nk[j] - (j == k))*UN[j] for j in range(M))
+            V = sum((nk[j] - (j == k))*UN[j] for j in range(M)) + K*over
             if zk[k]: V = V + (zk[k]/nk[k])*sum((zk[j]*(nk[j]-1)/nk[j] if j == k else zk[j])*UC[j] for j in range(M))
             H = Hk[k] + sp.diags(V[D[k]])
             if robin and epsk[k] is not None:
@@ -104,4 +107,4 @@ def solve(kind, nk, zk, ga, a=1.4, gr=0.0, b=0.45, L=14.0, N=48, it=200, tol=1e-
     rho_t = sum(nk[k]*phi[k]**2 for k in range(M))
     rm = np.sqrt(c*(rho_t*r2).sum()*h**3/A)
     # density jump across walls: mean |log(rho_k/rho_j)| on adjacent cell pairs of different domains
-    return dict(E=E, T=T, En=En, Ec=Ec, rm=rm, eps=eps, it=itn, h=h)
+    return dict(E=E, T=T, En=En, Ec=Ec, Ecap=Ecap, nmax=float(ntot.max()), rm=rm, eps=eps, it=itn, h=h, phi=phi)
