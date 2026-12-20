@@ -43,8 +43,11 @@ def lap_octant(N, h, par):
     rows = np.concatenate(rows); cols = np.concatenate(cols)
     return (sp.csr_matrix((-np.ones(len(rows)), (rows, cols)), shape=(N**3,)*2) + sp.diags(diag))/h**2
 
-def solve(orbs, ga=121.3, a=1.4, gr=239.0, b=0.45, L=16.0, N=24, it=300, tol=1e-6, mix=0.5, verbose=False, C=0.0, al=1/3):
-    """orbs: list of orbital names from PAR; each holds 4 nucleons (2 p, 2 n). L = full box edge, N = cells per octant edge."""
+def solve(orbs, ga=121.3, a=1.4, gr=239.0, b=0.45, L=16.0, N=24, it=300, tol=1e-6, mix=0.5, verbose=False, C=0.0, al=1/3, w=1.0):
+    """orbs: list of orbital names from PAR; each holds 4 nucleons (2 p, 2 n). L = full box edge, N = cells per octant edge.
+    w (2026-12-20, MAJORANA RULE): the nuclear (Yukawa) interaction between nucleons in DIFFERENT orbitals is scaled by w; within
+    one orbital (a shared domain, even relative motion) it is full. w = 1 is the plain node rule; w = 1/2 keeps the even half of
+    a pair in two orthogonal orbitals (Serber force, its exchange integral left out as in RealQM); Coulomb is never scaled."""
     h = L/(2*N); M = 2*N; A = 4*len(orbs); c = 1 - 1/A
     x = (np.arange(N) + 0.5)*h; X, Y, Z = np.meshgrid(x, x, x, indexing='ij'); r2 = X*X + Y*Y + Z*Z
     Ka = kernel(lambda r: np.exp(-r/a)/r, M, h); Kb = kernel(lambda r: np.exp(-r/b)/r, M, h); Kc = kernel(lambda r: 1/r, M, h)
@@ -62,14 +65,14 @@ def solve(orbs, ga=121.3, a=1.4, gr=239.0, b=0.45, L=16.0, N=24, it=300, tol=1e-
         for k in range(K):
             for j in range(k, K):
                 pn = nk[k]*(nk[k]-1)/2 if j == k else nk[k]*nk[j]; pc = zk[k]*(zk[k]-1)/2 if j == k else zk[k]*zk[j]
-                En += pn*8*(rho[k]*UN[j]).sum()*h**3; Ec += pc*8*(rho[k]*UC[j]).sum()*h**3
+                En += (1.0 if j == k else w)*pn*8*(rho[k]*UN[j]).sum()*h**3; Ec += pc*8*(rho[k]*UC[j]).sum()*h**3
         nt = sum(nk[k]*rho[k] for k in range(K)); Ed = 8*C/(al + 2)*(nt**(al + 2)).sum()*h**3   # density term C/(a+2) int n^(a+2)
         E = T + En + Ec + Ed
         if verbose: print(itn, round(E, 4), flush=True)
         if abs(E - Eold) < tol and itn > 5: break
         Eold = E; new = []; eps = []
         for k in range(K):
-            V = sum((nk[j] - (j == k))*UN[j] for j in range(K)) + (zk[k]/nk[k])*sum((zk[j] - (j == k))*UC[j] for j in range(K)) + C*nt**(al + 1)
+            V = sum((nk[j] - (j == k))*(1.0 if j == k else w)*UN[j] for j in range(K)) + (zk[k]/nk[k])*sum((zk[j] - (j == k))*UC[j] for j in range(K)) + C*nt**(al + 1)
             e, v = eigsh(H0[k] + sp.diags(V.ravel()), k=1, which='SA', v0=phi[k].ravel(), tol=1e-9)
             u = np.abs(v[:, 0]).reshape(N, N, N); new.append(u/np.sqrt(8*(u*u).sum()*h**3)); eps.append(e[0])
         phi = [np.sqrt(mix*u*u + (1-mix)*p*p) for u, p in zip(new, phi)]
