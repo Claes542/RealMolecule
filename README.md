@@ -1,5 +1,7 @@
 # RealQM — A Mathematical Reformulation of Quantum Mechanics, Translated into Code
 
+> **Status (December 2026).** The protein-folding and docking results below are from spring 2026 and are **superseded**: blind folding does not work in RealQM without contact biases, hydrogen-bond energies come out about 5–7× too strong, and those runs used settings since replaced. The current goal is the electron distribution of a protein at a given geometry, validated against Hartree–Fock by pieces; status in the gallery: [RealQM vs DFT](https://claes542.github.io/RealMolecule/gallery.html#news-realqm-dft), [Towards Proteins](https://claes542.github.io/RealMolecule/gallery.html#news-proteins).
+
 RealQM is a real-space reformulation of the many-electron Schrödinger problem. Instead of treating matter as eigenfunctions of a many-body Hamiltonian (the standard formulation tamed only by approximate functionals or truncated expansions), RealQM treats it as a system of **non-overlapping unit electron densities** arranged by minimum-energy Coulomb packing — closer in spirit to classical multi-phase continuum mechanics than to spectral quantum chemistry.
 
 A principled hierarchy of reductions descends from a **parameter-free Level-1 atomic model** (which reproduces observed atom energies Li–Rn to ~1%) down to Level-3 reduced-kernel molecules suitable for real-time interactive simulation. Computational complexity scales with the number of mesh points in 3D, enabling laptop simulation of systems that would otherwise require HPC clusters — including 200+ water molecules, ions in solution, and ab initio protein folding.
@@ -109,7 +111,9 @@ Watch molecules assemble one atom at a time — heavy skeleton first, then hydro
 - `USER_Z` — Nuclear charges
 - `USER_RC` — Pseudopotential cutoff radii
 
-### Benchmarks: Protein Folding
+### Benchmarks: Protein Folding (spring 2026, superseded)
+
+> Kept as a record. See the status note at the top: these runs do not show validated folding.
 
 #### Hairpin folding from quantum H-bonds
 
