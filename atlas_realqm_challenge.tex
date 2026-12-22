@@ -1,0 +1,336 @@
+%==============================================================================
+%  SCIENTIFIC CHALLENGE ATLAS -- PROBLEM SUBMISSION
+%  A parameter-free three-dimensional model of atoms and molecules with linear cost
+%==============================================================================
+\documentclass[11pt]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{xcolor}
+
+\hypersetup{colorlinks=true, urlcolor=blue, linkcolor=black, citecolor=black}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\newcommand{\atlassection}[1]{\vspace{4pt}\noindent\textbf{\large #1}\par\vspace{2pt}\hrule\vspace{8pt}}
+
+\begin{document}
+
+%==============================================================================
+%  TITLE
+%==============================================================================
+\begin{center}
+  {\LARGE\bfseries A parameter-free model of atoms and molecules\\[2pt] in three-dimensional space with linear computational cost}\\[6pt]
+  {\normalsize Scientific Challenge Atlas --- Problem Submission}
+\end{center}
+
+\vspace{6pt}
+
+%==============================================================================
+%  SUBMISSION METADATA
+%==============================================================================
+\begin{tabular}{@{}p{3cm}p{12cm}@{}}
+  \textbf{Author(s):}   & Claes Johnson, Professor Emeritus of Applied Mathematics, KTH Royal Institute of Technology \\
+  \textbf{Contact:}     & \texttt{claesjohnson@gmail.com} \\
+  \textbf{Field:}       & Computational Science \\
+  \textbf{Subcategory:} & Foundations of quantum chemistry: many-electron models in three-dimensional space \\
+\end{tabular}
+
+\vspace{10pt}
+
+%==============================================================================
+%  1. THE QUESTION
+%==============================================================================
+\atlassection{The Question}
+
+Does there exist a deterministic mathematical model of atoms and molecules which
+\begin{enumerate}[label=(\roman*), itemsep=2pt]
+\item is formulated entirely in three-dimensional physical space: its unknowns are a number of
+  functions on $\mathbb{R}^3$ that grows at most linearly with the number $N$ of electrons, and not
+  a function on $\mathbb{R}^{3N}$;
+\item takes as input only the nuclear charges $Z_k$, the nuclear positions $R_k$ and the electron
+  number $N$, with the electron--electron and electron--nucleus interactions given by the Coulomb
+  potential and the kinetic energy by the Laplacian, in atomic units;
+\item contains no parameter determined by fitting to observed or computed data for atoms,
+  molecules or materials; every numerical parameter is either a fundamental constant or a
+  discretisation parameter that is driven to convergence;
+\item reproduces the benchmark quantities listed under \emph{Answer Shape} within the stated
+  tolerances; and
+\item can be computed to that accuracy with time and memory growing essentially linearly in $N$?
+\end{enumerate}
+
+For reference, the standard formulation is the time-independent many-electron Schr\"odinger
+equation
+\[
+\Bigl(-\tfrac12\sum_{i=1}^{N}\Delta_i-\sum_{i,k}\frac{Z_k}{|x_i-R_k|}
++\sum_{i<j}\frac{1}{|x_i-x_j|}\Bigr)\Psi=E\,\Psi,\qquad
+\Psi:\mathbb{R}^{3N}\to\mathbb{C}\ \text{antisymmetric},
+\]
+whose exact solution has cost growing exponentially with $N$. The question is whether its
+predictions for chemistry can be obtained from a model of type (i)--(v), not whether the
+Schr\"odinger equation is correct.
+
+%==============================================================================
+%  2. ANSWER SHAPE
+%==============================================================================
+\atlassection{Answer Shape}
+
+A positive answer is a \emph{certificate}: a complete model statement, an open-source
+implementation, and a results package showing that conditions (i)--(v) hold. The proposed
+acceptance conditions are the following (the editors may wish to tighten them):
+
+\begin{enumerate}[label=A\arabic*., itemsep=2pt]
+\item \textbf{Atoms.} Total ground-state energies of the neutral atoms H--Ar within $1\%$ of the
+  exact non-relativistic values~\cite{Chakravorty}.
+\item \textbf{Thermochemistry.} Atomisation energies over the W4-11 set~\cite{W411} with mean
+  absolute error $\le 3$~kcal/mol.
+\item \textbf{Geometry.} Equilibrium bond lengths with mean absolute error $\le 0.01$~\AA\ and bond
+  angles $\le 1^\circ$, against experimental structures (NIST CCCBDB~\cite{CCCBDB}), obtained by
+  minimising the model's own energy.
+\item \textbf{Charge distribution.} Dipole moments with mean absolute error $\le 0.1$~D against
+  experiment (CCCBDB).
+\item \textbf{Dissociation.} Potential curves of H$_2$, LiH, N$_2$, F$_2$ and H$_2$O (both O--H
+  bonds) that dissociate to the separated-atom limit within $1$~kcal/mol, with no spurious
+  barriers.
+\item \textbf{Intermolecular interaction.} Interaction energies over the S22 set~\cite{S22} with
+  mean absolute error $\le 1$~kcal/mol.
+\item \textbf{Scaling.} On at least two homologous series (for example linear alkanes and water
+  clusters) spanning $10^2$ to at least $10^4$ electrons, the fitted exponents of wall time and of
+  memory against $N$ do not exceed $1.2$, at a per-atom error no larger than that demonstrated in
+  A1--A6.
+\end{enumerate}
+
+All results must be shown to be converged in the discretisation (see \emph{Verification Path}).
+A model that meets a strict subset of A1--A7 is recorded as partial progress, not as a solution. A
+documented refutation of a proposed candidate model, showing that it cannot meet one of the
+conditions, is also recorded as progress.
+
+%==============================================================================
+%  3. SIGNIFICANCE
+%==============================================================================
+\atlassection{Significance}
+
+Dirac wrote in 1929 that the laws needed for ``the whole of chemistry'' are completely known,
+``and the difficulty is only that the exact application of these laws leads to equations much too
+complicated to be soluble''~\cite{Dirac1929}. The difficulty is the dimension: the wave function
+lives in $3N$ dimensions, and its cost grows exponentially with $N$, Kohn's ``exponential
+wall''~\cite{KohnNobel}. Practical chemistry therefore runs on reductions: Hartree--Fock, density
+functional theory with fitted functionals, coupled-cluster methods with local
+approximations~\cite{DLPNO}, and linear-scaling schemes controlled by cutoff
+thresholds~\cite{Goedecker}.
+
+A model of type (i)--(v) is not ruled out. The Hohenberg--Kohn theorem~\cite{HK64} shows that the
+ground-state energy is a functional of the three-dimensional electron density, so an exact
+three-dimensional description exists in principle. But the theorem is not constructive, and the
+exact functional is computationally intractable in general~\cite{SchuchVerstraete}, so practical
+functionals are approximated and fitted. Orbital-free density functional theory pursues linear cost
+directly and is limited by the unknown kinetic-energy functional~\cite{OFDFT}. The question is
+therefore whether an \emph{explicit}, parameter-free, three-dimensional model reaches chemical
+usefulness on the systems chemistry actually meets, not whether it is exact for every Hamiltonian.
+
+The two outcomes would establish different things.
+\begin{itemize}[itemsep=2pt]
+\item \textbf{Positive.} The multidimensional many-electron wave function would not be needed for
+  predictive chemistry at the stated accuracy. First-principles calculations on proteins, materials
+  and solvated systems would become possible at a cost proportional to size, without fitted
+  functionals and with errors controlled by discretisation alone.
+\item \textbf{Negative evidence.} Systematic failure of every explicit candidate on a specific
+  condition, such as A2 or A6, would locate precisely which feature of many-electron quantum
+  mechanics (exchange, correlation, the Pauli principle in molecules) cannot be carried by
+  three-dimensional fields without fitting.
+\end{itemize}
+
+\textbf{Use compared with the state of the art.} The methods in use today trade accuracy, cost and
+fitting against each other:
+
+\begin{center}
+\small
+\begin{tabular}{@{}p{3.4cm}p{2.0cm}p{3.6cm}p{5.6cm}@{}}
+\hline
+\textbf{Method} & \textbf{Cost} & \textbf{Fitted ingredients} & \textbf{Reach and error control}\\
+\hline
+CCSD(T), canonical & $N^7$ & none (basis set) & tens of atoms; reference accuracy\\
+local CCSD(T)~\cite{DLPNO} & near-linear & none; truncation thresholds & up to about $10^3$ atoms with large resources; error set by thresholds and basis\\
+hybrid DFT & $N^3$--$N^4$ & exchange--correlation functional & routine to $10^2$--$10^3$ atoms; functional error not controllable\\
+linear-scaling DFT~\cite{Goedecker,BowlerMiyazaki} & $N$ & functional, localisation cutoffs & $10^4$--$10^6$ atoms; mostly semilocal functionals\\
+machine-learned potentials & $N$ & trained on DFT or CCSD(T) data & very large systems; accuracy limited by training data and transferability\\
+classical force fields & $N$ & charges, bonded terms, Lennard-Jones & proteins and beyond; no electrons, fixed or empirical polarisation\\
+\hline
+\end{tabular}
+\end{center}
+
+Only the force fields and learned potentials reach whole proteins in solvent routinely, and they do
+so by fitting. A model satisfying A1--A7 would not be more accurate than CCSD(T); at the tolerances
+of A2--A6 its accuracy would be that of good hybrid DFT. What it would add is that combination
+together with linear cost and no fitting, which no current method has. That would make possible:
+\begin{itemize}[itemsep=2pt]
+\item \textbf{Electrons of whole biomolecules.} Charge distribution, polarisation and electrostatic
+  potential of entire proteins, nucleic acids and their complexes in explicit water, computed from
+  the electrons rather than from fixed point charges or a quantum region embedded in a classical
+  one. Electric fields in enzyme active sites, the response of a protein to a ligand, a
+  phosphorylation or a mutation, and pK$_a$ shifts would become direct calculations. Predicted
+  structures, such as those from AlphaFold, supply the nuclear positions that such a model takes
+  as input.
+\item \textbf{Predictions where no fitting data exist.} Fitted functionals, force fields and learned
+  potentials are least reliable away from their training data: unusual bonding, metal sites,
+  interfaces, new materials. A model with nothing fitted has no training domain, so its reliability
+  would not depend on resemblance to known systems.
+\item \textbf{Computable error bars.} In a mesh-based model the only approximation is the
+  discretisation. Its error can be estimated from the computation itself, by mesh refinement or a
+  posteriori estimates, and reported with each prediction. In the standard methods the
+  functional and basis-set errors cannot be estimated this way.
+\item \textbf{Reference data at scale.} The model could generate parameter-free reference data
+  for systems far beyond the reach of CCSD(T), for testing force fields and training learned
+  potentials.
+\item \textbf{Modest hardware.} A three-dimensional mesh computation has memory proportional to
+  volume and maps directly onto GPUs. Calculations that now need a cluster would fit on a
+  workstation, and a laptop would reach systems of thousands of atoms.
+\item \textbf{Physical transparency.} The model's unknowns are charge densities in ordinary space,
+  so bonding, polarisation and the forces on nuclei can be read directly from the computed fields,
+  without a basis-set or orbital interpretation.
+\end{itemize}
+
+\textbf{A candidate.} Real Quantum Mechanics (RealQM)~\cite{RealQM,RealQMatoms} describes an
+atom or molecule by non-overlapping one- and two-electron charge densities, which partition
+three-dimensional space and interact through Coulomb potentials. It is a system of partial
+differential equations in $\mathbb{R}^3$, with $N$ functions of disjoint support. The formulation,
+GPU source code and benchmarks are public~\cite{RealQMcode,RealQMbench}. Its present status is
+mixed. Converged total energies of the atoms He--Kr fall within a few per cent of reference values,
+and equilibrium geometries of small molecules are largely right. But the current version
+over-estimates molecular and intermolecular binding, over-estimates the dipoles of polar bonds,
+under-estimates induced polarisation, and takes its inner core radii from observed ionisation
+energies, which violates condition (iii). It therefore does not meet the acceptance conditions.
+It is offered as a starting point open to improvement or refutation, and alternative models are
+equally welcome.
+
+%==============================================================================
+%  4. WHY AI COULD SOLVE IT
+%==============================================================================
+\atlassection{Why AI Could Solve It}
+
+No new experiment is needed. Every reference quantity in A1--A6 already exists in the public
+record: the exact non-relativistic atomic energies~\cite{Chakravorty}, high-accuracy
+thermochemistry~\cite{W411}, experimental geometries and dipole moments~\cite{CCCBDB}, and
+intermolecular benchmarks~\cite{S22}. The problem is one of model discovery, numerical analysis
+and implementation, all of which are executable from the public record:
+\begin{itemize}[itemsep=2pt]
+\item \textbf{Model search.} The design space is a space of explicit mathematical rules: how
+  three-dimensional electron densities partition space, which boundary conditions hold between
+  them, and how the Pauli principle enters as a surface or volume term. An AI system can generate
+  candidates, implement them, evaluate them on the benchmarks and discard failures, at a pace no
+  human group can match. Each candidate is checked by computation rather than by argument.
+\item \textbf{Analysis.} Well-posedness, convergence of the discretisation, and linear complexity
+  are mathematical questions about a system of partial differential equations in three dimensions,
+  within reach of current AI-assisted analysis.
+\item \textbf{Implementation.} Mesh-based solvers in three dimensions with multigrid, local
+  refinement and GPU parallelism are standard scientific computing.
+\end{itemize}
+
+The main obstacle is physical, not computational. The candidate must capture the
+energy cost of keeping electrons apart (the Pauli principle in molecules, the counterpart of
+exchange in the wave-function picture) and the correlation of their motion, without a fitted
+functional. In RealQM this cost is the open question behind its known shortfalls. Fitting must
+be excluded by construction, which makes the blind test in the verification path essential.
+
+%==============================================================================
+%  5. VERIFICATION PATH
+%==============================================================================
+\atlassection{Verification Path}
+
+\begin{enumerate}[itemsep=3pt]
+\item \textbf{Model statement.} A complete mathematical statement of the model (equations,
+  boundary and interface conditions, energy functional), listing every constant in it and showing
+  that none is fitted. Any choice that the model leaves to the user, such as how electrons are
+  grouped into densities, must be fixed by a stated rule applied identically to every system.
+\item \textbf{Freeze.} The model and code are frozen and archived with a public hash before
+  verification begins.
+\item \textbf{Convergence.} For every reported quantity, a refinement ladder of at least three
+  discretisation levels shows that the discretisation error is below one tenth of the acceptance
+  tolerance.
+\item \textbf{Benchmarks.} An independent group runs the frozen code on the sets of A1--A6 and
+  compares with the published references.
+\item \textbf{Blind test.} After the freeze, the editors name 20 further molecules not in the
+  benchmark sets. Their atomisation energies, geometries and dipoles must meet the same tolerances.
+  This step guards against implicit fitting through model selection.
+\item \textbf{Scaling.} The independent group measures wall time and memory on the homologous
+  series of A7, on hardware it states, and fits the exponents.
+\end{enumerate}
+
+The verification package should contain the model statement, the frozen source code with build
+instructions, input files for every system, raw outputs at every refinement level, scripts that
+compute all reported errors from those outputs, and the timing and memory logs.
+
+%==============================================================================
+%  6. COMPUTE ESTIMATE
+%==============================================================================
+\atlassection{Compute Estimate}
+
+\begin{itemize}[itemsep=2pt]
+\item \textbf{One evaluation.} For the RealQM candidate, a small molecule on a uniform mesh of
+  spacing $0.1$ bohr (about $4\times10^6$ cells) converges in about ten minutes on a laptop GPU.
+  A three-level refinement ladder multiplies this by roughly $10$--$100$, with local mesh
+  refinement keeping the finest levels affordable. Each system then costs about 1--100 GPU-hours.
+\item \textbf{One benchmark sweep.} A1--A6 comprise about 300 systems, plus geometry optimisation
+  and dissociation scans, which is about $10^3$--$10^4$ GPU-hours.
+\item \textbf{Model search.} Some tens to hundreds of candidate models evaluated on a reduced
+  screening set, with full sweeps only for the best, which is about $10^4$--$10^6$ GPU-hours.
+\item \textbf{Scaling.} $10^4$ electrons at fixed resolution needs about $10^9$ cells on a
+  uniform mesh, which is 10--100 GB distributed over several GPUs, and is less with local
+  refinement.
+\item \textbf{Reasoning.} The main burden is not compute but model design and analysis: deciding
+  which three-dimensional rule captures the Pauli energy without fitting, and proving that its
+  discretisation converges.
+\end{itemize}
+
+These figures assume a mesh-based solver of the RealQM type. A different candidate model would
+have a different cost per evaluation. The scaling requirement A7 bounds it in any case.
+
+%==============================================================================
+%  7. REFERENCES
+%==============================================================================
+
+\begin{thebibliography}{99}
+\bibitem{Dirac1929} P.~A.~M.~Dirac, ``Quantum mechanics of many-electron systems,'' Proc.\ R.\ Soc.\
+  Lond.\ A \textbf{123}, 714--733 (1929).
+\bibitem{KohnNobel} W.~Kohn, ``Nobel Lecture: Electronic structure of matter---wave functions and
+  density functionals,'' Rev.\ Mod.\ Phys.\ \textbf{71}, 1253--1266 (1999).
+\bibitem{HK64} P.~Hohenberg and W.~Kohn, ``Inhomogeneous electron gas,'' Phys.\ Rev.\ \textbf{136},
+  B864 (1964).
+\bibitem{SchuchVerstraete} N.~Schuch and F.~Verstraete, ``Computational complexity of interacting
+  electrons and fundamental limitations of density functional theory,'' Nature Phys.\ \textbf{5},
+  732--735 (2009).
+\bibitem{OFDFT} W.~C.~Witt, B.~G.~del Rio, J.~M.~Dieterich and E.~A.~Carter, ``Orbital-free
+  density functional theory for materials research,'' J.\ Mater.\ Res.\ \textbf{33}, 777--795 (2018).
+\bibitem{Goedecker} S.~Goedecker, ``Linear scaling electronic structure methods,'' Rev.\ Mod.\
+  Phys.\ \textbf{71}, 1085--1123 (1999).
+\bibitem{BowlerMiyazaki} D.~R.~Bowler and T.~Miyazaki, ``O(N) methods in electronic structure
+  calculations,'' Rep.\ Prog.\ Phys.\ \textbf{75}, 036503 (2012).
+\bibitem{DLPNO} C.~Riplinger and F.~Neese, ``An efficient and near linear scaling pair natural
+  orbital based local coupled cluster method,'' J.\ Chem.\ Phys.\ \textbf{138}, 034106 (2013).
+\bibitem{Chakravorty} S.~J.~Chakravorty, S.~R.~Gwaltney, E.~R.~Davidson, F.~A.~Parpia and
+  C.~Froese~Fischer, ``Ground-state correlation energies for atomic ions with 3 to 18 electrons,''
+  Phys.\ Rev.\ A \textbf{47}, 3649 (1993).
+\bibitem{W411} A.~Karton, S.~Daon and J.~M.~L.~Martin, ``W4-11: A high-confidence benchmark dataset
+  for computational thermochemistry derived from first-principles W4 data,'' Chem.\ Phys.\ Lett.\
+  \textbf{510}, 165--178 (2011).
+\bibitem{S22} P.~Jure\v{c}ka, J.~\v{S}poner, J.~\v{C}ern\'y and P.~Hobza, ``Benchmark database of
+  accurate (MP2 and CCSD(T) complete basis set limit) interaction energies of small model complexes,
+  DNA base pairs, and amino acid pairs,'' Phys.\ Chem.\ Chem.\ Phys.\ \textbf{8}, 1985--1993 (2006).
+\bibitem{CCCBDB} NIST Computational Chemistry Comparison and Benchmark Database, NIST Standard
+  Reference Database 101, \url{https://cccbdb.nist.gov}.
+\bibitem{RealQM} C.~Johnson, ``Real Quantum Mechanics,'' submitted to Annales de la Fondation Louis
+  de Broglie (2026).
+\bibitem{RealQMatoms} C.~Johnson, ``A 3D multiphase continuum model for atoms and the periodic
+  table'' (2026).
+\bibitem{RealQMcode} RealQM: mathematical formulation and source code,
+  \url{https://github.com/Claes542/RealMolecule}.
+\bibitem{RealQMbench} RealQM: computational benchmarks,
+  \url{https://claes542.github.io/RealMolecule/benchmarks.html}; gallery of results,
+  \url{https://claes542.github.io/RealMolecule/gallery.html}.
+\end{thebibliography}
+
+\end{document}
