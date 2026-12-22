@@ -734,7 +734,7 @@ footer a { color: #4fc3f7; text-decoration: none; }
     <a href="#news-pt-explanation" style="color:#ffd54f"><b>The periodic table as a packing of electron densities</b></a> ·
     <a href="#news-atoms-pt" style="color:#90caf9"><b>The periodic table from two packings (revised, to IJQC)</b></a> ·
     <a href="#news-validation" style="color:#80d8ff">What validation means &mdash; periodic table + protein folding</a> ·
-    <a href="#news-feasibility" style="color:#80d8ff">RealQM vs DFT &mdash; feasibility across problem classes</a> ·
+    <a href="#news-realqm-dft" style="color:#80d8ff"><b>RealQM vs DFT &mdash; foundations (HK), method (KS), forms, feasibility</b></a> ·
     <a href="#news-x2cores" style="color:#80d8ff">The two-centre test &mdash; where the pseudo-atom core model works, and where it stops</a> &middot;
     <a href="#news-obsforce" style="color:#80d8ff">Forces at the observed geometry &mdash; a test needing no reference calculation</a> &middot;
     <a href="#news-water2" style="color:#80d8ff">Two structures of liquid water &mdash; what drives LDL / HDL</a> &middot;
@@ -5075,30 +5075,48 @@ P_j += dt&middot;(&Delta;P_j + 2&pi;&middot;u_{1&minus;j}&sup2;)              <s
       </div>
       <span class="tag tag-small">validation &middot; concrete cases</span>
     </div>
-    <div id="news-feasibility" class="card" style="border-color:#80d8ff;background:#0a1014;grid-column:1/-1;padding:18px">
-      <h3 style="color:#80d8ff">Validation &middot; RealQM vs DFT &mdash; feasibility across problem classes</h3>
-      <div class="desc" style="margin-top:6px">
-        An honest comparison on <b>two axes</b> (<a href="realqm_vs_dft_feasibility.html" style="color:#80d8ff"><b>full page</b></a>):
-        <b>accuracy</b> and <b>feasibility</b>. <b>Class A &mdash; small reaction mechanisms</b> (the four Medicine
-        examples, ~15&ndash;20-atom cores): DFT is more accurate &mdash; but that size was <i>chosen for
-        tractability and is DFT's home turf</i>, the accuracy was bought with <b>~60 years and orders of magnitude
-        more man/computing power</b> (tens of thousands of researchers, millions of core-years, billions of
-        dollars, multiple Nobels) vs RealQM's <b>one person + a laptop, in minutes</b>, and <b>real drug design is
-        not a 15-atom core</b>. <b>Class B &mdash; large-scale dynamics</b> (where the real problem lives): the
-        covalent reaction, selectivity and binding happen in a <b>full protein pocket + solvent, in motion</b>.
-        DFT-MD is femtosecond-locked (~minutes/step) &mdash; a &micro;s fold is <b>centuries to millennia</b> of
-        compute, so it tops out at ~ps. <b>RealQM runs it on a laptop</b>: chignolin (85 atoms) and Trp-cage
-        (190 atoms) on the <i>same</i> fixed 200&sup3; grid. Same cost, 85 vs 190 atoms &mdash; a place DFT
-        <b>categorically cannot go</b>. Honesty guard: RealQM's Class-B runs are <i>feasible but not yet validated
-        for accuracy</i> (blind folding needs biases; affinity needs dispersion) &mdash; it can operate where DFT
-        can't, and must still earn accuracy there.
+    <div id="news-realqm-dft" class="card" style="border-color:#80d8ff;background:#0a1014;grid-column:1/-1;padding:18px">
+      <span id="news-feasibility"></span>
+      <h3 style="color:#80d8ff">Validation &middot; RealQM vs DFT &mdash; foundations, method, forms, feasibility</h3>
+      <div class="desc" style="margin-top:6px;line-height:1.7">
+        Density functional theory in the Kohn&ndash;Sham form is the workhorse of quantum chemistry. RealQM is a
+        different model in the same three-dimensional setting. This card compares them in four parts.
+        <p style="margin:10px 0 2px"><b style="color:#80d8ff">1. Foundations: the Hohenberg&ndash;Kohn theorem.</b>
+        HK proves that the ground-state density determines the potential, so nothing is lost by using the density as the
+        variable. It uses only the structure of the Schr&ouml;dinger equation (a variational ground state, a universal part,
+        an external potential coupling through &int;v&rho;), not the Coulomb law or the Pauli principle; linearity enters at one
+        step only. For molecules it is nearly empty: the cusps of the density already show the nuclei and their charges
+        (Wilson). It is an existence theorem: the exact functional is unknown and QMA-hard to evaluate. It holds for RealQM
+        as well, so it cannot tell the models apart.
+        <a href="blog_hk_vs_realqm.html" style="color:#80d8ff">Blog: Hohenberg&ndash;Kohn versus RealQM</a></p>
+        <p style="margin:8px 0 2px"><b style="color:#80d8ff">2. Method: what Kohn&ndash;Sham is.</b> A KS program solves
+        N one-electron equations with an approximate exchange&ndash;correlation potential, a structure Slater used in 1951.
+        HK plays no part in the computation. KS does not approximate the wave function, refinement converges to the chosen
+        functional and not to Schr&ouml;dinger, and the error has no sign or bound. Its aim as a method is not declared, so it
+        is judged only by agreement with experiment or with CCSD(T): a calibrated model, accurate in many places, with known
+        failures.
+        <a href="blog_ks_dft_method.html" style="color:#80d8ff">Blog: What is Kohn&ndash;Sham DFT as a method?</a> &middot;
+        <a href="blog_dft_critique.html" style="color:#80d8ff">Blog: The critique of DFT, stated plainly</a> <span style="color:#888">(eight charges, from Gill, Burke, Perdew and co-authors, Cohen&ndash;Mori-S&aacute;nchez&ndash;Yang)</span></p>
+        <p style="margin:8px 0 2px"><b style="color:#80d8ff">3. Mathematical forms.</b> HF, KS and RealQM side by side.
+        KS and HF keep overlapping orbitals orthogonal (cost N<sup>3</sup>); RealQM uses densities with disjoint supports and
+        free walls (cost about N). KS puts what is missing into a chosen functional; RealQM has no functional, and the cost of
+        a wall is part of the model. HF on disjoint supports is RealQM's pair energy.
+        <a href="realqm_vs_hf.pdf" style="color:#ce93d8">Article: Hartree&ndash;Fock, DFT and RealQM (PDF)</a></p>
+        <p style="margin:8px 0 2px"><b style="color:#80d8ff">4. Feasibility and accuracy, status December 2026.</b>
+        On accuracy DFT is ahead: good functionals reach a few kcal/mol, while RealQM still over-binds molecules,
+        over-estimates the dipoles of polar bonds and under-estimates induced polarisation. On feasibility the scaling
+        favours RealQM: its cost grows with the volume, not as N<sup>3</sup>, and it runs on one GPU. Protein-size
+        computations exist (chignolin, villin, barnase&ndash;barstar in pieces), but they are feasibility runs, not validated
+        results: the route to whole proteins, the local potential path, is still being checked against the direct path on
+        small molecules, and the h&nbsp;0.2 mesh has not converged. RealQM can go where DFT is too expensive; it has yet to
+        earn accuracy there.
+        <a href="realqm_vs_dft_feasibility.html" style="color:#80d8ff">Older page: feasibility vs accuracy</a> &middot;
+        <a href="realqm_vs_dft_folding.html" style="color:#80d8ff">RealQM vs DFT for folding</a></p>
+        <p style="margin:8px 0 2px"><b style="color:#ffd54f">The open question.</b> Can a model with KS's
+        three-dimensional structure reach KS's accuracy with nothing fitted and at linear cost? Posed as a challenge
+        problem: <a href="#news-atlas" style="color:#ffd54f">Scientific Challenge Atlas proposal</a>.</p>
       </div>
-      <div style="margin-top:8px">
-        <a href="realqm_vs_dft_feasibility.html" style="color:#80d8ff">&#128196; Full page &mdash; feasibility vs accuracy, and what each cost</a> &middot;
-        <a href="chignolin_reduce.html" style="color:#66bb6a">&#9654; chignolin dynamics</a> &middot;
-        <a href="realqm_vs_dft_folding.html" style="color:#66bb6a">RealQM vs DFT for folding</a>
-      </div>
-      <span class="tag tag-small">feasibility vs accuracy &middot; investment</span>
+      <span class="tag tag-small">HK &middot; Kohn&ndash;Sham &middot; forms &middot; feasibility</span>
     </div>
     <div id="news-obsforce" class="card" style="border-color:#66bb6a;background:#0c1510;grid-column:1/-1;padding:18px">
       <h3 style="color:#66bb6a">Validation &middot; Forces at the observed geometry &mdash; a test that needs no reference calculation</h3>

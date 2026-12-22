@@ -1,0 +1,46 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>What Is Kohn–Sham DFT as a Method?</title>
+<style>body{font-family:Georgia,serif;max-width:760px;margin:40px auto;line-height:1.5;font-size:14px;color:#222}
+table{border-collapse:collapse;margin:1em 0}td,th{border:1px solid #bbb;padding:4px 10px;vertical-align:top}th{background:#f0f0f0}
+.note{font-family:sans-serif;font-size:13px;background:#fffbe6;border:1px solid #e0c96b;padding:8px;margin-bottom:24px}</style></head><body>
+<div class="note">Select from the title to the end (Cmd-A selects this note too), copy, and paste into Blogger compose mode.</div>
+<h1>What Is Kohn–Sham DFT as a Method?</h1>
+
+<p>Density functional theory (DFT) in the form of Kohn and Sham (KS, 1965) is the workhorse of computational chemistry and materials science. It is usually presented as a way to solve the many-electron Schrödinger equation, resting on the Hohenberg–Kohn (HK) theorem of 1964. This post asks what KS actually computes, what role HK plays in it, and what KS aims at. The answers are less obvious than the textbooks suggest.</p>
+
+<h2>What a KS program does</h2>
+<p>A KS calculation solves a one-electron mean-field model in three-dimensional space:</p>
+<ol>
+<li>Guess a density ρ.</li>
+<li>Build a potential v<sub>s</sub> = v<sub>ext</sub> + v<sub>H</sub>[ρ] + v<sub>xc</sub>[ρ]: the attraction of the nuclei, the classical Coulomb potential of the density, and an <b>exchange–correlation</b> potential taken from a chosen approximate functional (LDA, PBE, B3LYP, SCAN, and hundreds more).</li>
+<li>Solve N one-electron equations (−½Δ + v<sub>s</sub>)φ<sub>i</sub> = ε<sub>i</sub>φ<sub>i</sub> for orthonormal orbitals.</li>
+<li>Form ρ = Σ|φ<sub>i</sub>|² and repeat until self-consistent.</li>
+</ol>
+<p>Everything is fixed except the exchange–correlation functional. Choosing it defines the model, so KS is not one method but a <b>family of models indexed by the functional</b>. Structurally it is Hartree–Fock with the exchange operator replaced by a local potential of the density, which is what Slater proposed in 1951, thirteen years before HK.</p>
+
+<h2>HK is not used</h2>
+<p>Whatever the HK theorem means (and for molecules it means little, since the cusps of the density already show where the nuclei are and their charges), it plays <b>no part in the computation</b>. No step of the loop above invokes it. Remove HK and the program runs exactly as before; it would be called Slater's method with a better potential.</p>
+<p>HK enters only in the narrative around the computation: it guarantees that an exact exchange–correlation functional exists, so that KS with that functional would give the exact ground-state density and energy. But that functional is unknown, cannot be evaluated (doing so is QMA-hard, Schuch and Verstraete 2009), and is never used. Every real calculation uses an approximation that HK does not justify. In practice the theorem serves as <b>mathematics that lends credibility</b> to the method, not as a part of it.</p>
+
+<h2>KS does not aim at solving Schrödinger's equation</h2>
+<p>A method that solves an equation produces an approximate solution, and refining the method brings it closer. KS does neither:</p>
+<ul>
+<li><b>It does not approximate the wave function.</b> The determinant of KS orbitals is not an approximation to the many-electron Ψ. KS aims only at a density and an energy.</li>
+<li><b>Refinement does not converge to Schrödinger.</b> Refining the basis or the grid converges to the KS solution <i>of the chosen functional</i>. The distance from there to the exact solution is the functional error, and no parameter of the method drives it to zero.</li>
+<li><b>The error has no sign and no bound.</b> Hartree–Fock and configuration interaction give upper bounds to the exact energy; KS energies can lie on either side. The error cannot be estimated from the calculation itself.</li>
+<li><b>There is no convergent sequence of functionals.</b> Perdew's "Jacob's ladder" orders functionals by ingredients; climbing it does not converge, and higher rungs are not reliably better.</li>
+</ul>
+<p>The exact target named by the theory, the HK functional, is out of reach. What an <i>approximate</i> functional is supposed to approximate, and to what accuracy, is never stated as a quantity that could be checked. In that sense the aim of KS as a computational method is <b>not declared</b>. A method whose aim is not declared cannot be evaluated against that aim.</p>
+
+<h2>So how is KS judged?</h2>
+<p>Only by agreement: with experiment, or with more expensive methods such as CCSD(T) on small molecules, which themselves stand in for experiment. The benchmark record is real and impressive in places: the best hybrid functionals reach a few kcal/mol on large benchmark sets, and geometries to about 0.01 Å. It also has well-known failures: an electron partly repels itself, band gaps come out too small, dispersion is missing unless added, stretched bonds and transition-metal complexes go wrong. Many functionals contain parameters fitted to the very kind of data they are later tested on.</p>
+<p>That makes KS DFT a <b>calibrated model</b>, judged the way a force field is judged, only far more general. It is not a convergent approximation to the Schrödinger equation, and calling it a first-principles solution of that equation misdescribes it.</p>
+
+<h2>Not an outsider's complaint</h2>
+<p>This critique is made most sharply from inside DFT itself. Peter Gill wrote a satirical "Obituary: Density Functional Theory (1927–1993)" (2001): DFT died when it traded first principles for fitted functionals, and lives on as a semi-empirical method. Kieron Burke's "Perspective on density functional theory" (2012) describes a zoo of functionals, users picking whichever functional gives the answer they want, no systematic improvement and no way to estimate errors, and asks whether DFT is a first-principles theory at all. Medvedev, Bushmarinov, Sun, Perdew and Lyssenko showed in <i>Science</i> (2017) that newer, heavily fitted functionals give better energies but <b>worse densities</b>: DFT is "straying from the path toward the exact functional", the opposite of what a method approaching a declared target should do. Perdew has long argued against empirical fitting and for functionals built from exact constraints. Cohen, Mori-Sánchez and Yang (2008, 2012) set out the systematic failures: delocalisation, static correlation, band gaps and barriers. From outside, the strongly correlated electron community built whole new methods (DFT+U, dynamical mean-field theory) because DFT fails qualitatively for Mott insulators and transition-metal oxides.</p>
+<p>Nearly all of these critics accept DFT's usefulness. What they share is the point above: no declared, testable aim and no controlled error.</p>
+
+<h2>What follows</h2>
+<p>None of this diminishes the practical value of DFT. But it changes the question. If KS is a model judged by agreement with observation, then other models can be judged on the same terms, and the comparison is between models, not between "the Schrödinger equation" and an alternative. RealQM is such a model: like KS it works in three-dimensional space with N one-electron functions and Coulomb mean fields. Unlike KS, it has no exchange–correlation functional to choose or fit, and it replaces the orthogonality of overlapping orbitals, which costs N<sup>3</sup>, by densities with disjoint supports, which costs about N. Its aim is declared: the model itself, computed to mesh convergence, compared with experiment. Today it is less accurate than good DFT, and every failure points at a definite part of the model. Both are models; the difference is that one says what it is.</p>
+
+<p><i>References.</i> P. Hohenberg and W. Kohn, Phys. Rev. 136, B864 (1964). W. Kohn and L. J. Sham, Phys. Rev. 140, A1133 (1965). J. C. Slater, Phys. Rev. 81, 385 (1951). J. P. Perdew and K. Schmidt, AIP Conf. Proc. 577, 1 (2001). N. Schuch and F. Verstraete, Nature Physics 5, 732 (2009). P. M. W. Gill, Aust. J. Chem. 54, 661 (2001). K. Burke, J. Chem. Phys. 136, 150901 (2012). M. G. Medvedev, I. S. Bushmarinov, J. Sun, J. P. Perdew and K. A. Lyssenko, Science 355, 49 (2017). A. J. Cohen, P. Mori-Sánchez and W. Yang, Science 321, 792 (2008); Chem. Rev. 112, 289 (2012). L. Goerigk et al., Phys. Chem. Chem. Phys. 19, 32184 (2017) (GMTKN55). RealQM: github.com/Claes542/RealMolecule.</p>
+</body></html>
