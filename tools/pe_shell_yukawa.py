@@ -11,13 +11,16 @@ the deuteron (2p + 1e, target -(2.2246 - 0.782)) and the neutron (p + e, target 
 P1 finite elements with r^2 weight, generalized eigenproblem per domain, density mixing (after
 tools/deuteron_1d_shells.py).
 
-usage: python3 tools/pe_shell_yukawa.py a [--pauli]     (a = Yukawa range in fm)
+usage: python3 tools/pe_shell_yukawa.py a [--pauli] [--allpairs]     (a = Yukawa range in fm)
+--allpairs: the short-range term acts on every charge pair with the sign of Coulomb (one shared short-range
+'distance' e^2/r_eff = e^2/r + g e^{-r/a}/r): p-e attract, p-p and e-e repel.
 """
 import sys, numpy as np
 from scipy.linalg import eigh
 from scipy.optimize import minimize_scalar
 e2, hc, MASS = 1.44, 197.327, 938.9
 PAULI = '--pauli' in sys.argv
+ALL = '--allpairs' in sys.argv     # 2026-12-23: the short-range term for every charge pair (sign by charges): p-p and e-e repel
 
 def mats(x, V):
     n = len(x); a, b = x[:-1], x[1:]; L = b - a
@@ -62,8 +65,9 @@ def solve(r1, g, a, npr, ne, R=14.0, n=100, it=400):
     cent = lambda l: (lambda r: h2m*l*(l+1)/np.maximum(r, 1e-9)**2)
     for k in range(it):
         Pe = coul_dom(xe, rho_e); Pp = coul_dom(xp, rho_p); Ye = yuk_dom(xe, rho_e, a); Yp = yuk_dom(xp, rho_p, a)
-        Ve = lambda r: -e2*npr*Pp(r) - g*npr*Yp(r) + e2*(ne-1)*Pe(r)
-        Vp = lambda r: -e2*ne*Pe(r) - g*ne*Ye(r) + e2*(npr-1)*Pp(r)
+        gs = g if ALL else 0.0
+        Ve = lambda r: -e2*npr*Pp(r) - g*npr*Yp(r) + (e2*Pe(r) + gs*Ye(r))*(ne-1)
+        Vp = lambda r: -e2*ne*Pe(r) - g*ne*Ye(r) + (e2*Pp(r) + gs*Yp(r))*(npr-1)
         K, M, W = mats(xe, Ve); _, ve = eigh(h2m*K + W, M); un = ve[:, 0]*np.sign(ve[0, 0]); un /= np.sqrt(un @ M @ un)
         dens = 0; orbs = []
         for l, o in occ:
@@ -72,12 +76,13 @@ def solve(r1, g, a, npr, ne, R=14.0, n=100, it=400):
             q /= np.sqrt(q @ M2 @ q); orbs.append((l, o, q)); dens = dens + o/npr*q**2
         mix = 0.4; ue = np.sqrt(mix*un**2 + (1-mix)*ue**2); up = np.sqrt(mix*dens + (1-mix)*up**2)
         ue /= np.sqrt(ue @ M @ ue); up /= np.sqrt(up @ M2 @ up)
-        rho_e = ue**2; rho_p = up**2; Pe = coul_dom(xe, rho_e); Pp = coul_dom(xp, rho_p); Yp = yuk_dom(xp, rho_p, a)
+        rho_e = ue**2; rho_p = up**2; Pe = coul_dom(xe, rho_e); Pp = coul_dom(xp, rho_p); Yp = yuk_dom(xp, rho_p, a); Ye = yuk_dom(xe, rho_e, a)
         Te = h2m*(ue @ K @ ue)
         Tp = sum(o*(h2m*(q @ K2 @ q) + q @ mats(xp, cent(l))[2] @ q) for l, o, q in orbs)
         I = lambda f: 4*np.pi*trap(rho_e*f(xe)*xe**2, xe)
         Vc = -e2*ne*npr*I(Pp); Vy = -g*ne*npr*I(Yp)
-        Jee = e2*ne*(ne-1)/2*I(Pe); Jpp = e2*npr*(npr-1)/2*4*np.pi*trap(rho_p*Pp(xp)*xp**2, xp)
+        Jee = ne*(ne-1)/2*I(lambda r: e2*Pe(r) + gs*Ye(r))
+        Jpp = npr*(npr-1)/2*4*np.pi*trap(rho_p*(e2*Pp(xp) + gs*Yp(xp))*xp**2, xp)
         E = ne*Te + Tp + Vc + Vy + Jee + Jpp
         if abs(E - Eold) < 1e-7 and k > 15: break
         Eold = E
@@ -90,8 +95,8 @@ def best(g, a, npr, ne):
     d = solve(res.x, g, a, npr, ne); d['r1'] = res.x; return d
 
 if __name__ == '__main__':
-    a = float(sys.argv[1]); Ea = -(28.296 - 2*0.782); lo, hi = 20.0, 600.0
-    for i in range(12):
+    a = float(sys.argv[1]); Ea = -(28.296 - 2*0.782); lo, hi = 20.0, (3000.0 if ALL else 600.0)
+    for i in range(14):
         g = 0.5*(lo + hi)
         if best(g, a, 4, 2)['E'] < Ea: hi = g
         else: lo = g
@@ -99,5 +104,5 @@ if __name__ == '__main__':
     for nm, npr, ne, Eexp in [('alpha 4p+2e', 4, 2, Ea), ('d 2p+1e', 2, 1, -(2.2246 - 0.782)), ('n 1p+1e', 1, 1, 0.782)]:
         d = best(g, a, npr, ne)
         print('%s a %.2f g %.2f MeV fm | %-12s E %8.3f (exp %7.3f) rms_p %.2f r1 %.2f | Te %.1f Tp %.1f Vy %.1f '
-              'Vc %.2f Jpp %.2f Jee %.2f' % ('pauli  ' if PAULI else 'nopauli', a, g, nm, d['E'], Eexp, d['rmsp'],
+              'Vc %.2f Jpp %.2f Jee %.2f' % (('pauli  ' if PAULI else 'nopauli') + (' allpairs' if ALL else ''), a, g, nm, d['E'], Eexp, d['rmsp'],
               d['r1'], d['Te'], d['Tp'], d['Vy'], d['Vc'], d['Jpp'], d['Jee']), flush=True)
