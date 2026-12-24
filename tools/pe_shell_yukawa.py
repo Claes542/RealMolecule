@@ -11,7 +11,9 @@ the deuteron (2p + 1e, target -(2.2246 - 0.782)) and the neutron (p + e, target 
 P1 finite elements with r^2 weight, generalized eigenproblem per domain, density mixing (after
 tools/deuteron_1d_shells.py).
 
-usage: python3 tools/pe_shell_yukawa.py a [--pauli] [--allpairs]     (a = Yukawa range in fm)
+usage: python3 tools/pe_shell_yukawa.py a [--pauli] [--allpairs] [--core b c]     (a = Yukawa range in fm)
+--core b c: add a short-range p-e REPULSION + c g exp(-r/b)/r (b < a, same fitted g), the repulsive pendant of
+the attraction; p-p and e-e stay Coulomb.
 --allpairs: the short-range term acts on every charge pair with the sign of Coulomb (one shared short-range
 'distance' e^2/r_eff = e^2/r + g e^{-r/a}/r): p-e attract, p-p and e-e repel.
 """
@@ -21,6 +23,7 @@ from scipy.optimize import minimize_scalar
 e2, hc, MASS = 1.44, 197.327, 938.9
 PAULI = '--pauli' in sys.argv
 ALL = '--allpairs' in sys.argv     # 2026-12-23: the short-range term for every charge pair (sign by charges): p-p and e-e repel
+CB, CC = (float(sys.argv[sys.argv.index('--core')+1]), float(sys.argv[sys.argv.index('--core')+2])) if '--core' in sys.argv else (1.0, 0.0)     # range b, strength factor c of the p-e repulsion
 
 def mats(x, V):
     n = len(x); a, b = x[:-1], x[1:]; L = b - a
@@ -65,9 +68,10 @@ def solve(r1, g, a, npr, ne, R=14.0, n=100, it=400):
     cent = lambda l: (lambda r: h2m*l*(l+1)/np.maximum(r, 1e-9)**2)
     for k in range(it):
         Pe = coul_dom(xe, rho_e); Pp = coul_dom(xp, rho_p); Ye = yuk_dom(xe, rho_e, a); Yp = yuk_dom(xp, rho_p, a)
-        gs = g if ALL else 0.0
-        Ve = lambda r: -e2*npr*Pp(r) - g*npr*Yp(r) + (e2*Pe(r) + gs*Ye(r))*(ne-1)
-        Vp = lambda r: -e2*ne*Pe(r) - g*ne*Ye(r) + (e2*Pp(r) + gs*Yp(r))*(npr-1)
+        gs = g if ALL else 0.0; gr = CC*g
+        Re = yuk_dom(xe, rho_e, CB); Rp = yuk_dom(xp, rho_p, CB)
+        Ve = lambda r: -e2*npr*Pp(r) - g*npr*Yp(r) + gr*npr*Rp(r) + (e2*Pe(r) + gs*Ye(r))*(ne-1)
+        Vp = lambda r: -e2*ne*Pe(r) - g*ne*Ye(r) + gr*ne*Re(r) + (e2*Pp(r) + gs*Yp(r))*(npr-1)
         K, M, W = mats(xe, Ve); _, ve = eigh(h2m*K + W, M); un = ve[:, 0]*np.sign(ve[0, 0]); un /= np.sqrt(un @ M @ un)
         dens = 0; orbs = []
         for l, o in occ:
@@ -80,14 +84,15 @@ def solve(r1, g, a, npr, ne, R=14.0, n=100, it=400):
         Te = h2m*(ue @ K @ ue)
         Tp = sum(o*(h2m*(q @ K2 @ q) + q @ mats(xp, cent(l))[2] @ q) for l, o, q in orbs)
         I = lambda f: 4*np.pi*trap(rho_e*f(xe)*xe**2, xe)
-        Vc = -e2*ne*npr*I(Pp); Vy = -g*ne*npr*I(Yp)
+        Rp = yuk_dom(xp, rho_p, CB)
+        Vc = -e2*ne*npr*I(Pp); Vy = -g*ne*npr*I(Yp) + gr*ne*npr*I(Rp)
         Jee = ne*(ne-1)/2*I(lambda r: e2*Pe(r) + gs*Ye(r))
         Jpp = npr*(npr-1)/2*4*np.pi*trap(rho_p*(e2*Pp(xp) + gs*Yp(xp))*xp**2, xp)
         E = ne*Te + Tp + Vc + Vy + Jee + Jpp
         if abs(E - Eold) < 1e-7 and k > 15: break
         Eold = E
     rms = lambda u, x: np.sqrt(trap(u**2*x**4, x)/trap(u**2*x**2, x))
-    return dict(E=E, Te=ne*Te, Tp=Tp, Vc=Vc, Vy=Vy, Jee=Jee, Jpp=Jpp, rmsp=rms(up, xp), rmse=rms(ue, xe))
+    return dict(Vrep=gr*ne*npr*I(Rp), E=E, Te=ne*Te, Tp=Tp, Vc=Vc, Vy=Vy, Jee=Jee, Jpp=Jpp, rmsp=rms(up, xp), rmse=rms(ue, xe))
 
 def best(g, a, npr, ne):
     res = minimize_scalar(lambda r1: solve(r1, g, a, npr, ne)['E'], bounds=(0.15, 3.0), method='bounded',
@@ -95,7 +100,7 @@ def best(g, a, npr, ne):
     d = solve(res.x, g, a, npr, ne); d['r1'] = res.x; return d
 
 if __name__ == '__main__':
-    a = float(sys.argv[1]); Ea = -(28.296 - 2*0.782); lo, hi = 20.0, (3000.0 if ALL else 600.0)
+    a = float(sys.argv[1]); Ea = -(28.296 - 2*0.782); lo, hi = 20.0, (3000.0 if ALL or CC else 600.0)
     for i in range(14):
         g = 0.5*(lo + hi)
         if best(g, a, 4, 2)['E'] < Ea: hi = g
@@ -104,5 +109,6 @@ if __name__ == '__main__':
     for nm, npr, ne, Eexp in [('alpha 4p+2e', 4, 2, Ea), ('d 2p+1e', 2, 1, -(2.2246 - 0.782)), ('n 1p+1e', 1, 1, 0.782)]:
         d = best(g, a, npr, ne)
         print('%s a %.2f g %.2f MeV fm | %-12s E %8.3f (exp %7.3f) rms_p %.2f r1 %.2f | Te %.1f Tp %.1f Vy %.1f '
-              'Vc %.2f Jpp %.2f Jee %.2f' % (('pauli  ' if PAULI else 'nopauli') + (' allpairs' if ALL else ''), a, g, nm, d['E'], Eexp, d['rmsp'],
-              d['r1'], d['Te'], d['Tp'], d['Vy'], d['Vc'], d['Jpp'], d['Jee']), flush=True)
+              '(rep %.1f) Vc %.2f Jpp %.2f Jee %.2f' % (('pauli  ' if PAULI else 'nopauli') + (' allpairs' if ALL else '')
+              + (' core b %.2f c %.2f' % (CB, CC) if CC else ''), a, g, nm, d['E'], Eexp, d['rmsp'],
+              d['r1'], d['Te'], d['Tp'], d['Vy'], d['Vrep'], d['Vc'], d['Jpp'], d['Jee']), flush=True)
