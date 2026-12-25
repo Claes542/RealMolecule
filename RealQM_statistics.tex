@@ -1,0 +1,253 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{authblk}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{setspace}
+\newtheorem{proposition}{Proposition}
+\newcommand{\dd}{\,\mathrm{d}}
+
+\title{Schr\"odinger's Equation as Physical Statistics:\\ What Two Electrons Gain and Pay for Avoiding Each Other}
+\author[1]{Claes Johnson}
+\affil[1]{KTH Royal Institute of Technology, SE-100 44 Stockholm, Sweden \\
+\texttt{claesjohnson@gmail.com}}
+\date{\today \\[0.4em]
+\small\textit{Mathematical formulation by the author; implementation developed} \\
+\small\textit{with AI assistance (Claude, Anthropic).}}
+
+\begin{document}
+\setstretch{1.2}
+\maketitle
+
+\begin{abstract}
+Schr\"odinger's equation for $N$ electrons is posed in $3N$ dimensions, although its forces act in three. We ask what physics
+it expresses, in the simplest case where the question can be answered with numbers: the ground states of helium and of the
+hydrogen molecule. There the equation is a minimum principle for a statistics of joint positions, with two terms: the average
+Coulomb energy, and a cost for sharpness that belongs to the distribution as a whole. This is known. We use it to compare
+three descriptions of two electrons: Schr\"odinger's, the shared pair (Hartree--Fock), and the separate regions of RealQM.
+At fixed charge density, we compute what the electrons gain in repulsion by avoiding each other and what they pay in kinetic
+energy. In helium they gain $0.079$ Hartree and pay $0.037$; in H$_2$ at equilibrium the ratio is similar. A wall
+between the electrons gains about twice as much, and in RealQM with free walls it costs nothing. The real electrons thus use about half of the
+avoidance a wall offers, and the fraction grows smoothly to one as H$_2$ is pulled apart. A two-state model with nothing
+fitted gives the relation between cost and gain in both limits, and within 0.06 in between. The statistics explains the
+$3N$ dimensions. It does not explain why a distribution should have an energy of its own; that is where the unknown physics is.
+\end{abstract}
+
+\section{The question}
+
+For the hydrogen atom, Schr\"odinger's equation describes a charge density around a proton in three dimensions. For $N$
+electrons it describes one function $\psi(x_1,\dots,x_N)$ in $3N$ dimensions. The Coulomb forces and the kinetic term of each
+electron come from three dimensions; the joint function does not. Lorentz, Einstein and Schr\"odinger himself noted in 1926 that such a function has
+no evident meaning in space~\cite{Barandes}. Yet for helium and the hydrogen molecule the equation agrees with experiment to
+many digits, with no adjustable constant~\cite{Hylleraas}. How can it capture three-dimensional reality if it is not based on
+a three-dimensional picture?
+
+One answer is that it describes a \emph{statistics} of configurations in three dimensions. That reading has a long history:
+Madelung's fluid form~\cite{Madelung}, Bohm's theory~\cite{Bohm}, the diffusion processes of F\'enyes and
+Nelson~\cite{Fenyes,Nelson}, and derivations from Fisher information~\cite{Reginatto,HallReginatto}. We do not add to those
+derivations. We ask instead what the statistics says in numbers about the one thing that separates two electrons from two
+copies of one electron: that they avoid each other.
+
+RealQM~\cite{RealQM} gives the question its edge. It describes electrons as charge densities in ordinary space, each electron
+or pair in its own region, with walls between the regions. It keeps the Coulomb forces and the kinetic term of hydrogen, and gives up
+the joint function. The comparison shows what is lost.
+
+\section{The energy of a statistics}
+
+Take two electrons in a singlet ground state, in atomic units. The ground state $\psi$ has one sign, and is determined by
+$P=\psi^2$, the probability density of the joint positions $(x_1,x_2)$. It is the $P$ that minimises
+\begin{equation}
+E[P]=\frac18\int\frac{|\nabla P|^2}{P}\dd x_1\dd x_2+\int V(x_1,x_2)\,P\dd x_1\dd x_2,\label{E}
+\end{equation}
+where $V$ is the Coulomb energy of the configuration. The second term is an ordinary average. The first term is not: a single
+configuration has a Coulomb energy but no kinetic energy. The first term belongs to the distribution, and is large when $P$
+varies sharply. So $P$ cannot be mere ignorance of where the electrons are, since better knowledge would then cost no energy.
+
+\paragraph{Pairs of points in space.} In imaginary time, the equation is that of a population of \emph{pairs} of points in
+three-dimensional space, which take random steps and are copied or removed according to their Coulomb energy. The method is
+known as diffusion Monte Carlo~\cite{Anderson}. A small computation of this kind, with about 6000 pairs, gives helium the
+energy $-2.9045\pm0.0005$ Hartree (\texttt{tools/he\_random\_walk.py}), against $-2.9037$ from the equation in six
+dimensions. The six dimensions are a list of pairs. They are needed because one must know which point belongs to which.
+As for Brownian particles, one system in three dimensions gives nonlinear equations, and all possibilities at once give a
+linear equation in many dimensions. The difference is that the random motion of a Brownian particle has a known cause, while
+copying and removal of electrons is a method of calculation.
+
+\section{Gain and cost of avoidance}
+
+Let $\rho(x)=2\int P(x,y)\dd y$ be the charge density, and write
+$P(x,y)=\tfrac12\rho(x)\,\varphi(y;x)^2$, where $\varphi(\cdot\,;x)^2$ is the distribution of one electron when the other is at
+$x$, so that $\int\varphi(y;x)^2\dd y=1$.
+
+\begin{proposition}
+The kinetic energy is the sum of a cost of the density's shape and a cost of dependence:
+\begin{equation}
+T=\frac18\int\frac{|\nabla\rho|^2}{\rho}\dd x+T_{\rm dep},\qquad
+T_{\rm dep}=\frac12\int\rho(x)\int|\nabla_x\varphi(y;x)|^2\dd y\dd x\ \ge 0.\label{Tdep}
+\end{equation}
+$T_{\rm dep}=0$ if and only if $\varphi$ does not depend on $x$, that is, if the electrons are independent, $P=\tfrac14\rho(x)\rho(y)$.
+\end{proposition}
+\begin{proof}
+By symmetry $T=\int|\nabla_x\psi|^2\dd x\dd y$ with $\psi=\sqrt{\rho/2}\,\varphi$. Expand the square. The cross term contains
+$\int\varphi\nabla_x\varphi\dd y=\tfrac12\nabla_x\int\varphi^2\dd y=0$.
+\end{proof}
+
+The splitting is known in quantum chemistry~\cite{Sears,Hunter}, and for two electrons $T_{\rm dep}$ is the correlation kinetic energy
+of density functional theory~\cite{LevyPerdew,HuangUmrigar}. Its meaning here is direct: \emph{it is what it costs that the
+cloud of one electron changes when the other one moves.}
+
+We compare the true state with the \emph{shared pair} $\tfrac14\rho\rho$ at the same density $\rho$. Its repulsion is $J/2$ with
+$J=\tfrac12\int\!\!\int\rho(x)\rho(y)/|x-y|$. With $V_{ee}$ the true repulsion,
+\begin{equation}
+\text{gain}=J/2-V_{ee},\qquad \text{cost}=T_{\rm dep},\qquad \text{net}=\text{gain}-\text{cost}.
+\end{equation}
+Attraction to the nuclei and the first term of~\eqref{Tdep} are the same for both and drop out.
+
+\begin{table}[t]\centering
+\caption{Two-electron atoms: what avoidance gains and costs, in Hartree. Hylleraas functions with exact integrals; the density
+integrals by quadrature. \texttt{tools/avoidance\_balance.py}.}\label{tions}
+\begin{tabular}{lrrrrr}\toprule
+ & energy & gain & cost & net & cost/gain\\\midrule
+H$^-$ & $-0.5277$ & 0.0699 & 0.0279 & 0.0420 & 0.399\\
+He & $-2.9037$ & 0.0788 & 0.0366 & 0.0421 & 0.465\\
+Li$^+$ & $-7.2799$ & 0.0834 & 0.0398 & 0.0435 & 0.478\\
+Be$^{2+}$ & $-13.6556$ & 0.0858 & 0.0415 & 0.0443 & 0.484\\
+C$^{4+}$ & $-32.4062$ & 0.0883 & 0.0432 & 0.0451 & 0.489\\
+Ne$^{8+}$ & $-93.9068$ & 0.0903 & 0.0445 & 0.0458 & 0.493\\
+\bottomrule\end{tabular}
+\end{table}
+
+Table~\ref{tions} shows the atoms. \textbf{The cost is nearly half of the gain}, and approaches one half as the nuclear charge
+grows. The reason is simple. If electrons start from independence and avoid each other a little, by an amount $s$, the gain grows as
+$as$ and the cost as $bs^2$. The minimum of $bs^2-as$ is at $s=a/2b$, where the cost is $a^2/4b$ and the gain $a^2/2b$. At large nuclear charge the
+repulsion is a small disturbance and the rule becomes exact, a known limit~\cite{LevyPerdew}. The rule says that nature pays back half of what avoidance brings.
+
+\section{The wall}
+
+In the simplest RealQM description each of the two electrons has its own region, with a wall between them. In helium the wall is
+a plane through the nucleus; in H$_2$ it is the plane midway between the protons. Put the same total density $\rho$ on the two sides,
+one electron on each. With $\sigma=\pm1$ on the two sides, the repulsion becomes
+\begin{equation}
+J/2-W,\qquad W=\frac14\int\!\!\int\frac{\sigma(x)\rho(x)\,\sigma(y)\rho(y)}{|x-y|}\dd x\dd y .
+\end{equation}
+$W$ is the gain of the wall: with one electron on each side avoidance is complete across the plane. The \emph{degree of avoidance} of the real electrons is
+$\lambda=\text{gain}/W$: zero for the shared pair, one for the wall.
+
+\begin{table}[t]\centering
+\caption{Real electrons and a wall, at the exact density of the full configuration-interaction state (aug-cc-pVQZ). Hartree and bohr.
+The finite basis
+gives gain and cost about $2\,\%$ too small, compare helium in Table~\ref{tions}. \texttt{tools/avoidance\_wall.py}.}\label{twall}
+\begin{tabular}{lrrrrrr}\toprule
+ & gain & cost & gain of the wall $W$ & $\lambda$ & cost/gain & two-state~\eqref{two}\\\midrule
+He & 0.0772 & 0.0361 & 0.1569 & 0.492 & 0.468 & 0.465\\
+H$_2$, $R=0.7$ & 0.0717 & 0.0331 & 0.1435 & 0.500 & 0.461 & 0.464\\
+H$_2$, $R=1.0$ & 0.0715 & 0.0326 & 0.1390 & 0.514 & 0.456 & 0.462\\
+H$_2$, $R=1.4$ & 0.0737 & 0.0330 & 0.1357 & 0.543 & 0.448 & 0.456\\
+H$_2$, $R=1.8$ & 0.0791 & 0.0346 & 0.1353 & 0.585 & 0.437 & 0.448\\
+H$_2$, $R=2.2$ & 0.0882 & 0.0370 & 0.1378 & 0.640 & 0.420 & 0.434\\
+H$_2$, $R=2.6$ & 0.1015 & 0.0398 & 0.1434 & 0.708 & 0.392 & 0.414\\
+H$_2$, $R=3.0$ & 0.1188 & 0.0420 & 0.1520 & 0.781 & 0.353 & 0.384\\
+H$_2$, $R=3.5$ & 0.1441 & 0.0418 & 0.1664 & 0.866 & 0.290 & 0.333\\
+H$_2$, $R=4.0$ & 0.1692 & 0.0373 & 0.1824 & 0.927 & 0.221 & 0.272\\
+H$_2$, $R=5.0$ & 0.2065 & 0.0223 & 0.2101 & 0.983 & 0.108 & 0.156\\
+H$_2$, $R=6.0$ & 0.2277 & 0.0108 & 0.2285 & 0.996 & 0.047 & 0.080\\
+H$_2$, $R=8.0$ & 0.2499 & 0.0021 & 0.2499 & 1.000 & 0.008 & 0.018\\
+\bottomrule\end{tabular}
+\end{table}
+
+\begin{figure}[t]\centering\includegraphics[width=\textwidth]{avoidance_balance.png}
+\caption{Left: H$_2$ from short to long distance. Real electrons gain about half of what a wall gains near equilibrium, and all of it
+when the atoms separate; their cost rises, passes a maximum near $R=3$--$3.5$, and vanishes. Right: cost over gain against the
+degree of avoidance, with the two-state model~\eqref{two}.}\label{fig}
+\end{figure}
+
+Table~\ref{twall} and Figure~\ref{fig} give the result. In helium and in H$_2$ at equilibrium, $\lambda$ is about one half.
+\textbf{The wall separates the electrons about twice as effectively as nature does.} When H$_2$ is pulled apart, $\lambda$ rises
+smoothly to one and the cost falls to zero. One electron then stays at each proton, and the wall is the right description.
+
+\paragraph{A two-state model.} Let the state turn from the shared pair ($t=0$) to the separated pair ($t=\pi/2$), as two orthogonal
+states mix. The gain is then $W\sin t$, linear for small $t$, and the cost is $b(1-\cos t)$, quadratic for small $t$.
+
+\begin{proposition}
+At the minimum of $b(1-\cos t)-W\sin t$, with $\lambda=\sin t$,
+\begin{equation}
+\frac{\text{cost}}{\text{gain}}=\frac{\sqrt{1-\lambda^2}}{1+\sqrt{1-\lambda^2}} .\label{two}
+\end{equation}
+\end{proposition}
+\begin{proof}
+At the minimum $b\sin t=W\cos t$. Hence cost/gain $=\dfrac{b(1-\cos t)}{W\sin t}=\dfrac{\cos t\,(1-\cos t)}{\sin^2t}=\dfrac{\cos t}{1+\cos t}$.
+\end{proof}
+
+The relation contains neither $b$ nor $W$, and nothing is fitted. It gives one half for weak avoidance and zero for complete
+avoidance. The computed values follow it within 0.06 (Table~\ref{twall}); it is best for the compact systems and too high for stretched
+H$_2$. It is a model, not a derivation: that the wall is the right end state, and that the density stays fixed, are assumptions.
+
+\section{Three descriptions of two electrons}
+
+\begin{table}[h]\centering
+\caption{The same energy~\eqref{E} with three assumptions about how the electrons depend on each other. Energies in Hartree, each at its own best
+density; RealQM free wall from the axisymmetric solver, H$_2$ at its equilibrium.}\label{three}
+\begin{tabular}{lllrr}\toprule
+ & form of $P$ & avoidance & He & H$_2$\\\midrule
+shared pair & $\tfrac14\rho(x)\rho(y)$ & none, no cost & $-2.862$ & $-1.133$\\
+Schr\"odinger & any & partial, paid for & $-2.904$ & $-1.174$\\
+RealQM, free wall & one electron on each side & complete, not paid for & $-3.026$ & $-1.276$\\\bottomrule
+\end{tabular}
+\end{table}
+
+In~\eqref{E} a jump of the density at a wall would cost infinitely much. RealQM with free walls does not count it, which is why its energy can
+lie below the true value. One might think that the remedy is to charge the wall with the right cost. Table~\ref{twall} shows that this is not enough. The
+free wall has \emph{two} errors: it pays nothing, and near equilibrium it gains twice too much. In helium, charging the wall with the real cost
+$0.037$ would remove less than a third of the $0.122$ by which the energy is too low. A correct three-dimensional description needs \emph{partial}
+avoidance in compact systems and complete avoidance at separation, with a cost tied to the degree. The two-state model shows what such
+a law looks like when it is known, but it takes both end states as given and does not yet say what fixes $b$ in terms of densities in space.
+Mixing of the shared and the separated pair is well known in quantum chemistry since Coulson and Fischer~\cite{CoulsonFischer}; there it is done with orbitals, that is, with the joint function.
+
+\section{What the statistics explains, and what it does not}
+
+\emph{It explains the dimensions.} A list of pairs needs six numbers per entry. Nothing six-dimensional has to exist.
+
+\emph{It explains why the equation is linear}, in the sense that all possibilities described together obey a linear equation, as in Brownian motion.
+
+\emph{It does not explain the cost.} Why should a distribution have an energy of its own? In~\eqref{E} it is postulated. In hydrogen it is what
+keeps the electron from falling into the proton. In helium the same term makes partial avoidance better than complete avoidance. A real charge cloud that resists compression would explain
+the part that depends on $\rho$, and this is the picture of RealQM. It would not by itself explain $T_{\rm dep}$, which needs the cloud of one electron to depend on the
+position of the other. This is the point at which stdQM has a formula without a picture, and RealQM a picture without a formula.
+
+\paragraph{Limits.} (i) With one sign, $P$ determines the state. For excited states, and in general for more than two electrons, $\psi$ changes sign and $P$ is not enough.
+(ii) Currents and time dependence need the phase, and derivations that start from densities do not recover Schr\"odinger's equation without a separate condition on
+it, as Wallstrom showed~\cite{Wallstrom}. (iii) By Bell's theorem and the experiments on entangled particles, no local statistics of separate
+particles reproduces all correlations. (iv) The numbers concern two electrons only.
+
+\section{Conclusion}
+
+For two electrons, Schr\"odinger's equation can be read as a statistics of joint positions in ordinary space with a cost for sharpness. Avoiding each
+other, the electrons in helium and in H$_2$ at equilibrium take about half of what a wall between them would give, and pay for it nearly half of what they gain. As
+H$_2$ separates they take all of it and pay nothing. This gives a definite target for a theory in three dimensions: the degree of avoidance, and its cost,
+as a consequence of densities in space. We do not have that theory.
+
+\paragraph{What is new.} The energy as Fisher information, the splitting of the kinetic energy, the limit one half and the cost
+curve for H$_2$~\cite{Crisostomo} are known. We have not found the comparison with a wall, the degree of avoidance $\lambda$, or relation~\eqref{two} in this use in the literature, but our search was limited.
+
+\begin{thebibliography}{99}\small
+\bibitem{Barandes} J. A. Barandes, Historical debates over the physical reality of the wave function, arXiv:2602.09397 (2026).
+\bibitem{Hylleraas} E. A. Hylleraas, Neue Berechnung der Energie des Heliums im Grundzustande, sowie des tiefsten Terms von Ortho-Helium, Z. Phys. \textbf{54} (1929) 347--366.
+\bibitem{Madelung} E. Madelung, Quantentheorie in hydrodynamischer Form, Z. Phys. \textbf{40} (1927) 322--326.
+\bibitem{Bohm} D. Bohm, A suggested interpretation of the quantum theory in terms of ``hidden'' variables. I, II, Phys. Rev. \textbf{85} (1952) 166--193.
+\bibitem{Fenyes} I. F\'enyes, Eine wahrscheinlichkeitstheoretische Begr\"undung und Interpretation der Quantenmechanik, Z. Phys. \textbf{132} (1952) 81--106.
+\bibitem{Nelson} E. Nelson, Derivation of the Schr\"odinger equation from Newtonian mechanics, Phys. Rev. \textbf{150} (1966) 1079--1085.
+\bibitem{Reginatto} M. Reginatto, Derivation of the equations of nonrelativistic quantum mechanics using the principle of minimum Fisher information, Phys. Rev. A \textbf{58} (1998) 1775--1778.
+\bibitem{HallReginatto} M. J. W. Hall and M. Reginatto, Schr\"odinger equation from an exact uncertainty principle, J. Phys. A \textbf{35} (2002) 3289--3303.
+\bibitem{Wallstrom} T. C. Wallstrom, Inequivalence between the Schr\"odinger equation and the Madelung hydrodynamic equations, Phys. Rev. A \textbf{49} (1994) 1613--1617.
+\bibitem{Anderson} J. B. Anderson, A random-walk simulation of the Schr\"odinger equation: H$_3^+$, J. Chem. Phys. \textbf{63} (1975) 1499--1503.
+\bibitem{Sears} S. B. Sears, R. G. Parr and U. Dinur, On the quantum-mechanical kinetic energy as a measure of the information in a distribution, Isr. J. Chem. \textbf{19} (1980) 165--173.
+\bibitem{Hunter} G. Hunter, Conditional probability amplitudes in wave mechanics, Int. J. Quantum Chem. \textbf{9} (1975) 237--242.
+\bibitem{LevyPerdew} M. Levy and J. P. Perdew, Hellmann--Feynman, virial, and scaling requisites for the exact universal density functionals, Phys. Rev. A \textbf{32} (1985) 2010--2021.
+\bibitem{HuangUmrigar} C.-J. Huang and C. J. Umrigar, Local correlation energies of two-electron atoms and model systems, Phys. Rev. A \textbf{56} (1997) 290--296.
+\bibitem{Crisostomo} S. Crisostomo, M. Levy and K. Burke, Can the Hartree--Fock kinetic energy exceed the exact kinetic energy?, J. Chem. Phys. \textbf{157} (2022); arXiv:2206.11372.
+\bibitem{CoulsonFischer} C. A. Coulson and I. Fischer, Notes on the molecular orbital treatment of the hydrogen molecule, Phil. Mag. \textbf{40} (1949) 386--393.
+\bibitem{RealQM} C. Johnson, \emph{Real Quantum Mechanics}.
+\end{thebibliography}
+\end{document}
