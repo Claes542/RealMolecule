@@ -28,7 +28,7 @@ k = k<sub>D</sub>(b)&beta; / [1 &minus; (1&minus;&beta;) k<sub>D</sub>(b)/k<sub>
 </div>
 <div class="panel">
   A: <select id="recA"></select> &nbsp; B: <select id="recB"></select><br><br>
-  charges: <select id="set"><option value="rq">RealQM</option><option value="ref">HF</option><option value="net">net charge only</option></select>
+  charges: <select id="set"><option value="rq">RealQM</option><option value="ref">HF</option><option value="amber">AMBER</option><option value="net">net charge only</option></select>
   &nbsp; ionic strength (M): <input id="I" type="number" value="0.15" step="0.01" style="width:60px"><br><br>
   trajectories: <input id="N" type="number" value="200" style="width:60px">
   &nbsp; b (&Aring;): <input id="b" type="number" value="40" style="width:50px"> &nbsp; q (&Aring;): <input id="q" type="number" value="100" style="width:50px"><br><br>
@@ -43,7 +43,7 @@ k = k<sub>D</sub>(b)&beta; / [1 &minus; (1&minus;&beta;) k<sub>D</sub>(b)/k<sub>
 // ---------- constants (kcal/mol, Angstrom, ps) ----------
 const BOHR = 0.529177, KT = 0.0019872 * 298.15, COUL = 332.0637, EPS = 78.5, ETA = 8.9e-4;
 const KT_J = 1.380649e-23 * 298.15;
-const RECS = ['chig_mfcc_q'];
+const RECS = ['chig_mfcc_q', 'barnase_mfcc_q', 'barstar_mfcc_q'];
 const q_ = new URLSearchParams(location.search);
 let stopFlag = false;
 const $ = id => document.getElementById(id);
@@ -58,7 +58,8 @@ async function loadBody(name, set) {
   let c = [0, 0, 0];
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) { x[3 * i + k] = d.atoms[i][k + 1] * BOHR; c[k] += x[3 * i + k] / n; }
   for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) x[3 * i + k] -= c[k];
-  const qs = d[set === 'net' ? 'q_rq' : 'q_' + set], Q = qs.reduce((s, v) => s + v, 0);
+  const qs = d[set === 'net' ? 'q_rq' : 'q_' + set]; if (!qs) { $('status').textContent = name + ' has no ' + set + ' charges'; throw new Error('no charges ' + set); }
+  const Q = qs.reduce((s, v) => s + v, 0);
   for (let i = 0; i < n; i++) { q[i] = set === 'net' ? 0 : qs[i]; if (d.atoms[i][0] !== 'H') heavy.push(i); }
   let rg = 0; for (let i = 0; i < n; i++) rg += x[3 * i] ** 2 + x[3 * i + 1] ** 2 + x[3 * i + 2] ** 2; rg = Math.sqrt(rg / n);
   let rmax = 0; for (let i = 0; i < n; i++) rmax = Math.max(rmax, Math.hypot(x[3 * i], x[3 * i + 1], x[3 * i + 2]));
@@ -173,7 +174,7 @@ const TO_M = 6.02214e23 * 1e-27 * 1e12;   // A^3/ps -> M^-1 s^-1
 // ---------- drawing ----------
 function draw(S, trail) {
   const cv = $('cv'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
-  const sc = 4.0, ox = cv.width / 2 - 40, oy = cv.height / 2;
+  const sc = Math.min(4, 220 / (parseFloat($('b').value) + S.B.rmax)), ox = cv.width / 2 - 20, oy = cv.height / 2;
   if (trail && trail.length > 1) { g.strokeStyle = '#3a5'; g.beginPath(); trail.forEach((p, i) => i ? g.lineTo(ox + sc * p[0], oy - sc * p[1]) : g.moveTo(ox + sc * p[0], oy - sc * p[1])); g.stroke(); }
   for (const [body, R, c] of [[S.A, S.RA, [0, 0, 0]], [S.B, S.RB, S.cB]]) {
     const x = body.xAll || body.x, m = x.length / 3, w = new Float64Array(3 * m); place(body, R, c, w);
@@ -187,7 +188,9 @@ function draw(S, trail) {
 async function setup() {
   const set = $('set').value, I = parseFloat($('I').value);
   const A = await loadBody($('recA').value, set), B = await loadBody($('recB').value, set);
-  return makeSystem(A, B, I);
+  // the start sphere must lie outside contact: raise b (and q) for large proteins
+  const bMin = Math.ceil(A.rmax + B.rmax + 10); if (parseFloat($('b').value) < bMin) { $('b').value = bMin; if (parseFloat($('q').value) < 2.5 * bMin) $('q').value = Math.ceil(2.5 * bMin); }
+  const S = makeSystem(A, B, I); S.cB = [parseFloat($('b').value), 0, 0]; return S;   // B drawn at the start distance, not on top of A
 }
 async function run() {
   stopFlag = false;
@@ -208,6 +211,7 @@ async function run() {
     if (done % 5 === 0 || done === N) console.log('PPBD step=' + done + ' of ' + N + ' set ' + set + ' I ' + I + ' beta ' + beta.toFixed(4) + ' +- ' + se.toFixed(4) + ' k_on ' + (k * TO_M).toExponential(3) + ' capped ' + capped + ' mean steps ' + (steps / done).toFixed(0));
     draw(S); $('live').innerHTML += r.hit ? ' &mdash; <b>ENCOUNTER</b>' : ' &mdash; escaped'; await new Promise(r => setTimeout(r, 0));
   }
+  console.log('PPBD time per step ' + ((performance.now() - t0) / steps).toFixed(1) + ' ms');
   console.log('DUMPED (PPBD done)');
 }
 async function watch() {
@@ -215,13 +219,20 @@ async function watch() {
   // animate one trajectory in chunks
   const D = S.A.Dt + S.B.Dt; S.RA = randRot(); S.RB = randRot();
   let u = [gauss(), gauss(), gauss()], nu = Math.hypot(...u); S.cB = u.map(v => b * v / nu);
+  // ?start=15 (2026-12-26): begin in the crystal orientation of barnase-barstar, pulled out 15 A along the line of centres
+  let P = null; if (q_.get('start') !== null && S.A.name.startsWith('barnase') && S.B.name.startsWith('barstar')) {
+    P = await (await fetch('protein_esp/barnase_barstar_pose.json')).json(); const n = Math.hypot(...P.c);
+    S.RA = I3(); S.RB = P.R.slice(); S.cB = P.c.map(v => v * (1 + parseFloat(q_.get('start')) / n));
+    // turn the pair so that the line of centres lies along the picture's x axis
+    const e = P.c.map(v => v / n), th = Math.acos(e[0]), m = Math.hypot(e[1], e[2]), w = [0, e[2] / m * th, -e[1] / m * th], W = rotMul(I3(), w), c = S.cB.slice();
+    S.RA = rotMul(S.RA, w); S.RB = rotMul(S.RB, w); S.cB = [0, 1, 2].map(i => W[3 * i] * c[0] + W[3 * i + 1] * c[1] + W[3 * i + 2] * c[2]); }
   const trail = []; let tW = 0;
   const tick = () => { if (stopFlag) return;
     // steps per frame: 50 far away, 5 within 5 A of contact, so the approach is seen step by step
     let r = null; for (let k = 0; k < 2; k++) { r = trajectory1(S, D); tW += parseFloat(q_.get('wdt') || '2');
       if (r.nc >= 3 || r.dc > qR) break; }
     trail.push(S.cB.slice()); if (trail.length > 400) trail.shift(); draw(S, trail);
-    $('status').innerHTML = `${(tW / 1000).toFixed(2)} ns, centre distance ${r.dc.toFixed(1)} A, contacts ${r.nc}, E ${r.E.toFixed(2)} kcal/mol` + (r.nc >= 3 ? ' — ENCOUNTER' : r.dc > qR ? ' — escaped' : '');
+    $('status').innerHTML = `${(tW / 1000).toFixed(2)} ns, centre distance ${r.dc.toFixed(1)} A, contacts ${r.nc}, E ${r.E.toFixed(2)} kcal/mol` + (P ? ` (crystal complex: ${Math.hypot(...P.c).toFixed(1)} A)` : '') + (r.nc >= 3 ? ' — ENCOUNTER' : r.dc > qR ? ' — escaped' : '');
     if (r.nc < 3 && r.dc <= qR) requestAnimationFrame(tick); };
   tick();
 }
@@ -237,7 +248,8 @@ function trajectory1(S, D) {
   return f;
 }
 $('run').onclick = run; $('stop').onclick = () => { stopFlag = true; }; $('watch').onclick = watch;
+for (const s of ['recA', 'recB', 'set']) $(s).onchange = () => setup().then(draw);
 setup().then(draw);
-if (q_.get('auto') === '1') run();
+if (q_.get('auto') === '1') run(); if (q_.get('watch') === '1') watch();
 </script>
 </body></html>

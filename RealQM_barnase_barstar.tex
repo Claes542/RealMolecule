@@ -1,0 +1,220 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,graphicx,booktabs,authblk}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{setspace}
+\newcommand{\M}{\,M$^{-1}$s$^{-1}$}
+
+\title{How Two Proteins Find Each Other:\\ Barnase and Barstar with Charges from RealQM}
+\author[1]{Claes Johnson}
+\affil[1]{KTH Royal Institute of Technology, SE-100 44 Stockholm, Sweden \\
+\texttt{claesjohnson@gmail.com}}
+\date{\today \\[0.4em]
+\small\textit{Mathematical formulation by the author; implementation and numerical} \\
+\small\textit{experiments developed with AI assistance (Claude, Anthropic).}}
+
+\begin{document}
+\setstretch{1.15}
+\maketitle
+
+\begin{abstract}
+The bacterial enzyme barnase and its inhibitor barstar find each other in water with the help of their charges. We compute the charge
+distribution of both proteins, 3159 atoms in all, with RealQM, a model of electrons as charge densities in ordinary space, with no parameter fitted to
+molecules. The proteins are cut into 396 small pieces, and the result is compared with Hartree--Fock (HF/6-31G*) on the same
+pieces and with the AMBER force field. On the protein surface RealQM has the right pattern (correlation with HF $0.94$ for barstar and $0.90$ for barnase) but
+it is too polar, by a factor $1.2$, and AMBER is closer to HF. We then let the two proteins diffuse towards each other in a Brownian
+dynamics simulation. The encounter rate with RealQM charges equals the rate with HF charges within the statistical error of
+about $10\,\%$, at two salt concentrations. The net charges alone give much less of an increase, at most about $30\,\%$ at contact distances of $6.5$~\AA{} and more; the pattern of the charge matters. The rate is
+thus insensitive to the errors that RealQM makes at the surface, and for the same reason it is a weak test of them. Structures predicted by
+AlphaFold give the same rates as the crystal structures at contact distances of $8$~\AA{} and more.
+\end{abstract}
+
+\section{The question}
+
+Barnase cuts RNA, and would kill the bacterium that makes it if barstar did not block it. The two bind quickly. Measurements show that electrostatic forces raise the
+rate by several orders of magnitude~\cite{SchreiberFersht}, and that salt, which screens these forces, lowers it. The pair is therefore a standard
+test for simulations of how proteins meet~\cite{GabdoullineWade}.
+
+Such simulations need the charge distribution of each protein. It is usually taken from a force field, whose atomic charges are
+fitted to quantum chemistry for small fragments. Here we take it from RealQM~\cite{RealQM}, where nothing is fitted to molecules, and ask two questions:
+\begin{enumerate}
+\item How close is the electric potential on the protein surface to that of Hartree--Fock?
+\item Does the difference matter for the rate at which the proteins meet?
+\end{enumerate}
+Hartree--Fock is used as a proxy for the true charge distribution. It is itself approximate.
+
+\section{The charge distributions}
+
+\paragraph{Structures.} The crystal structure 1BRS~\cite{Buckle}: barnase, chain B, 110 residues, 1727 atoms, charge $+2$; barstar, chain F, 89 residues, 1432 atoms, charge $-6$ (the crystallised variant with Cys40 and Cys82 replaced by Ala).
+Chain F is the complete copy of barstar; for the encounter it is placed on chain E, the partner of chain B.
+Hydrogens, missing side-chain atoms and AMBER charges were added with PDB2PQR and PROPKA at pH 7~\cite{PDB2PQR}.
+
+\paragraph{Pieces.} A whole protein is too large for a direct calculation. Each protein is cut at the peptide links into single residues with
+end caps, and the caps, joined two and two, are subtracted (molecular fractionation with conjugate caps~\cite{MFCC}). This gives 219 pieces for barnase and 177 for barstar. Each piece is
+computed in the field of the AMBER charges of the rest of its protein.
+
+\paragraph{RealQM.} Each electron pair of the Lewis structure is a charge density in its own region of space. The regions do not overlap. An electron
+pair has the kinetic term of hydrogen for each electron and the Coulomb forces. The wall between two pairs carries a cost
+fixed by the energy level $\varepsilon$ of the pair itself, $\beta=\sqrt{-2\varepsilon}$. The inner shell of C, N and O is replaced by a
+core whose radius is taken from the model of the free atom. The mesh is $0.1$ bohr, and $0.12$ for the largest pieces. The walls move during a first phase of 250 steps, and are then held while the densities converge.
+
+\paragraph{Reference.} HF/6-31G* on the same 396 pieces in the same field. All converged.
+
+\begin{table}[t]\centering
+\caption{Electric potential at 3000 points on the surface of each protein, against HF. Slope: 1 is the right size, above 1 is too polar. The dipole
+moments are taken about the centre of nuclear charge. \texttt{runs\_cc/bb\_results.txt}.}\label{tsurf}
+\begin{tabular}{llrrrrrr}\toprule
+ & & correlation & slope & RMS error & mean error & dipole & angle to HF\\
+ & & & & (Ha) & (Ha) & / HF & (degrees)\\\midrule
+barstar & RealQM & 0.943 & 1.18 & 0.0369 & $+0.0086$ & 1.155 & 9.4\\
+ & AMBER & 0.977 & 1.15 & 0.0238 & $-0.0043$ & 1.150 & 7.1\\
+barnase & RealQM & 0.896 & 1.25 & 0.0485 & $+0.0222$ & 1.171 & 15.7\\
+ & AMBER & 0.973 & 1.13 & 0.0193 & $-0.0003$ & 1.242 & 3.7\\
+\bottomrule\end{tabular}
+\end{table}
+
+\paragraph{Result.} Table~\ref{tsurf}. RealQM gives the right overall pattern in both proteins, and is too polar. AMBER is closer to HF by
+every measure of the potential. This is not surprising, since AMBER's charges were fitted to HF/6-31G* potentials of amino acids. The
+total dipole moments of the two are equally close to HF in size, but RealQM's points in a slightly different direction.
+
+\begin{table}[t]\centering
+\caption{The pieces one by one: median over the pieces of each kind, RealQM against HF.}\label{tpieces}
+\begin{tabular}{llrrrr}\toprule
+ & kind & number & dipole / HF & correlation & slope\\\midrule
+barnase & peptide links & 109 & 1.61 & 0.924 & 1.46\\
+ & neutral residues & 84 & 1.56 & 0.922 & 1.40\\
+ & charged residues & 26 & 1.20 & 0.940 & 1.19\\
+barstar & peptide links & 88 & 1.71 & 0.943 & 1.52\\
+ & neutral residues & 64 & 1.56 & 0.945 & 1.46\\
+ & charged residues & 25 & 1.25 & 0.959 & 1.27\\
+\bottomrule\end{tabular}
+\end{table}
+
+\paragraph{Where the error sits.} It is local (Table~\ref{tpieces}). A single peptide link has a dipole $1.6$--$1.7$ times too large, while charged residues are
+much better. In the whole protein the total charge is given, and the charged groups dominate. On the surface the largest errors are at the hydrogen of neutral N--H groups, on
+average $+0.051$ Ha in barnase and $+0.041$ in barstar. RealQM moves too much charge from the hydrogen to the nitrogen. The oxygens of the C=O groups are somewhat too negative.
+
+\section{The encounter}
+
+\paragraph{Method.} Both proteins are rigid and move by diffusion in water. The force between them is the screened Coulomb force between all their charges,
+with dielectric constant $78.5$. Heavy atoms may not come closer than $3$~\AA. Diffusion constants follow from the
+Stokes--Einstein relation. Each trajectory starts at a random orientation with the centres $80$~\AA{} apart and ends at $200$~\AA. The rate follows
+from the fraction of trajectories that lead to an encounter, by the method of Northrup, Allison and McCammon~\cite{Northrup}.
+
+An \emph{encounter} means that two polar contacts of the crystal complex, independent of each other, are formed within a distance $d$ at the same time. The complex has 131 pairs of N and O atoms closer than $5.5$~\AA{}
+that can count. The rate depends strongly on $d$, so \emph{rates are compared only at the same $d$}.
+
+For each protein one charge per atom is fitted to the computed surface potential, with the net charge given. At surface points left out of the fit the error is
+$0.016$ Ha (barnase) and $0.012$ Ha (barstar) for RealQM, and $0.007$ Ha for HF. AMBER's own charges are used unchanged. Two further sets serve as controls: no charges at all, and only the net charge, placed at
+the centre. Each set has $12\,000$ trajectories at each salt concentration.
+
+\begin{table}[t]\centering
+\caption{Encounter rate $k$ in $10^8$\M{} for two contacts within $6.5$~\AA. The errors are the counting errors of the hits. \texttt{runs\_cc/queue163.out}.}\label{trate}
+\begin{tabular}{lrrrrrr}\toprule
+ & \multicolumn{3}{c}{0.15 M salt} & \multicolumn{3}{c}{0.05 M salt}\\
+charges & $k$ & hits & $k/k_{\rm HF}$ & $k$ & hits & $k/k_{\rm HF}$\\\midrule
+no charges & 2.96 & 130 & $0.75\pm0.09$ & 2.96 & 130 & $0.48\pm0.05$\\
+net charge only & 2.76 & 121 & $0.70\pm0.08$ & 3.12 & 137 & $0.51\pm0.05$\\
+AMBER & 4.29 & 189 & $1.09\pm0.11$ & 6.80 & 301 & $1.10\pm0.09$\\
+Hartree--Fock & 3.93 & 173 & 1 & 6.18 & 273 & 1\\
+RealQM & 3.62 & 159 & $0.92\pm0.10$ & 6.42 & 284 & $1.04\pm0.09$\\
+\bottomrule\end{tabular}
+\end{table}
+
+\begin{table}[t]\centering
+\caption{Encounter rate relative to HF at different contact distances $d$.}\label{tdist}
+\begin{tabular}{rrrrr}\toprule
+ & \multicolumn{2}{c}{0.15 M salt} & \multicolumn{2}{c}{0.05 M salt}\\
+$d$ (\AA) & RealQM & AMBER & RealQM & AMBER\\\midrule
+5 & $0.95\pm0.18$ & $1.21\pm0.22$ & $1.15\pm0.17$ & $1.39\pm0.20$\\
+6.5 & $0.92\pm0.10$ & $1.09\pm0.11$ & $1.04\pm0.09$ & $1.10\pm0.09$\\
+8 & $0.95\pm0.07$ & $1.07\pm0.08$ & $1.04\pm0.06$ & $1.12\pm0.07$\\
+10 & $0.96\pm0.05$ & $1.03\pm0.05$ & $1.03\pm0.05$ & $1.10\pm0.05$\\
+12 & $0.98\pm0.04$ & $1.02\pm0.04$ & $0.98\pm0.04$ & $1.07\pm0.04$\\
+\bottomrule\end{tabular}
+\end{table}
+
+\begin{figure}[t]\centering\includegraphics[width=0.95\textwidth]{bb_rates.png}
+\caption{How much the charges speed up the encounter: the rate divided by the rate without charges, against the contact distance $d$. The points are shifted slightly sideways
+for legibility. Values at different $d$ come from the same trajectories and are not independent.}\label{fig}
+\end{figure}
+
+\paragraph{Result.} Table~\ref{trate}, Table~\ref{tdist} and Figure~\ref{fig}.
+\begin{itemize}
+\item \textbf{RealQM and HF give the same rate} within the error, at every contact distance and at both salt concentrations. AMBER's rate at $0.05$ M is about $10\,\%$ higher than
+that of HF, at the limit of what the statistics can show.
+\item \textbf{The pattern of the charge matters, not the net charge.} At $0.05$ M the three full charge distributions roughly double the rate at $6.5$~\AA. The net charges $+2$ and $-6$ alone change it by less
+than the error at $6.5$~\AA, and raise it by $20$--$30\,\%$ at $8$--$10$~\AA.
+\item \textbf{The effect of the charges grows as the contact becomes tighter.} It is the mark of a steering that works mostly at short distance.
+\item \textbf{Less salt gives a faster encounter.} From $0.15$ to $0.05$ M the rate at $6.5$~\AA{} grows by a factor $1.57\pm0.15$ with HF, $1.58\pm0.15$ with AMBER and $1.78\pm0.18$ with RealQM.
+\end{itemize}
+
+\paragraph{Why the surface error does not show.} Table~\ref{tpose} gives the electrostatic energy with the proteins in the orientation of the crystal complex,
+pulled apart along the line between their centres. In contact RealQM binds $40\,\%$ more strongly than HF. Already $5$~\AA{} apart the
+two agree within $8\,\%$. The errors of RealQM are local dipoles that are too large, and their fields decay quickly with distance and are screened by salt. The approach is governed by the
+charged groups, which RealQM describes better. This is one line of approach only, but it agrees with the rates.
+
+\begin{table}[t]\centering
+\caption{Electrostatic energy in kcal/mol at $0.15$ M salt, with barstar pulled out from its place in the crystal complex. \texttt{runs\_cc/bb\_native\_pose.py}.}\label{tpose}
+\begin{tabular}{lrrrr}\toprule
+charges & 0 \AA & 5 \AA & 10 \AA & 15 \AA\\\midrule
+net charge only & $-0.10$ & $-0.04$ & $-0.02$ & $-0.01$\\
+AMBER & $-3.23$ & $-0.82$ & $-0.31$ & $-0.15$\\
+Hartree--Fock & $-2.40$ & $-0.51$ & $-0.21$ & $-0.11$\\
+RealQM & $-3.36$ & $-0.55$ & $-0.22$ & $-0.12$\\
+\bottomrule\end{tabular}
+\end{table}
+
+\paragraph{Checks.} For charged spheres, where the exact rate is known, the program gives $8.35$, $6.64$ and $11.78$ against $8.27$, $6.60$ and $11.81$ ($10^9$\M).
+With AMBER charges at $0.15$ M, half the time step changes the rate at $6.5$~\AA{} by a factor $0.95\pm0.12$, and start and end distances of $100$ and $300$~\AA{} by $1.05\pm0.11$. At $10$~\AA{} the factors are $0.99\pm0.06$ and $1.07\pm0.06$.
+
+\section{With structures from AlphaFold}
+
+Many proteins have no crystal structure. We repeated the simulation with the structures predicted by AlphaFold~\cite{AlphaFold} for the two proteins separately, and AMBER charges.
+The predictions are close to the crystal: $0.60$ and $0.37$~\AA{} for the C$_\alpha$ atoms of barnase and barstar, and $0.9$~\AA{} for all heavy atoms. Some charged side chains
+at the interface differ more, Glu60 of barnase by $2.6$~\AA{} and Asp39 of barstar by $2.7$~\AA.
+
+\begin{table}[t]\centering
+\caption{Encounter rate with AlphaFold structures divided by the rate with crystal structures. \texttt{runs\_cc/queue164.out}.}\label{taf}
+\begin{tabular}{rrrr}\toprule
+$d$ (\AA) & no charges & AMBER, 0.15 M & AMBER, 0.05 M\\\midrule
+5 & $1.52\pm0.38$ & $1.13\pm0.19$ & $1.23\pm0.15$\\
+6.5 & $0.92\pm0.12$ & $1.05\pm0.11$ & $1.17\pm0.09$\\
+8 & $1.01\pm0.09$ & $0.97\pm0.07$ & $1.08\pm0.06$\\
+10 & $1.01\pm0.06$ & $1.01\pm0.05$ & $1.02\pm0.04$\\
+12 & $1.01\pm0.05$ & $1.04\pm0.04$ & $0.98\pm0.04$\\
+\bottomrule\end{tabular}
+\end{table}
+
+Table~\ref{taf} shows the same rates within the error from $8$~\AA{} on. At shorter distances the comparison is not meaningful: placed as in the
+crystal complex, some predicted side chains overlap. Two limits should be kept in mind. The crystal structure was very likely known to AlphaFold from its training. And the place where
+barstar binds was taken from the crystal; only the separate proteins were predicted. RealQM was not run on these structures.
+
+\section{What this shows, and what it does not}
+
+\emph{It shows} that RealQM can supply the charges of two whole proteins, with nothing fitted to molecules, and that they steer the encounter as the
+charges from Hartree--Fock do. It also shows that the rate is a forgiving quantity. It cannot be used as evidence that RealQM's surface potential is right in detail; Table~\ref{tsurf} says that it is not.
+
+\emph{It does not show} the following.
+\begin{itemize}
+\item \textbf{Agreement with experiment.} The computed rate depends on the choice of $d$. Only comparisons between charge sets are meaningful here. The measured range of salt concentrations~\cite{SchreiberFersht} is much wider than ours.
+\item \textbf{Tight contact.} Below $5$~\AA{} there are too few hits to separate the charge sets, and this is where RealQM and HF differ most.
+\item \textbf{The strength of the bound complex.} The proteins are rigid, and neither the cost of removing water from the charges nor the lower dielectric constant inside the proteins is included.
+\item \textbf{Independence of AMBER.} The pieces are computed in the field of AMBER charges, for RealQM and HF alike.
+\end{itemize}
+
+The next step is a pair where one phosphate group, with charge $-2$ in one place, decides whether two proteins meet. There the charge pattern changes by a chemical event, and the test is harder. On the side of the model,
+the work to be done is on the peptide link, whose dipole is $1.6$--$1.7$ times too large.
+
+\begin{thebibliography}{99}\small
+\bibitem{SchreiberFersht} G. Schreiber and A. R. Fersht, Rapid, electrostatically assisted association of proteins, Nat. Struct. Biol. \textbf{3} (1996) 427--431.
+\bibitem{GabdoullineWade} R. R. Gabdoulline and R. C. Wade, Simulation of the diffusional association of barnase and barstar, Biophys. J. \textbf{72} (1997) 1917--1929.
+\bibitem{RealQM} C. Johnson, \emph{Real Quantum Mechanics}.
+\bibitem{Buckle} A. M. Buckle, G. Schreiber and A. R. Fersht, Protein--protein recognition: crystal structural analysis of a barnase--barstar complex at 2.0-\AA{} resolution, Biochemistry \textbf{33} (1994) 8878--8889.
+\bibitem{PDB2PQR} T. J. Dolinsky, J. E. Nielsen, J. A. McCammon and N. A. Baker, PDB2PQR: an automated pipeline for the setup of Poisson--Boltzmann electrostatics calculations, Nucleic Acids Res. \textbf{32} (2004) W665--W667.
+\bibitem{MFCC} D. W. Zhang and J. Z. H. Zhang, Molecular fractionation with conjugate caps for full quantum mechanical calculation of protein--molecule interaction energy, J. Chem. Phys. \textbf{119} (2003) 3599--3605.
+\bibitem{Northrup} S. H. Northrup, S. A. Allison and J. A. McCammon, Brownian dynamics simulation of diffusion-influenced bimolecular reactions, J. Chem. Phys. \textbf{80} (1984) 1517--1524.
+\bibitem{AlphaFold} J. Jumper et al., Highly accurate protein structure prediction with AlphaFold, Nature \textbf{596} (2021) 583--589.
+\end{thebibliography}
+\end{document}

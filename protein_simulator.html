@@ -87,6 +87,10 @@
     a coarser mesh (h&nbsp;0.12, against 0.1 for the others) to fit in GPU memory. Reference HF/6-31G* of the whole
     protein. The aromatic residues Tyr2 and Trp9 agree least well with their references.
     The streptavidin&ndash;biotin pocket is added when its run finishes.</p>
+    <p>Barnase (1727 atoms, +2) and barstar (1432 atoms, &minus;6), chains B and F of 1BRS: 219 and 177 pieces, each computed in the field
+    of the AMBER charges of the rest of the protein. Reference: HF/6-31G* on the same pieces. Correlation and slope are computed directly at 3000 surface points.
+    The <i>colours</i> come from one charge per atom fitted to those points; at points left out of the fit they miss by 0.012&ndash;0.016&nbsp;Ha
+    (RealQM) and 0.007&nbsp;Ha (HF), so read the large patches, not single points.</p>
   </div>
 </main>
 <script type="module">
@@ -97,7 +101,9 @@ const MOLS = [
   { id: 'ala_c7eq', label: 'C7eq' }, { id: 'ala_c5', label: 'C5' },
   { id: 'ala_c7ax', label: 'C7ax' }, { id: 'ala_alphaR', label: 'αR' },
   { id: 'chig_frag_r01', label: 'Chignolin piece 1 (Gly1, +1)', ref: 'HF/6-31G*' },
-  { id: 'chig_mfcc', label: 'Chignolin, whole (19 pieces, −2)', ref: 'HF/6-31G*' } ];
+  { id: 'chig_mfcc', label: 'Chignolin, whole (19 pieces, −2)', ref: 'HF/6-31G*' },
+  { id: 'barnase_mfcc', label: 'Barnase, whole (219 pieces, +2)', ref: 'HF/6-31G*' },
+  { id: 'barstar_mfcc', label: 'Barstar, whole (177 pieces, −6)', ref: 'HF/6-31G*' } ];
 const REF_DEFAULT = 'ωB97X/aug-cc-pVTZ';
 const CPK = { H: 0xdddddd, C: 0x777777, N: 0x3f6fff, O: 0xff3b30, S: 0xffd400 };
 const RAMP = [[-1, [0.698, 0.094, 0.169]], [-0.5, [0.937, 0.541, 0.384]], [0, [0.969, 0.969, 0.969]],
@@ -226,7 +232,8 @@ document.getElementById('sc-own').onclick = () => setScale('own');
 document.getElementById('sc-common').onclick = () => setScale('common');
 document.getElementById('atoms').onclick = e => { showAtoms = !showAtoms; e.target.setAttribute('aria-pressed', showAtoms);
   e.target.textContent = showAtoms ? 'shown' : 'hidden'; if (data) show(data); };
-resize(); animate(); load('ala_c7eq');
+const want = new URLSearchParams(location.search).get('mol');   // ?mol=barnase_mfcc opens that record
+resize(); animate(); load(MOLS.some(m => m.id === want) ? want : 'ala_c7eq');
 </script>
 </body>
 </html>
