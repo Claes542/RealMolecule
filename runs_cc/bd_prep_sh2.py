@@ -2,8 +2,8 @@
 renumbered 1..6), with and without the phosphate (2026-12-26). SH2: AMBER charges (PDB2PQR/PROPKA pH 7). Peptide: HF/6-31G*
 ESP charges for both forms (runs_cc/pep_esp_charges.py), since PDB2PQR's AMBER set has no phosphotyrosine.
 The ENCOUNTER CRITERION IS THE SAME for both forms: native polar pairs on peptide atoms that exist in both forms, so that
-only the charges differ. Writes runs_cc/bd/sh2_{ptr,tyr}_{hf,none}.txt. usage: python3 runs_cc/bd_prep_sh2.py"""
-import json, numpy as np
+only the charges differ. Writes runs_cc/bd/sh2_{ptr,tyr}_{hf,none,rq}.txt. usage: python3 runs_cc/bd_prep_sh2.py"""
+import json, os, numpy as np
 H = '/Users/cgjoh/Development/H2O'; D = H + '/molecules/pdb/dl_1sps/'
 src = open(H + '/runs_cc/bd_prep.py').read()
 exec(src[src.index('def dif(x)'):src.index("for s in ('rq'")])          # Stokes-Einstein, as the barnase-barstar input
@@ -32,11 +32,14 @@ for k in ('ptr', 'tyr'):
     ix = {n: j for j, n in enumerate(key(f))}; P = [(a, ix[b]) for a, b in pairs]
     _, Dt, Dr = dif(X); Q = int(round(q.sum()))
     print('  %s: %d atoms, charge %+d, radius %.1f A' % (k, len(X), Q, np.linalg.norm(X, axis=1).max()))
-    for s in ('hf', 'none'):
+    rqf = D + 'pep_' + k + '_rq.json'                                   # RealQM charges (pep_rq_charges.py, 2026-12-27)
+    for s in ('hf', 'none') + (('rq',) if os.path.exists(rqf) else ()):
+        if s == 'rq':
+            fr = json.load(open(rqf)); assert key(fr) == key(f); q = np.array(fr['q'])
         o = open(H + '/runs_cc/bd/sh2_' + k + '_' + s + '.txt', 'w')
         for Y, c, el, QQ, dt, dr in ((XA - cA, qA, nmA, int(round(qA.sum())), DtA, DrA), (X, q, f['el'], Q, Dt, Dr)):
-            z = c if s == 'hf' else 0 * c
-            o.write('%d %d %.6e %.6e\n' % (len(Y), QQ if s == 'hf' else 0, dt, dr))
+            z = 0 * c if s == 'none' else c
+            o.write('%d %d %.6e %.6e\n' % (len(Y), 0 if s == 'none' else QQ, dt, dr))
             for x, w, t in zip(Y, z, el):
                 o.write('%.4f %.4f %.4f %.5f %d\n' % (x[0], x[1], x[2], w, int(str(t)[0] != 'H')))
         o.write('%d\n' % len(P))
