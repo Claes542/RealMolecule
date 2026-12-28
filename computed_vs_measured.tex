@@ -1,0 +1,731 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{authblk}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{setspace}
+\newcommand{\dd}{\,\mathrm{d}}
+
+\title{How Accurate Is Quantum Mechanics\\ When It Is Actually Computed?}
+\author[1]{Claes Johnson}
+\affil[1]{KTH Royal Institute of Technology, SE-100 44 Stockholm, Sweden \\
+\texttt{claesjohnson@gmail.com}}
+\date{\today \\[0.4em]
+\small\textit{Mathematical formulation by the author; implementation developed} \\
+\small\textit{with AI assistance (Claude, Anthropic).}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The objective of this article is to evaluate the performance of standard quantum mechanics against measurement
+over a set of atoms and diatomic molecules, using Hartree--Fock and coupled cluster as the forms of it that are
+computable---both in minutes per system on a laptop. What is evaluated is therefore not the Schr\"odinger
+equation but the method that is actually run in its place. For no molecule in this sample has the Schr\"odinger
+equation in its basic multidimensional form been solved, because doing so would require a massive computational
+effort---hours on a supercomputer for the smallest members of the sample and nothing available at all for the
+larger ones---whereas both methods evaluated here run in minutes on a laptop. The two columns are coupled-cluster theory with single and double excitations and perturbative
+triples, and Hartree--Fock in the same basis; they differ only in the treatment of electron
+correlation. Fifty-two diatomic molecules are computed, from
+H$_2$ to NaCl, and forty-two are scored against a compilation of spectroscopic constants on four quantities an
+instrument reads: the vibrational fundamental, the first overtone, the anharmonicity, and the rotational
+constant of the lowest vibrational state. Equilibrium dissociation energies are deliberately not scored,
+because converting the measured $D_0$ to $D_e$ requires a computed zero-point energy and would place a
+calculation on both sides of the comparison. Nothing is fitted to anything compared here.
+On the vibrational fundamental the coupled-cluster column has a mean absolute error of $1.18\,\%$ and a signed
+mean of $+0.02\,\%$; on the rotational constant, $0.97\,\%$ and $-0.40\,\%$. Hartree--Fock, in the same basis
+and on the same sample, gives $11.36\,\%$ and $5.87\,\%$. Sixteen of the forty-two fundamentals fall within
+half a per cent and all forty-two within five, the worst being NaCl at $-4.53\,\%$. The first ionization
+energies of the atoms from hydrogen to argon, an observable of a different kind, place the same method at a mean
+absolute error of $0.90\,\%$ over the seventeen scored, falling to $0.50\,\%$ one basis larger, against
+Hartree--Fock's $7.30$ and $7.34$, which do not improve. Two further findings bear on how such a figure should
+be read: the agreement degrades as the sample widens beyond the molecules usually quoted, the mean absolute
+error rising from $0.87\,\%$ over the first nineteen to $1.18\,\%$ over forty-two; and for a growing fraction of
+the sample the reference value is itself not purely experimental, five of the ten molecules set aside being set
+aside for that reason rather than for any failure of the calculation. No interpretation of the comparison is
+offered, and no number computed by RealQM appears anywhere in this paper; the frame built here is intended to
+carry a corresponding evaluation of that method.
+\end{abstract}
+
+\section{Objective}\label{sec:frame}
+
+The objective of this article is to evaluate the accuracy of standard quantum mechanics against measurement, in a
+form that can be compared with a corresponding evaluation of RealQM. Here the evaluation is limited to a collection
+of fifty-two diatomic molecules, from H$_2$ to NaCl, and to four quantities that an instrument reads: the
+vibrational fundamental, the first overtone, the anharmonicity, and the rotational constant of the lowest
+vibrational state. Forty-two of the fifty-two are scored; the other ten are set aside for reasons stated in
+Section~\ref{sec:table}, and in five of those ten the reason lies in the reference compilation and not in the
+calculation. Section~\ref{sec:atoms} adds a second observable of a different kind, the first ionization energies of
+the eighteen atoms from hydrogen to argon, as an independent check on the size of the error found here.
+
+By standard quantum mechanics is meant here what can actually be computed for such a molecule: coupled-cluster
+theory with single and double excitations and a perturbative treatment of triples, in a stated Gaussian basis,
+applied at a sequence of internuclear separations, which takes minutes per molecule on a laptop. The quantity on the
+other side of the comparison is read from a compilation of spectroscopic constants, each of which is a least-squares
+fit to measured transition frequencies. Nothing is fitted to anything compared here, and no interpretation of the
+comparison is offered.
+
+Three restrictions are stated at the outset because they bound what the table can mean.
+
+\paragraph{The exact solution does not appear.} For no molecule in this sample has the electronic Schr\"odinger
+equation been solved in its basic multidimensional form---as a partial differential equation in the $3N$
+coordinates of $N$ electrons---and for most of the sample it cannot be. Full configuration interaction, which is
+that solution expressed in a finite basis, runs to of order $10^{12}$ determinants for a fourteen-electron molecule
+in the basis used here and to $4\times10^{37}$ for Cl$_2$'s thirty-four electrons. The first of those figures is at
+the limit of what the largest machines have ever been made to do, a run of hours on a supercomputer rather than
+minutes on a laptop; the second is not a matter of effort at any scale. What is computed instead is a truncation,
+and the coupled-cluster truncation used here is not variational, so it supplies neither an upper nor a lower bound
+on the energy it approximates. The subject of this paper is therefore the
+accuracy of a computational method, and no claim is made about the accuracy of the equation it approximates.
+
+\paragraph{Depths are not scored.} The quantity usually quoted for a chemical bond, the equilibrium dissociation
+energy $D_e$, is not measured for any molecule in this sample. What is measured is $D_0$, the separation of the
+lowest vibrational level from the dissociation limit, and $D_e = D_0 + \mathrm{ZPE}$ requires a zero-point energy
+that is computed. Scoring depths would therefore place a calculation on both sides of the comparison. Only the
+\emph{shape} of the computed curve is scored, through quantities that an instrument reads: the fundamental
+vibrational interval, the first overtone, the anharmonicity, and the rotational constant of the lowest vibrational
+state.
+
+\paragraph{Hydrogen is a control, not a subject.} H$_2$ is included in every table solely so that a failure of the
+pipeline is visible. It earned that place: an early run in which one molecule's Morse extrapolation parameter was
+applied to all of them produced errors of several thousand per cent for three molecules, and the first indication
+was that the control row moved from $+0.12\,\%$ to $-6.74\,\%$.
+
+\paragraph{The comparison to follow.} RealQM, the model against which these results are to be set, computes the same
+molecules with the electrons occupying disjoint regions of three-dimensional space rather than as a single function
+of $3N$ variables. It will be put through the identical pipeline: the same four observables, the same nuclear
+solver, the same extrapolation rule, the same control row, the same provenance discipline on the reference column.
+Nothing is claimed about it here. Two consequences for how the present results are reported: the numbers are given
+per molecule rather than as a summary, and the apparatus is separated from the physics---the solver floor, the
+extrapolation residual and the basis dependence are each measured and reported on their own, so that the second
+evaluation can subtract the same quantities instead of re-establishing them.
+
+\section{Method}\label{sec:method}
+
+\paragraph{The two electronic methods, stated.} Both columns of this paper are parameter-free and both are
+described here in full, because the whole comparison rests on their differing in exactly one respect.
+
+\emph{Hartree--Fock.} The requirement is antisymmetry: the wavefunction must change sign when two electrons are
+exchanged. A Slater determinant is the simplest object that satisfies it, and Hartree--Fock takes exactly one.
+This is an approximation and not a consequence of antisymmetry: any antisymmetric function can be expanded in
+determinants, in general infinitely many, and one determinant is exact only for electrons that do not repel one
+another. With the repulsion present the exact wavefunction develops a cusp where two electrons meet, which no finite
+sum of products of one-electron functions reproduces well.
+
+Within that one determinant the method is not crude. Each of the $N$ orbitals is a linear combination of
+\emph{all} the basis functions---not one function per electron---and the coefficients are varied until the energy is
+stationary. Cl$_2$ in this basis has $34$ electrons in $17$ doubly occupied orbitals built from $100$ basis
+functions, so the variational freedom is a $17\times100$ matrix, and the potential each electron feels depends on
+the solution being sought, so the equations are solved by self-consistent iteration. One ingredient in them is not
+classical: the exchange operator is nonlocal, acting on an orbital at one point according to its values everywhere,
+and it is what keeps same-spin electrons apart at no cost---a determinant vanishes when two same-spin coordinates
+coincide. What is absent is any such separation between two \emph{opposite}-spin electrons sharing an orbital, which
+are left free to sit on top of one another.
+
+\emph{The basis belongs to both columns, and mostly to the other one.} The same \texttt{aug-cc-pVTZ}~\cite{dunning} is used for
+Hartree--Fock and for coupled cluster, held fixed so that the columns differ in one respect only; its size is
+therefore not a property of either method. On nitrogen it is $46$ functions---four $s$ shells, four $p$, three $d$,
+two $f$, from $22$ primitive Gaussians---of which the $d$ and $f$ shells exist to describe correlation, since the
+atom's occupied orbitals are $s$ and $p$. These families were designed by optimising correlation energy, not
+Hartree--Fock energy. The consequence is visible in the convergence: the nitrogen atom's Hartree--Fock energy moves
+by $-0.0030$ Hartree from \texttt{cc-pVTZ} to \texttt{cc-pVQZ} and by $-0.0007$ from \texttt{aug-cc-pVQZ} to
+\texttt{aug-cc-pV5Z} at $127$ functions, while its ionization energy sits at $-4.38\,\%$ and $-4.40\,\%$ at triple
+and quadruple zeta. \textbf{Hartree--Fock is a simple ansatz solved to high accuracy over a large basis.} The basis
+makes the orbitals good; it cannot make the ansatz good, and the per-cent figures of Section~\ref{sec:atoms} are
+accordingly a converged statement about a single-determinant description rather than an unconverged calculation.
+
+\emph{Coupled cluster with singles, doubles and perturbative triples}~\cite{cizek,purvis,ccsdt} starts from that determinant $|\Phi\rangle$.
+Let $\hat T_1$ move one electron from an occupied orbital into an empty one and $\hat T_2$ move two, each move
+carrying an unknown amplitude $t_i^a$ or $t_{ij}^{ab}$. The wavefunction is taken to be
+$e^{\hat T_1+\hat T_2}|\Phi\rangle$, which contains the determinant, all its single and double excitations, and---
+through the exponential's own products such as $\tfrac12\hat T_2^2$---the disconnected higher excitations. The
+amplitudes are fixed by requiring the Schr\"odinger equation to hold when projected onto the singly and doubly
+excited determinants,
+\begin{equation}
+\langle \Phi_i^a |\, e^{-\hat T} H e^{\hat T} \,|\Phi\rangle = 0 ,
+\end{equation}
+a nonlinear system solved by iteration. Two consequences are used throughout this paper. It is a
+\emph{projection and not a minimisation}, so the result is not variational and bounds nothing. And the exponential,
+rather than the linear form $1+\hat T_1+\hat T_2$, is what makes the energies of two distant molecules add
+correctly---the property for which the method is used at all. The perturbative triples~\cite{ccsdt} are computed once afterwards
+from the converged amplitudes; they are a correction added to the ansatz, not a further term of it.
+
+\emph{What separates them, in size.} Cl$_2$'s Hartree--Fock carries $1\,700$ orbital coefficients and its CCSD about
+$2\times10^{6}$ doubles amplitudes, standing in for the $4\times10^{37}$ determinants of the exact solution in the
+same basis. The energy at stake is small and the observable it decides is not: correlation is $1.41\,\%$ of the
+total energy in helium, $0.26\,\%$ in neon and $0.06\,\%$ in argon, and supplying it moves their ionization energies
+from $-4.63$, $-8.82$ and $-7.66\,\%$ to $-0.09$, $-0.08$ and $-0.14\,\%$. For a two-electron singlet, singles and
+doubles exhaust the space, so CCSD is exact in its basis and H$_2$ and helium test the basis alone.
+
+\paragraph{Electronic curves.} For each molecule, fifteen points spanning $0.72$ to $1.55$ times an initial estimate
+of the equilibrium separation. Closed-shell ground states use a restricted reference; open-shell ground states use
+an unrestricted one. Basis: \texttt{aug-cc-pVTZ} throughout, with \texttt{aug-cc-pVQZ} for the ladder of
+Section~\ref{sec:ladder}.
+
+\paragraph{The nuclear equation.} Each curve is scored by solving
+\begin{equation}
+\left[-\frac{1}{2\mu}\frac{\dd^2}{\dd R^2} + E(R) + \frac{J(J+1)}{2\mu R^2}\right]\chi_v(R) = G_v\,\chi_v(R)
+\end{equation}
+by the Numerov method~\cite{numerov} with node-counting bisection on the eigenvalue, on a cubic spline through the computed points.
+The scored quantities are then differences of its eigenvalues,
+\begin{equation}
+\text{fundamental} = G_1 - G_0, \qquad \text{first overtone} = G_2 - G_0, \qquad
+\text{anharmonicity} = 2G_1 - G_2 - G_0,
+\end{equation}
+together with $B_0 = \langle 1/2\mu R^2\rangle$ evaluated in $\chi_0$.
+
+This second stage is not a refinement of the first; it is what makes the comparison possible at all. Minimising
+$E(R)$ yields the equilibrium separation $R_e$ and the harmonic frequency $\omega_e$, and a spectrometer records
+neither. What it records is a line position, which is a difference of vibrational levels: in H$_2$ the harmonic
+frequency exceeds the fundamental by $242.68$~cm$^{-1}$, or $5.84\,\%$, so a curvature compared against a
+measured line would be a comparison of two different quantities. For the same reason $B_0$ is a vibrational average
+over $\chi_0$ and not $1/2\mu R_e^2$, the average lying at larger $R$ than the minimum because the well is
+anharmonic. The equilibrium separation is accordingly not scored in this paper: it is not measured, and the $r_e$
+carried in the compilations is itself derived from a fitted $B_e$ extrapolated to a vibrationless state that no
+molecule occupies.
+
+The reference side is treated the same way, and for the same reason. The tabulated $\omega_e$ and $\omega_e x_e$ are
+Dunham coefficients fitted to observed lines, not readings, so the reference values compared here are reconstructed
+from them as $\omega_e - 2\omega_e x_e$ for the fundamental, $2\omega_e - 6\omega_e x_e$ for the first overtone and
+$B_e - \alpha_e/2$ for $B_0$. A computed derivative is thus never set against a fitted constant; a line is set
+against a line.
+
+\paragraph{Extrapolation beyond the computed range.} A Numerov domain that ends inside the classical turning points
+of the levels being sought acts as a hard wall. Each curve is therefore extended by a Morse continuation whose
+three parameters $(D_e, a, R_e)$ are \emph{fitted to that molecule's own computed points}, never transferred between
+molecules. The residual of that fit is reported per molecule, because it bounds how much of a discrepancy belongs to
+the extrapolation rather than to the electronic structure.
+
+\paragraph{Reduced masses} are formed from the atomic masses of the isotopologue to which the reference constants
+refer.
+
+\section{The method this frames, described but not evaluated}\label{sec:realqm}
+
+The two methods of Section~\ref{sec:method} are described in full because the reader must be able to check what the
+columns mean. The method the frame is being built for is described here for the same reason, and then set aside:
+\textbf{no number computed by RealQM appears anywhere in this paper}, and nothing here is evidence for or against
+it. Its evaluation is a separate article, run through this pipeline, scored on these quantities against this
+compilation.
+
+\paragraph{What it is.} RealQM replaces the single antisymmetric function of $3N$ variables by $N$ real-valued
+one-electron functions, each defined on its own region of ordinary three-dimensional space, the regions not
+overlapping. The kinetic energy of each is that of a one-electron Schr\"odinger problem; the electrostatics are the
+ordinary Coulomb interactions among nuclei and these charge distributions, each pair counted once, so no electron
+interacts with itself. There is no determinant, no antisymmetry requirement, no virtual orbital space, no basis set
+---the functions are carried on a mesh---and no amplitudes. The unknowns scale linearly with the number of
+electrons rather than exponentially, which is the point: for the systems where standard quantum mechanics has no
+computable answer at all, this one has an answer that can be wrong.
+
+\paragraph{What the occupancy rule says.} A region in three dimensions holds either one electron, or a pair of
+opposite spins sharing it. It never holds more. For a two-electron singlet the shared-pair construction coincides
+with restricted Hartree--Fock; the split construction, two one-electron regions with a free boundary between them,
+is of Heitler--London character and is the one that dissociates correctly. The occupancy rule is fixed. \emph{How
+space is divided among the regions is not}, and for some molecules different admissible divisions give materially
+different observables, so the division is stated per molecule and treated as part of what is under test.
+
+\paragraph{Where it stands relative to the columns of this paper.} Hartree--Fock obtains the separation of
+same-spin electrons exactly and at no cost, from antisymmetry alone, and obtains nothing else; coupled cluster adds
+the separation of opposite-spin electrons at the cost described in Section~\ref{sec:method}. RealQM has neither
+mechanism and must obtain both from the geometry of the division. That is why Hartree--Fock, and not CCSD(T), is
+the natural reference class for it, and why the evaluation to come carries both columns: the first says what a
+one-function-per-electron description of this kind achieves, the second says how far that class sits from the
+instrument. Whether the geometric substitute does the work that antisymmetry does is an open question that this
+paper does not address and the data here cannot settle.
+
+\section{Validation}\label{sec:valid}
+
+Three checks, all made before any molecule was scored.
+
+\paragraph{Against an analytic solution.} For a Morse potential the vibrational levels are known in closed form. The
+solver reproduces them to $0.001$, $0.006$, $0.033$ and $0.122$~cm$^{-1}$ for $v=0,1,2,3$.
+
+\paragraph{Against a potential carrying no calculation.} The Rydberg--Klein--Rees inversion~\cite{rkr} of measured constants
+produces a classical potential containing no computed quantity. Passed through the same solver, it returns the
+measured H$_2$ fundamental to $-0.09\,\%$, the overtone to $-0.13\,\%$, the anharmonicity to $+1.4\,\%$ and $B_0$ to
+$+0.10\,\%$. This fixes the floor of the comparison: residuals below about a tenth of a per cent are not resolved by
+this pipeline.
+
+\paragraph{A solver defect found and corrected.} The routine computing $B_0$ obtained the $v=0$ eigenvalue without
+passing the reduced mass, so that any isotopologue was propagated against hydrogen's eigenvalue and $B_0$ scaled as
+$\mu^{-2}$. No H$_2$ result was affected, hydrogen being the default; every other mass would have been. The
+regression after correction returns the control values unchanged.
+
+\section{The reference column and what it contains}\label{sec:prov}
+
+Every value in the reference column is a least-squares fit of Dunham coefficients~\cite{dunham} to observed transition
+frequencies, taken from the Huber--Herzberg compilation~\cite{huber} as served by the NIST Chemistry WebBook~\cite{webbook}. It is therefore one
+remove from an instrument, and the compilation marks its own provenance in ways that are easy to miss and that
+matter here.
+
+\paragraph{Two uses of square brackets.} A footnote link is printed as a bracketed numeral. A \emph{value} printed
+enclosed in brackets is something else: in this compilation it marks a quantity that is not purely experimental.
+Among the molecules scored, the affected entries are O$_2$'s $B_e$, the centrifugal constants of N$_2$, S$_2$ and
+NH, and---the one that reaches a scored quantity---\textbf{both of NO's rotational constants}.
+
+\paragraph{Rows carrying their own warnings.} Cl$_2$'s $\omega_e$ carries two footnotes and the page gives a
+differing Dunham $Y_{10}=559.7507$; P$_2$'s row is flagged as having a missing citation with differing constants
+reported elsewhere; CN's $\gamma_e$ is annotated by NIST as a probable misprint in the source; HCl's footnotes give
+$\omega_e=2991.0904$ and $B_e=10.593553$ against the $2990.9463$ and $10.593416$ printed in the row itself; and CS's
+$B_e$ cell carries an undefined printed token. NO has two ground-state rows, at $T_e=0$ and $T_e=119.82$, because
+its $^2\Pi$ state is spin--orbit split, and the $T_e=0$ row carries no state label at all.
+
+\paragraph{One molecule has no reference.} Be$_2$'s ground-state row contains no constants. In their place the
+compilation prints ``Theoretical calculations give no evidence for a bound ground state,'' cited to a 1967
+calculation, with a data cutoff of April 1976. Be$_2$ is bound, and its bond was characterised by measurement in
+2009~\cite{be2}. The compilation routinely cited as experimental data therefore carries, for this molecule, a theoretical
+prediction that experiment later overturned. Be$_2$ is accordingly computed here but not scored.
+
+\paragraph{And for H$_2$ itself.} The modern infrared line list for H$_2$~\cite{roueff}, from which its
+transitions are usually quoted, is \emph{ab initio}. The laboratory measurements behind it are good to about
+$0.001$~cm$^{-1}$, far finer than anything at issue in this paper, but the distinction has to be stated because
+H$_2$ is the control.
+
+\section{Results}\label{sec:table}
+
+Table~\ref{tab:main} gives the fundamental and $B_0$ against measurement for the first set of molecules, for
+CCSD(T) and, in the same basis and on the same grids and through the same nuclear solver, for Hartree--Fock.
+Table~\ref{tab:wide} gives the same for the twenty-three molecules added to widen the sample, and
+Table~\ref{tab:summary} the statistics over all forty-two.
+
+\begin{table}[htbp]
+\centering
+\small
+\input{tables/results_main}
+\caption{Computed against measured, in per cent. Both columns are parameter-free and both run in minutes per
+molecule. Molecules whose pipeline failed a stated test are in Table~\ref{tab:quar} instead.}
+\label{tab:main}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\input{tables/results_wide}
+\caption{The twenty-three molecules added to widen the sample, scored identically. Their curves were computed with
+the previous point's orbitals seeding each SCF and over a wider grid, the two apparatus fixes described in
+Section~\ref{sec:table}.}
+\label{tab:wide}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\small
+\input{tables/summary}
+\caption{Both columns over all forty-two scored molecules. The last four columns count molecules whose error is
+inside $0.5$, $1$, $2$ and $5$ per cent. H$_2$ is excluded as the control row and C$_2$ as a multireference
+diagnostic; both exclusions are stated rather than silent.}
+\label{tab:summary}
+\end{table}
+
+\paragraph{What the two columns do.} Over forty-two molecules CCSD(T)'s mean absolute error on the fundamental is
+$1.18\,\%$; sixteen are inside half a per cent, twenty-six inside one, thirty-three inside two, and all
+forty-two inside five, the worst being NaCl at $-4.53\,\%$. For Hartree--Fock, in the same basis and through the
+same apparatus, the mean absolute error is $11.36\,\%$: \textbf{one molecule of the forty-two is inside half a per
+cent and four are inside two}, and the worst is CN at $+79\,\%$. The same ordering holds for the rotational
+constant, $0.97\,\%$ against $5.87\,\%$.
+
+\paragraph{The agreement gets worse as the sample gets ordinary.} On the first nineteen scored molecules---the ones a
+reader would recognise, LiH through Cl$_2$ with the common hydrides---CCSD(T)'s mean absolute error on the
+fundamental is $0.87\,\%$ and on $B_0$ $0.99\,\%$. Adding twenty-three further molecules of no special status takes
+the first of these to $1.18\,\%$, and the four largest
+errors in the whole table belong to the added set: MgH $+4.36$, BeH $+3.57$, CP $+2.81$, SiN $+2.74$. H$_2$ and
+C$_2$ are left out of both figures on the same grounds as everywhere else here, so the two are on matched footing. This is worth
+stating plainly because the direction of the drift is the opposite of what a familiar sample suggests, and a sample
+chosen for familiarity is chosen, in part, for having been studied.
+
+\paragraph{The worst rows belong to the $s$-block metals.} Five of the seven largest errors in the table carry
+sodium, magnesium or beryllium: NaCl $-4.53\,\%$, MgH $+4.36$, BeH $+3.57$, NaF $-3.32$ and NaH $-2.55$, the
+other two being CP $+2.81$ and SiN $+2.74$. Sodium is the clearest case because it appears four times and fails
+every time. Na$_2$ failed its test outright (Table~\ref{tab:quar}); NaCl is the single poorest row in the paper;
+and the sodium \emph{atom} is the worst of the seventeen scored in Section~\ref{sec:atoms} at $-2.39\,\%$ even at
+quadruple zeta. Within its own class each sodium compound is the poorest---worst chloride, worst fluoride---with
+one exception that matters: among the hydrides NaH is third, behind MgH and BeH. That exception is the point. The
+common feature is a diffuse $ns$ electron outside a closed shell, which beryllium's $2s^2$ and magnesium's $3s^2$
+share with sodium's $3s$, and a valence correlation-consistent basis is not shaped for it. The failure is a
+property of the \emph{apparatus} rather than of the correlation treatment, and it is legible only because the
+sample was widened far enough for one group of the periodic table to appear repeatedly.
+
+The two columns differ in exactly one respect---the treatment of electron correlation---and the apparatus is held
+fixed between them. The per-cent-level agreement reported in Table~\ref{tab:main} therefore belongs to the
+correlation treatment and not to the single-determinant description, and a reader who wishes to know what a
+mean-field calculation delivers on these observables should read the HF column, not the CCSD(T) one.
+
+\paragraph{Fundamental and overtone move together.} In every scored molecule the two agree with each other to
+within about a tenth of a point, which locates the residual in the width of the well rather than in its shape.
+
+\paragraph{The anharmonicity is not a usable test here.} Its median error is $4.4\,\%$ for CCSD(T) and $27\,\%$ for
+HF, with a tail reaching far beyond both. It is a third-order difference extracted from fifteen or nineteen computed
+points, and it is reported as a diagnostic of the curve representation rather than as a result.
+
+\begin{table}[htbp]
+\centering
+\small
+\input{tables/quarantine}
+\caption{Rows not reported as results, with the test each failed. None is excluded for having a large error.}
+\label{tab:quar}
+\end{table}
+
+\paragraph{Why these are quarantined and not simply poor.} Si$_2$'s computed anharmonicity comes out at
+$227.8$~cm$^{-1}$ against a reference of $4.04$. That is half of its own computed fundamental of $455$~cm$^{-1}$,
+so the fitted curve is not a bound anharmonic well at this resolution. (An earlier draft of this paper quarantined Si$_2$ for having an overtone
+below twice its fundamental. That test was wrong: for any anharmonic well the overtone lies below twice the
+fundamental by exactly $2\omega_ex_e$, so the condition holds in every molecule in the table and tests nothing. The
+correction is recorded here because the stated test, not the verdict, is what a reader can check.)
+
+B$_2$'s curve turns downhill again after turning uphill, which is an unrestricted solution jumping between states
+along the curve, rather than a feature of a
+potential. Both failures are in the apparatus, and both are addressed in the wider set by seeding each SCF with the
+previous point's orbitals and by widening the grid---after which no curve shows a reversal. Na$_2$ is unresolved
+rather than wrong: a $158$~cm$^{-1}$ fundamental on a well whose fit residual is $1.5\,\%$ of its depth.
+
+\paragraph{Five molecules are set aside on the reference side instead.} Their computed curves are sound; what is
+missing is something to compare them with. Table~\ref{tab:quarref} gives each case, and the cases are the
+substance of this paper's second point.
+
+\begin{table}[htbp]
+\centering
+\small
+\input{tables/quarantine_ref}
+\caption{Molecules the calculation handles and the compilation does not. The reason is recorded as printed on the
+page, not paraphrased.}
+\label{tab:quarref}
+\end{table}
+
+Two of the five deserve a sentence. \textbf{SiS} has no constants at all---the page reads ``No reference data
+available''---which is the second such case in this sample after Be$_2$, for an ordinary closed-shell molecule.
+\textbf{OF} is the sharper case: its $\omega_e$ is printed in brackets and comes from an infrared measurement in a
+matrix, while the footnote attached to it suggests a gas-phase value some two per cent away, and its
+$\omega_ex_e$, $B_e$ and $r_e$ carry the footnote ``Theoretical calculations''. Scoring a computed curve against
+that row would compare two calculations and report the result as agreement with experiment. Three further molecules
+that \emph{are} scored carry the same disease in milder form: NaCl's anharmonicity is printed as $(2.05)$ while its
+own footnote gives $1.76$ from a different reduction of the data, a $17\,\%$ disagreement inside the reference on
+precisely the quantity this paper already declines to score; LiCl's $\omega_e$ and $\omega_ex_e$ were obtained from
+the rotational constants by Dunham's theory rather than measured as vibrational lines; and BF's $B_e$ is printed in
+brackets with no footnote at all. \textbf{As the sample widens, the reference side degrades faster than the
+computed side.}
+
+\section{A second observable: atomic ionization energies}\label{sec:atoms}
+
+Everything above is one kind of quantity---the shape of a potential curve, read through a nuclear eigenvalue
+problem. A reader is entitled to ask whether the per-cent-level agreement is a property of the electronic structure
+method or of that particular apparatus. The first ionization energies of the atoms answer it: they involve no curve,
+no nuclear solver, no Morse continuation and no Dunham reconstruction. They are a difference of two total energies,
+each computed in the same basis, against a number the database prints bare.
+
+\begin{table}[htbp]
+\centering
+\small
+\input{tables/atoms}
+\caption{First ionization energies of the neutral atoms, per cent against the NIST Atomic Spectra Database~\cite{asd}.
+$^{\dagger}$Hydrogen's value is printed by the database \emph{in parentheses}, meaning supplied by calculation; it
+is carried as a control and is not scored. Every other value is printed bare, that is derived from evaluated
+experimental data.}
+\label{tab:atoms}
+\end{table}
+
+\paragraph{The size of the error is the same.} CCSD(T)'s mean absolute error over the seventeen scored atoms is
+$0.90\,\%$ at triple zeta, beside $1.18\,\%$ for the diatomic fundamentals. Two observables with nothing in common
+but the electronic structure method return the same figure, and nothing was adjusted to make that happen.
+
+\paragraph{But the sign structure is not.} Every atomic error is negative except phosphorus at quadruple zeta:
+signed mean $-0.90\,\%$ against a mean absolute error of $0.90\,\%$, a one-sided shortfall, which is what an
+incomplete correlation treatment produces on its own. The forty-two diatomic fundamentals give a signed mean of
+$+0.02\,\%$ against a mean absolute error of $1.18\,\%$. \textbf{The molecular near-zero is a cancellation of
+two-sided errors and nothing else}, and any summary statistic that reports it alone misrepresents the table by a
+factor of sixty.
+
+\paragraph{Hartree--Fock converges, to the wrong answer.} Its mean absolute error over the seventeen moves from
+$7.30\,\%$ to $7.34\,\%$ between triple and quadruple zeta---by $0.04$ points, while CCSD(T) halves. The
+individual rows move the same way or slightly worse: $-13.71$ to $-13.73$ for beryllium, $-11.63$ to $-11.70$ for
+oxygen, $-8.68$ to $-8.82$ for neon. This is the Hartree--Fock limit and not an unconverged calculation, which is
+the cleanest statement available of what a single-determinant description costs on an observable. Beryllium and
+magnesium are the worst at about $-13.7\,\%$; both are $s^2$ atoms whose cation is $s^1$, where one determinant is
+simply the wrong object. Boron's $-3.1\,\%$ is not Hartree--Fock doing well but the same error appearing on both
+sides of the difference.
+
+\paragraph{There is a floor here that the molecular table cannot see.} The exact nonrelativistic Schr\"odinger
+ionization energy of hydrogen is $13.605693$~eV against a measured $13.598435$: an \emph{overshoot} of
+$+0.0534\,\%$, $7.26$~meV, from relativity and finite nuclear mass alone. For helium the same overshoot is
+$+0.0171\,\%$. Our hydrogen control converges correctly, $-0.49982$ to $-0.49995$~Hartree, and its apparent error
+therefore \emph{grows} with the basis, $+0.018$ to $+0.043\,\%$, because the limit it approaches lies above the
+measurement. At quadruple zeta nitrogen ($-0.06$), neon ($-0.08$), phosphorus ($+0.05$) and argon ($-0.14$) have
+landed inside that band, and argon's own relativistic term is larger than hydrogen's, not smaller.
+\textbf{Agreement below about a tenth of a per cent in Table~\ref{tab:atoms} is not evidence about the
+nonrelativistic equation}; it is a region where two neglected effects of comparable size cancel. Those four rows are
+therefore not this paper's best results, and are not presented as such.
+
+\section{Apparatus dependence}\label{sec:ladder}
+
+The triple-zeta figures of Table~\ref{tab:main} are not converged, and the ladder says so plainly.
+
+\begin{table}[htbp]
+\centering
+\small
+\input{tables/ladder}
+\caption{aug-cc-pVTZ against aug-cc-pVQZ, in per cent, through the identical pipeline: the same geometry grids,
+the same spin states, the same spline, the same Morse continuation and the same nuclear solver, with the basis as
+the only difference.}
+\label{tab:ladder}
+\end{table}
+
+Every shift is comparable to, or larger than, the residual it was meant to validate: the mean absolute shift is
+$0.74$ points on the fundamental against a mean absolute error of $0.72$, and $0.69$ against $0.61$ on $B_0$. On
+both quantities the apparatus moves the answer by more than the answer's own distance from measurement.
+
+\paragraph{The larger basis makes the fundamentals worse, and the shifts are not one-signed.} Seven of the eleven
+fundamentals move up and four down; only four move \emph{toward} measurement, and the mean absolute error
+\emph{rises}, from $0.724\,\%$ to $1.010\,\%$. On $B_0$ eight of eleven improve, from $0.610$ to $0.488$, but
+three rows cross zero on the way---OH, HF and F$_2$ change the sign of their error when the basis is enlarged, so
+the sign of a residual at triple zeta is not a property of the method. Compare the seventeen scored atoms of
+Section~\ref{sec:atoms}, where the same enlargement moved \emph{every} coupled-cluster value toward measurement,
+by a mean of $+0.405$ points, nearly half its own error. A single-molecule electronic energy converges from one
+side; the observable extracted from a curve of them does not. Part of the agreement in Table~\ref{tab:main} is therefore a cancellation between basis incompleteness and the
+truncation of the coupled-cluster expansion, and the two have not been separated. The honest reading of the CCSD(T)
+column is that it reports a stated method at a stated cost, not the limit of the method's hierarchy.
+
+\paragraph{One row dominates the mean, and it is the one the diagnostic flagged.} CN's fundamental moves from
+$+2.04\,\%$ to $+5.82\,\%$---a shift of $+3.77$ points, five times the next largest, and away from measurement.
+Removing it alone takes the mean absolute error at quadruple zeta from $1.010\,\%$ back to $0.529$ and reverses the
+direction of the whole table. CN is also the molecule carrying the largest $T_1$ diagnostic in the sample,
+$0.0896$ at triple zeta against a conventional threshold of $0.02$. Section~\ref{sec:lim} reports that the
+diagnostic does not order the errors across the sample, and that remains true; what this row shows is the other
+thing it does. A reference determinant that is a poor starting point gives an answer that is not merely
+inaccurate but \emph{unstable under improvement of the apparatus}, so the triple-zeta figure for such a molecule
+is not a converging approximation to anything. The diagnostic earns its keep here and not in the ranking.
+
+\paragraph{Two further rows should not be read as basis effects.} CH carries the largest improvement among the rest, its
+fundamental moving $-1.43$ points and its $B_0$ $-1.23$, and it was the poorest triple-zeta figure among these eleven
+after CN; that is the expected behaviour. LiH is the opposite and the shift is not trustworthy as a basis
+effect: its fundamental moves $+0.93$ points away and its $B_0$ $+2.60$, while its fitted $R_e$ contracts by
+$0.033$~bohr and the Morse residual \emph{rises}, from $0.00026$ to $0.00039$~Hartree. The grid spacing for LiH is
+$0.179$~bohr, so a shift of one fifth of a grid interval is being resolved by a spline through points that do not
+resolve it; the grid's own minimum moves from the sixth sample to the fifth between the two bases. LiH's
+quadruple-zeta row reports the grid as much as the basis, and a denser grid near the minimum, not a larger basis,
+is what would settle it. No such grid was run.
+
+\paragraph{The correlation space is a second apparatus choice, and it is the larger one.} These runs correlate every
+electron in a valence basis, which is the one internally inconsistent combination available: the basis has no
+functions shaped for core correlation, and the correlation treatment is asked to describe it anyway. The control is
+to freeze the $1s2s2p$ sets and rerun.
+
+\begin{table}[htbp]
+\centering
+\small
+\input{tables/frozen}
+\caption{All-electron against frozen-core CCSD(T), same basis, same grids, same solver.}
+\label{tab:frozen}
+\end{table}
+
+The mean shift is $-1.10$ points on the fundamental against a mean error of $0.84$ for these six molecules, and
+every one of the twelve shifts is negative. \textbf{The choice of correlation space moves the answer by more than
+the answer's own distance from measurement.} It also exchanges the best rows: P$_2$'s $-0.14\,\%$, among the
+closest in the paper, becomes $-1.65\,\%$, while HCl's $+0.51\,\%$ becomes $-0.04\,\%$ and is then the closest.
+Neither column is the right one; both are defensible, and the paper reports both rather than choosing. One
+hypothesis is also refuted here: the $B_0$ drift across P$_2$, S$_2$, Cl$_2$ ($-1.60$, $-2.13$, $-2.39$) is not
+caused by correlating the cores, since freezing them makes it worse ($-2.34$, $-2.78$, $-3.09$).
+
+\section{Limitations}\label{sec:lim}
+
+\paragraph{No bound, in either direction.} CCSD(T) is not variational. Every per cent in this paper is a difference
+from a measurement, not an error bar, and nothing here establishes on which side the exact solution lies.
+
+\paragraph{The basis is not converged.} See Section~\ref{sec:ladder}. The residual is a sum of basis incompleteness,
+coupled-cluster truncation, curve representation and the nuclear solver, and these runs do not separate them.
+
+\paragraph{The solver floor is $0.09\,\%$.} Measured on a potential containing no computed quantity
+(Section~\ref{sec:valid}). Residuals at or below that level carry no information.
+
+\paragraph{Extrapolation can carry part of a discrepancy.} The Morse continuation is fitted per molecule and its
+residual is reported in the appendix for each. Two cases are large enough to matter: NO's residual is $5\,\%$ of its
+own well depth, five times any other molecule's, and F$_2$'s is about $3\,\%$. Their entries should not be read as
+measurements of the electronic structure method.
+
+\paragraph{Open-shell and orbitally degenerate ground states are approximate.} O$_2$, S$_2$, NH, CH, OH, NO and CN
+are treated with a single unrestricted reference. For the $^2\Pi$ cases the compilation gives one set of constants
+not resolved by spin--orbit component, while NO is split into two rows; these are modelling and reference
+ambiguities, not computed uncertainties.
+
+\paragraph{The $T_1$ diagnostic does not order the errors.} The norm $\|t_1\|/\sqrt{N_{\mathrm{elec}}}$ at the curve
+minimum is the conventional warning that a single determinant is a poor starting point, with about $0.02$ taken as
+the threshold. At the top of the range it works: CP ($0.0965$), CN ($0.0896$) and SiN ($0.0717$) carry much the
+largest values and three of them are among the poorest rows. Over the sample it does not. Across the thirty-seven
+molecules for which the diagnostic was recorded, its rank correlation with the absolute error on the fundamental is
+$+0.15$---no ordering worth the name. The decisive case is \textbf{NaCl}, which carries one of the four smallest
+values in the whole set, $0.0040$, and the largest error in the paper, $-4.53\,\%$; Cl$_2$ sits at the same
+$0.0040$ with $-1.97\,\%$, while LiCl at $0.0039$ is accurate to $+0.15\,\%$. Three molecules with
+indistinguishable diagnostics span a factor of thirty in error. A low value is therefore not evidence that a row is
+sound, and the diagnostic should be read as a flag on the reference determinant, not as a predictor of agreement
+with measurement. It does earn its keep in one place: CN, which carries the largest value in the sample, is the one
+molecule whose answer is destabilised rather than improved when the basis is enlarged
+(Section~\ref{sec:ladder}).
+
+\paragraph{C$_2$ is multireference} and is reported for completeness only; single-reference coupled cluster is not
+reliable for it, and its HF entry is meaningless.
+
+\paragraph{One group accounts for the worst rows.} Sodium appears five times---Na$_2$, NaH, NaF, NaCl and the
+atom---and is poor in all five, and the magnesium and beryllium hydrides are poorer still. A result that would
+have been a single unexplained outlier in a twenty-molecule sample is, in a fifty-molecule one, a legible property
+of the basis. This cuts both ways: the statistics in Table~\ref{tab:summary} are not a sample of independent
+molecules, and any element appearing several times contributes a correlated block rather than several
+observations.
+
+\paragraph{A test in an earlier draft was wrong.} Si$_2$ was quarantined for an overtone below twice its
+fundamental. That condition holds for every anharmonic well, by $2\omega_ex_e$, and so tests nothing; the row is
+quarantined on a different ground (Section~\ref{sec:table}). The verdict did not change but the stated reason did,
+and only the stated reason is checkable.
+
+\paragraph{The sample varies electron count and holds nuclei fixed.} Every molecule here has two nuclei. The number
+of nuclei is known to be the more expensive axis---the same two electrons in H$_2$ and in H$_3^+$ differ by orders
+of magnitude in achievable accuracy---and this sample cannot see that axis at all. It is left as a stated gap.
+
+\paragraph{Equilibrium geometries are deliberately not reported.} The rotational constant already measures the
+geometry: $B_0$ is $\langle 1/2\mu R^2\rangle$ in the ground vibrational state, and it is scored here for all
+forty-two molecules. What a comparison of \emph{equilibrium} bond lengths would add is $r_e$, which no instrument
+reads and whose tabulated values are called semi-experimental because the vibrational corrections used to extract
+them are computed. That would place a calculation on both sides of the comparison---the same objection
+Section~\ref{sec:frame} gives for not scoring well depths---so no such table appears, and the polyatomic geometries
+computed alongside this work are held for a paper in which they are the subject.
+
+\section{Collective judgement}\label{sec:concl}
+
+Taking the whole body of results together, and keeping to what was computed and what was measured:
+
+\paragraph{The figure is about one per cent, and it is stable.} Over forty-two diatomic molecules the mean absolute
+error on the vibrational fundamental is $1.18\,\%$ and on the rotational constant $0.97\,\%$; over seventeen atoms
+the mean absolute error on the first ionization energy is $0.90\,\%$. Two observables with nothing in common but the
+electronic structure method---one the shape of a potential curve read through a nuclear eigenvalue problem, the
+other a difference of two total energies---return the same figure, and nothing was adjusted to make them agree. That
+is the answer to the question in the title, and it is the most robust statement in this paper.
+
+\paragraph{One per cent is not what the usual claim says.} Not one of the four statistics above falls below
+$0.9\,\%$. The rows that do agree far better are concentrated where they cannot be read as evidence: at two
+electrons, where single and double excitations exhaust the space and the method is exact in its basis, and in the
+band below a tenth of a per cent, where the relativistic and finite-mass terms the equation omits are themselves of
+comparable size. Between those two limits the typical molecule in an ordinary sample sits about one per cent from
+the instrument, and the widening of the sample moved the figure from $0.87\,\%$ to $1.18\,\%$ rather than the other
+way.
+
+\paragraph{The figure belongs to a method at a stated cost, not to the theory.} For no molecule in this sample has
+the electronic Schr\"odinger equation been solved, and nothing here is variational, so no result bounds the exact
+solution from either side. Two apparatus choices were varied and each moved the answer by as much as or more than
+its own distance from measurement: the basis, by $0.74$ points on average on the fundamentals of the eleven
+molecules tested and $0.69$ on their rotational constants, in neither case one-signed, and leaving the
+fundamentals \emph{worse} on average than it found them, against $+0.41$ points one-signed and toward measurement
+across all seventeen scored atoms; and the correlation space, by $-1.10$ points on
+six molecules with every one of twelve shifts in the same direction. Where two defensible choices separate the
+answer by more than the answer's distance from the measurement, the honest report is both.
+
+\paragraph{A single mean would misreport the table by a factor of sixty.} The forty-two diatomic fundamentals have a
+signed mean of $+0.02\,\%$ against a mean absolute error of $1.18\,\%$. The seventeen atoms, where no such
+cancellation is available, have a signed mean of $-0.90\,\%$ equal to their mean absolute error---a one-sided
+shortfall, which is what an incomplete correlation treatment produces on its own. The molecular near-zero is
+therefore two-sided error meeting in the middle, and is reported here only beside the mean absolute error, the
+extremes with the molecules named, and the threshold counts.
+
+\paragraph{The per-cent agreement belongs to the correlation treatment specifically.} Hartree--Fock, run in the same
+basis on the same grids through the same solver, so that the two columns differ in exactly one respect, gives
+$11.36\,\%$ on the fundamentals and $7.3\,\%$ on the atomic ionization energies---and does not improve with the
+basis, moving by $0.04$ points between triple and quadruple zeta while CCSD(T) halves. It has converged, to the
+wrong answer. A reader who wants to know what a single-determinant quantum-mechanical description delivers on these
+observables should read that column.
+
+\paragraph{For a growing part of the sample the reference is now the limit.} Of the twenty-eight molecules added to
+widen the set, five could not be scored because the compilation does not supply what is needed, among them one with
+no constants at all and one whose vibrational frequency is a matrix measurement carrying a footnote that disagrees
+with it by two per cent while its other three constants are footnoted as calculated. Several molecules that
+\emph{are} scored carry internal disagreements of up to $17\,\%$ on the anharmonicity. The computed side of this
+comparison degrades gently as the sample becomes ordinary; the measured side degrades faster.
+
+\paragraph{What the paper does not establish.} It states nothing about the accuracy of the Schr\"odinger equation,
+which is not solved here for any molecule in the sample. It offers no interpretation of what the computed object is.
+Its statistics are not over independent systems---sodium appears five times and is poor in all five, and the
+$s$-block metals hold five of the seven largest errors, so the sample contains correlated blocks. And it reports one method at one cost: a different method, or the same method
+at an affordable larger cost, would give a different table, and the two apparatus ladders show by how much.
+
+\paragraph{The use this is put to.} The pipeline, the reference column and the marks above are fixed before, and
+independently of, the corresponding evaluation of RealQM, which will be run through the identical apparatus and
+scored on the identical quantities against the identical compilation. Fixing the frame first is the point of
+publishing it separately.
+
+\section*{Data and code}
+
+Every number in this paper is reproducible from the scripts and raw output listed here. All electronic structure
+was computed with PySCF 2.12.1~\cite{pyscf} under Python 3.9.6 on a single laptop core.
+
+\emph{Electronic curves.} \texttt{runs\_cc/x2\_curves.py} and \texttt{x2\_extend.py} (homonuclear),
+\texttt{xy\_curves.py} (heteronuclear), \texttt{wide\_curves.py} (the twenty-eight molecules of the wide set), each
+writing a \texttt{CURVE} line of $(R,E)$ pairs per molecule to the matching \texttt{.out} file. The
+Hartree--Fock column comes from \texttt{hf\_curves.py} and \texttt{hf\_wide.py}, generated programmatically from the
+corresponding coupled-cluster drivers so that the geometry grids, spin states and orbital-guess chaining are
+byte-identical and the single correlation step is the only difference. \texttt{frozen\_test.py} repeats six
+molecules with frozen cores; \texttt{qz\_light.py} repeats ten with the larger basis.
+
+\emph{Nuclear solver and scoring.} \texttt{runs\_cc/x2\_levels.py} reads a \texttt{.out} file, splines each curve,
+appends the Morse continuation, solves the radial equation by Numerov with node-counting bisection, forms the four
+observables as eigenvalue differences and expectation values, and scores them against the reference constants held
+in its own \texttt{REF} table, each entry carrying a provenance note. \texttt{h2\_levels.py} is the single-molecule
+validation case of Section~\ref{sec:valid}. Atomic ionization energies: \texttt{atom\_ie.py} and
+\texttt{atom\_ie\_score.py}. The score files \texttt{score\_cc.txt}, \texttt{score\_hf.txt},
+\texttt{score\_wide.txt}, \texttt{score\_hf\_wide.txt}, \texttt{score\_frozen.txt}, \texttt{score\_qz.txt} and
+\texttt{score\_atoms.txt} are the solver's output verbatim. Every table in this paper is generated from those files
+by \texttt{make\_tables.py}; no value was transcribed by hand.
+
+\begin{thebibliography}{99}
+
+\bibitem{huber} K.~P. Huber and G.~Herzberg, \emph{Molecular Spectra and Molecular Structure. IV. Constants of
+Diatomic Molecules}, Van Nostrand Reinhold, New York, 1979. The printed introduction is where the compilation's
+bracket and footnote conventions are defined; they are not restated on the pages that serve the data.
+
+\bibitem{webbook} \emph{Constants of Diatomic Molecules}, in P.~J. Linstrom and W.~G. Mallard (eds.),
+\emph{NIST Chemistry WebBook}, NIST Standard Reference Database Number 69, National Institute of Standards and
+Technology, Gaithersburg MD, \url{https://webbook.nist.gov/chemistry/}. Data for the fifty-two molecules of this
+paper retrieved 28 December 2026. This is the served form of Ref.~\cite{huber}; its compilation cutoff for most
+entries is 1975--77.
+
+\bibitem{asd} A.~Kramida, Yu.~Ralchenko, J.~Reader and NIST ASD Team, \emph{NIST Atomic Spectra Database},
+National Institute of Standards and Technology, Gaithersburg MD, \url{https://physics.nist.gov/asd}. First
+ionization energies of H through Ar retrieved 28 December 2026. Values are printed bare when derived from evaluated
+experimental data, in square brackets when semi-empirical, and in parentheses when theoretical; hydrogen's is
+printed in parentheses.
+
+\bibitem{cizek} J.~\v{C}\'i\v{z}ek, \emph{On the correlation problem in atomic and molecular systems. Calculation of
+wavefunction components in Ursell-type expansion using quantum-field theoretical methods}, J. Chem. Phys.
+\textbf{45}, 4256 (1966). The working equations of the exponential ansatz.
+
+\bibitem{purvis} G.~D. Purvis III and R.~J. Bartlett, \emph{A full coupled-cluster singles and doubles model: the
+inclusion of disconnected triples}, J. Chem. Phys. \textbf{76}, 1910 (1982). CCSD as used here.
+
+\bibitem{ccsdt} K.~Raghavachari, G.~W. Trucks, J.~A. Pople and M.~Head-Gordon, \emph{A fifth-order perturbation
+comparison of electron correlation theories}, Chem. Phys. Lett. \textbf{157}, 479 (1989). The perturbative triples.
+
+\bibitem{dunning} T.~H. Dunning Jr., \emph{Gaussian basis sets for use in correlated molecular calculations. I. The
+atoms boron through neon and hydrogen}, J. Chem. Phys. \textbf{90}, 1007 (1989), and R.~A. Kendall, T.~H. Dunning
+Jr. and R.~J. Harrison, J. Chem. Phys. \textbf{96}, 6796 (1992) for the diffuse augmentation. The
+\texttt{aug-cc-pVXZ} families, whose exponents were optimised on atomic correlation energies.
+
+\bibitem{pyscf} Q.~Sun \emph{et al.}, \emph{Recent developments in the PySCF program package}, J. Chem. Phys.
+\textbf{153}, 024109 (2020). Version 2.12.1 was used.
+
+\bibitem{numerov} B.~Numerov, \emph{A method of extrapolation of perturbations}, Mon. Not. R. Astron. Soc.
+\textbf{84}, 592 (1924).
+
+\bibitem{dunham} J.~L. Dunham, \emph{The energy levels of a rotating vibrator}, Phys. Rev. \textbf{41}, 721 (1932).
+The coefficients to which the reference column is fitted, and the two-term relations used to reconstruct
+observables from them.
+
+\bibitem{rkr} R.~Rydberg, Z. Phys. \textbf{73}, 376 (1931); O.~Klein, Z. Phys. \textbf{76}, 226 (1932);
+A.~L.~G. Rees, Proc. Phys. Soc. \textbf{59}, 998 (1947). The inversion by which several reference potentials in the
+compilation were constructed from the observed levels.
+
+\bibitem{roueff} E.~Roueff \emph{et al.}, \emph{The full infrared spectrum of molecular hydrogen}, Astron.
+Astrophys. \textbf{630}, A58 (2019). The H$_2$ line list against which the validation case of
+Section~\ref{sec:valid} is scored.
+
+\bibitem{be2} J.~M. Merritt, V.~E. Bondybey and M.~C. Heaven, \emph{Beryllium dimer---caught in the act of
+bonding}, Science \textbf{324}, 1548 (2009).
+
+\end{thebibliography}
+
+\end{document}

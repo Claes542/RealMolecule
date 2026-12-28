@@ -1,0 +1,145 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{authblk}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+\usepackage{setspace}
+\newcommand{\dd}{\,\mathrm{d}}
+
+\title{How Accurate Is RealQM\\ When It Is Computed?}
+\author[1]{Claes Johnson}
+\affil[1]{KTH Royal Institute of Technology, SE-100 44 Stockholm, Sweden \\
+\texttt{claesjohnson@gmail.com}}
+\date{\today \\[0.4em]
+\small\textit{Mathematical formulation by the author; implementation developed} \\
+\small\textit{with AI assistance (Claude, Anthropic).}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+%% WRITE LAST.  Must state: the same pipeline and the same measured reference as the companion paper; the subset of
+%% molecules for which the construction is defined, and why the others are absent; the resulting spread; and that
+%% the two parameter-free constructions bracket rather than predict.
+\end{abstract}
+
+\section{Objective}\label{sec:obj}
+
+The objective of this article is to evaluate the accuracy of RealQM against measurement, through the identical
+pipeline used in the companion paper for standard quantum mechanics, so that the two evaluations differ in the model
+alone. The observables, the nuclear solver, the extrapolation rule, the control row and the reference column are
+taken over unchanged. Nothing is fitted unless a section says so, and where something is fitted the paper reports
+whether it transfers.
+
+Two reference columns are carried throughout, both measured on the same molecules through the same apparatus:
+Hartree--Fock, which is RealQM's natural reference class, and CCSD(T), which marks what a correlated method delivers
+at the same cost. RealQM is not compared with the exact solution of any equation, which is uncomputed for every
+molecule here.
+
+\section{What RealQM computes, and what has to be chosen}\label{sec:model}
+
+Each electron is described by a real function on three-dimensional space; electrons occupy regions that do not
+overlap, and the energy is a sum of one-electron kinetic terms, Coulomb interactions counted once per pair, and the
+nuclear terms. There is no function of $3N$ variables and no determinant.
+
+\paragraph{The occupancy rule is fixed.} A three-dimensional domain holds either one electron or a pair of opposite
+spins sharing it (2hom). Three and four electrons in one domain do not occur.
+
+\paragraph{The partition is not fixed by that rule, and it must be stated.} How the electrons are divided into
+domains---how many, of what shape, and which electrons in which---is a separate choice, and it is the choice that
+sets the computed observable: for BH, a plane and a cone partition give different dipoles while the core model does
+not. This paper therefore states the partition explicitly for every molecule, and treats it as part of what is under
+test rather than as an implementation detail.
+
+\paragraph{Consequence for scope.} Where a molecule has one bonding pair, symmetry forces the partition and the
+construction is determined. Where it has several, the partition is a modelling choice, and this paper does not
+report a number for those molecules---it reports that the construction is not determined. Section~\ref{sec:scope}
+lists which molecules fall on each side.
+
+\section{Scope: which molecules are reported, and why the others are not}\label{sec:scope}
+
+%% TABLE TO BE WRITTEN.  Three categories, each with its reason stated:
+%%  (a) REPORTED -- construction determined, mesh adequate: H2, LiH, BH, Li2, and candidates Na2, OH, HF.
+%%  (b) CONSTRUCTION NOT DETERMINED -- several bonding pairs, partition is a choice: N2, CO, CN, C2, O2, NO, ...
+%%  (c) OUT OF MESH REACH -- a uniform h=0.1 cannot carry a core above about Z=2, so all-electron P2, S2, Cl2, SiO,
+%%      CS, HCl and the alkali halides are unavailable.  A pseudocore reintroduces r_c; if r_c is used it is stated
+%%      and the paper reports whether the same r_c transfers between molecules.
+%% ALSO RECORD: O2 and F2 produce no minimum in any axisymmetric configuration tried.  That is a result about the
+%% model, not an omission, and it is reported as such.
+
+\section{The two parameter-free constructions}\label{sec:constructions}
+
+Two constructions are defensible without fitting anything, and they are reported together because they bracket
+rather than predict.
+
+\paragraph{2hom.} The bond pair shares one domain. For a two-electron singlet this is Hartree--Fock exactly: on
+H$_2$ the computed fundamental agrees with RHF in the same basis to $0.04\,\%$ ($4376.4$ against $4374.6$~cm$^{-1}$)
+and the energies to $5\times10^{-5}$~Ha. That identity is used in Section~\ref{sec:valid} as a validation of the
+solver, not as a result.
+
+\paragraph{2split.} The pair occupies two one-electron domains separated by a free boundary. This carries left--right
+correlation that no single determinant has, and it is the only construction of the two that dissociates to neutral
+atoms.
+
+\paragraph{They are a choice, not an error bar.} The two are different models, not two rungs of one hierarchy, so
+the interval between them is a spread between constructions. No quantity in this paper is reported as ``RealQM's
+value'' with that interval as an uncertainty.
+
+\section{Marks set in advance}\label{sec:marks}
+
+The following are recorded before the runs, and reported as passed or failed whatever the outcome.
+
+\begin{description}
+\item[R1] Where the 2hom$\,=\,$HF identity should hold---a single bonding pair---2hom reproduces Hartree--Fock on
+the same molecule, in the same pipeline, to within the solver floor. A failure is a solver defect, not physics.
+\item[R2] The parameter-free bracket (2hom, 2split) contains the measured fundamental, in every reported molecule.
+\item[R3] The width of that bracket does not grow with electron count across the reported set.
+\item[R4] If a width or boundary parameter is fitted on one molecule, the same value transfers to the others within
+the band it achieved on the first. (Recorded against this paper's interest: a Robin $\beta$ fitted in one pair has
+already failed to transfer three times.)
+\item[R5] Fundamental and first overtone agree with each other to within a few tenths of a per cent, as they do in
+every molecule of the companion paper. A failure locates the defect in the curve's shape rather than its width.
+\end{description}
+
+\section{Validation of the apparatus on this model}\label{sec:valid}
+
+%% TO BE COMPLETED.  Three checks, all before any molecule is scored:
+%%  (1) The 2hom = HF identity on H2 (above), repeated for every reported molecule with one bonding pair.
+%%  (2) An h-LADDER per molecule.  The companion paper measured the Numerov floor at 0.09 %; RealQM's own mesh floor
+%%      is NOT yet measured on these curves and must be, since differences below it carry no information.
+%%      Known in advance: at h=0.1 the one-electron kinetic energy is already short by 4-27 % for Z=1..4.
+%%  (3) The realised geometry printed for every built configuration, as in the companion paper.
+
+\section{Results}\label{sec:res}
+
+%% TABLE TO BE WRITTEN, same four columns as the companion paper, with HF and CCSD(T) carried alongside:
+%%   molecule | partition stated | 2hom | 2split | HF | CCSD(T) | measured
+%% KNOWN FOR H2 ALREADY (phase field, h=0.1, nothing fitted unless noted):
+%%   fundamental   2split +6.29 %   own rule -8.92 %   fitted width l=0.582 +0.50 %   [HF +5.25, CCSD(T) -0.03]
+%%   B_0           fitted width -1.91 %
+%%   D_e           2split +38 %     rule +40 %         -- reported as a diagnostic only, since no D_e is measured
+%%   isotopes      2split +6.29/+6.07/+5.91 and rule -8.92/-9.25/-9.61 for H2/HD/D2: the drift, not the value,
+%%                 carries the information -- the fitted width improves toward the well bottom, the rule degrades.
+
+\section{Limitations}\label{sec:lim}
+
+%% TO BE COMPLETED.  Each stated as flatly as the companion paper's:
+%%  - no bound on anything; the energy is not variational against a known limit
+%%  - the partition is a modelling choice wherever more than one bonding pair is present (Section 2)
+%%  - the mesh floor is the binding constraint for Z > 2, and a pseudocore introduces r_c
+%%  - the bracket is a spread between two models, not an uncertainty
+%%  - molecules for which no minimum exists in the model are reported, not omitted
+%%  - the companion paper's own limitations apply unchanged to the reference columns: no bound on CCSD(T), the
+%%    basis is not converged, the reference compilation is annotated, and the solver floor is 0.09 %
+
+\section*{Data and code}
+%% the RealQM driver, the shared scorer x2_levels.py, and the .out files; the companion paper's tables directory
+
+\begin{thebibliography}{9}
+%% the companion paper; Huber & Herzberg via the NIST WebBook with the URLs actually fetched; the RealQM sources
+\end{thebibliography}
+
+\end{document}
