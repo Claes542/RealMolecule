@@ -38,7 +38,18 @@
   const HTF = Math.acos(1 / Math.sqrt(3));                 // 54.7356 deg: half the tetrahedral angle
   // S (2026-12-05): +6 kernel over the 1s2 2s2 2p6 core, r_c 0.888 = core|valence wall of the 1D atom 2+8+6 (base walls,
   // NG 8000; 0.900/0.894 at NG 2000/4000), the rule that gives C 0.684, N 0.549, O 0.453; Pauling EN 2.58
-  const VAL = { C: 4, N: 5, O: 6, S: 6 }, EN = { H: 2.20, C: 2.55, N: 3.04, O: 3.44, S: 2.58 }, RC = { C: 1.0, N: 0.82, O: 0.71, S: 0.888 };
+  // P (2026-12-16, nucleic acids): +5 kernel over the 1s2 2s2 2p6 core, r_c 1.002 = core|valence wall of the 1D atom
+  // 2+8+5 by the same rule as S (runs_cc/p_rc_1d.py: 1.020/1.008/1.002/1.001 at NG 2000/4000/8000/16000); Pauling EN 2.19.
+  // A phosphate enters in its octet form (P+ with four single bonds, non-bridging O-), so P has no lone pair.
+  // Mg (2026-12-17, kinases): Mg2+ is a BARE ION -- +2 kernel over the 1s2 2s2 2p6 core, no valence electrons, no bonds
+  // (its contacts to O are ionic: the O lone pairs stay the oxygens'). r_c 1.65 = core|valence wall of the 1D atom 2+8+2
+  // by the S/P rule (runs_cc/mg_rc_1d.py: 1.668/1.671/1.658/1.655 at NG 2000/4000/8000/16000). Pauling EN 1.31.
+  // Any atom with no bonds and no electrons left (VAL = formal charge) becomes such an entry: Z 0, Znuc VAL, rc > 0,
+  // which molecule.js already treats as a bare nucleus whose r_c excludes EVERY domain (isInsideRc bare-nuclei loop).
+  // B added 2026-12-29: valence 3 (kernel B+3, 1s^2 frozen), EN 2.04 (Pauling), rc 1.08 -- the value that put the
+  // plane-split B atom on its target -(IE1+IE2+IE3) = -2.6233 (project_bh_cone_beh2). The 3-cell partition differs,
+  // so rc must be REFITTED against that same target before any B number is quoted.
+  const VAL = { B: 3, C: 4, N: 5, O: 6, S: 6, P: 5, Mg: 2 }, EN = { H: 2.20, B: 2.04, C: 2.55, N: 3.04, O: 3.44, S: 2.58, P: 2.19, Mg: 1.31 }, RC = { B: 1.08, C: 1.0, N: 0.82, O: 0.71, S: 0.888, P: 1.002, Mg: 1.65 };
   const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
   const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
   const scl = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
@@ -81,6 +92,11 @@
     for (let i = 0; i < n; i++) {
       const el = A[i].el; if (el === 'H') continue;
       if (!(el in VAL)) throw new Error('element ' + el + ' not in the rule table (atom ' + i + ')');
+      if (nb[i].length === 0 && VAL[el] === chg[i]) {             // bare ion (Mg2+): kernel only, excludes every domain
+        entries.push({ el, atom: i, p: A[i].p, Z: 0, Znuc: VAL[el], rc: rcT[el], spt: 0, idx: 0, pairId: 0, kind: 'bare ion' });
+        pairIds.push(0); kTot += VAL[el];
+        log.push('atom ' + i + ' ' + el + ': bare ion +' + VAL[el] + ', no electrons, r_c ' + rcT[el]); continue;
+      }
       if (nb[i].some(b => b.o > 2)) throw new Error('triple bonds not covered (atom ' + i + ')');
       const so = nb[i].reduce((s, b) => s + b.o, 0), L2 = VAL[el] - so - chg[i];
       if (L2 < 0 || L2 % 2) throw new Error('atom ' + i + ' ' + el + ': valence ' + VAL[el] + ', bond orders ' + so + ', charge ' + chg[i] + ' -> odd or negative lone electrons');
@@ -125,7 +141,11 @@
         if (others.length + L !== 2) throw new Error('atom ' + i + ': sp2 atom needs 2 in-plane directions, has ' + (others.length + L));
         const w = nrm(crs(nrmv, a));                          // in-plane, perpendicular to a
         let inpl = others.map(b => bondSec(b));
-        for (let k = 0; k < L; k++) inpl.push({ d: add(scl(a, -Math.cos(HTF)), scl(w, (k ? -1 : 1) * Math.sin(HTF))), e: 2, s: 2, kind: 'LP ' + el });
+        // 2026-12-16 FIX: w points TOWARD the other in-plane bond (ref = others[0]), so with one other bond and one lone
+        // pair (imine / pyridine-type N: His, purine N3/N7, cytosine N3) the lone pair must take the -w side; it used to
+        // take +w, on top of the bond (fit residual ~120 deg). Two lone pairs (carbonyl O) take +-w as before.
+        const lpSide = others.length === 1 ? -1 : 1;
+        for (let k = 0; k < L; k++) inpl.push({ d: add(scl(a, -Math.cos(HTF)), scl(w, (k ? -1 : 1) * lpSide * Math.sin(HTF))), e: 2, s: 2, kind: 'LP ' + el });
         fr = fitPair(B0, B1, inpl[0].d, inpl[1].d, HTF, others.length === 2 ? undefined : (others.length === 0 ? HTF : undefined));
         S = [{ d: B0, e: ow ? 2 : 0, s: 1, kind: bk }, { d: B1, e: ow ? 2 : 0, s: 1, kind: bk }, inpl[0], inpl[1]];
       } else if (isAmideN(i)) {                               // resonance rule: planar N, split lone pair
@@ -214,7 +234,13 @@
             // within that plane, one leaning outward (away from the H-O-H plane), one inward (toward the other lone
             // pair). Default 0 = the rule above.
             const dd = nrm(x.d), pid = nextPair++, rot = (opts.lprot || 0) * Math.PI / 180;
-            const x0 = nrm(crs(x.d, other.d)), xv = nrm(add(scl(x0, Math.cos(rot)), scl(crs(dd, x0), Math.sin(rot))));
+            // 2026-12-29: a LINEAR centre (BH: the lone-pair sector is antiparallel to the only bond) makes
+            // crs(d, other.d) vanish and the split axis undefined. Fall back to any unit vector perpendicular to d,
+            // by the same guard the shader uses for type-4 frames: cross with whichever axis d is least aligned to.
+            let x0 = crs(x.d, other.d);
+            if (Math.hypot(x0[0], x0[1], x0[2]) < 1e-8) x0 = crs(dd, Math.abs(dd[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0]);
+            x0 = nrm(x0);
+            const xv = nrm(add(scl(x0, Math.cos(rot)), scl(crs(dd, x0), Math.sin(rot))));
             [1, -1].forEach(sg => C.push({ d: nrm(add(scl(dd, Math.cos(tl)), scl(xv, sg * Math.sin(tl)))), e: 1, s: 1, kind: 'LP/2 ' + el, pair: pid }));
           } else C.push(x);
         });

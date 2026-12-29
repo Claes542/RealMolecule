@@ -57,12 +57,17 @@ def rel_den(m, i):
 
 class Linear:
     def __init__(self, nuclei, domains, planes, h=0.1, L=12.0, soft=0.0, hfix=None, name='mol', iface='hard', cores=None,
-                 hface=False, beta=0.0, beta_thru=None, curved=False, cfree=None):
+                 hface=False, beta=0.0, beta_thru=None, curved=False, cfree=None, betawkb=False):
         self.name = name; self.iface = iface
         # CURVED free boundaries: after the plane optimum, every free plane becomes a per-cell LABEL boundary (any
         # surface of revolution) moved cell by cell by local density continuity -- molecule.js's rule in (z, rho).
         # cfree: plane indices to curve (default: every 'free' plane).  lab = None means plane masks.
         self.curved = bool(curved); self.cfree = cfree; self.lab = None
+        # betawkb: the AGREED Pauli-wall rule, per-cell beta = sqrt(2 max(V - eps, 0)) evaluated from each
+        # domain's own effective potential and eigenvalue (framing 2026-11-24), in place of one constant per
+        # plane. Zero where the neighbouring region is classically allowed (e.g. across a nucleus), rising to
+        # the asymptotic sqrt(-2 eps) in the tail. Nothing fitted.
+        self.betawkb = bool(betawkb)
         # ROBIN surface energy (beta/2) int_Gamma u^2 dS for EVERY electron on every plane bounding its domain
         # (sharp interface only).  Natural condition du/dn + beta u = 0: beta = 0 is the hard Neumann
         # construction.  beta_thru: separate value for planes THROUGH a nucleus (the He-like interface,
@@ -110,10 +115,13 @@ class Linear:
         for i, m in enumerate(self.pmode):
             if m.startswith('mirror:'): self.pk[i] = -self.pk[int(m.split(':')[1])]
 
-    def robin_faces(self, M):
+    def robin_faces(self, M, beta_cell=None):
         """per domain: beta x (face area 2 pi r h) on each owned cell touching a plane that bounds the domain;
-        [] when no Robin term is in use.  Area = V / h."""
-        if self.iface != 'hard' or (self.beta == 0.0 and self.beta_thru == 0.0): return []
+        [] when no Robin term is in use.  Area = V / h.
+        beta_cell: optional list (per domain) of a PER-CELL beta array -- the WKB rule -- used instead of the
+        constant self.beta / self.beta_thru."""
+        if self.iface != 'hard': return []
+        if beta_cell is None and self.beta == 0.0 and self.beta_thru == 0.0: return []
         h = self.h; A = self.g.V / h; out = []
         nz = [n['z'] for n in self.nuclei]
         for k in range(len(M)):
@@ -122,8 +130,9 @@ class Linear:
                 for i, side in ((k - 1, +1), (k, -1)):         # left plane (cells just above it), right plane (just below)
                     if i < 0 or i >= len(self.pk): continue
                     z = self.pk[i] * h
-                    bt = self.beta_thru if any(abs(z - q) < 1e-9 for q in nz) else self.beta
                     cells = M[k] & (np.abs(self.zc - (z + side * h / 2)) < 1e-9)
+                    bt = (beta_cell[k][cells] if beta_cell is not None else
+                          (self.beta_thru if any(abs(z - q) < 1e-9 for q in nz) else self.beta))
                     b[cells] += bt * A[cells]
             out.append(b)
         return out
@@ -202,12 +211,20 @@ class Linear:
             S = [masked_stiffness(self.g, m) for m in M]; keep = [np.where(m)[0] for m in M]
         self.Wd = Wd
         self.bvec = self.robin_faces(M)
+        if self.betawkb and not self.bvec: self.bvec = [np.zeros(self.g.N) for _ in M]
         Seig = [Sk + sp.diags(0.5 * b) for Sk, b in zip(S, self.bvec)] if self.bvec else S
         n = [d['n'] for d in self.domains]
         u = [None if self.u[k] is None else np.where(np.isin(np.arange(self.g.N), keep[k]), self.u[k], 0.0)
              for k in range(len(M))]
         P = None; Eold = None; lam = [None] * len(M)
         for it in range(iters):
+            if self.betawkb and P is not None and all(l is not None for l in lam):
+                bc = []
+                for k in range(len(M)):
+                    Vk = -self.K + (n[k] - 1) * P[k] + sum(n[l] * P[l] for l in range(len(M)) if l != k)
+                    bc.append(np.sqrt(2.0 * np.maximum(Vk - lam[k], 0.0)))
+                self.bvec = self.robin_faces(M, beta_cell=bc)
+                Seig = [Sk + sp.diags(0.5 * b) for Sk, b in zip(S, self.bvec)]
             for k in range(len(M)):
                 Veff = -self.K.copy()
                 if P is not None:
@@ -587,6 +604,17 @@ def preset(name, o):
                                    hfix=RR, hface=True, Robs=2.1921, pseudo=[('C', -1.3099, (0.05, 2.0)), ('O', -3.8100, (0.05, 2.0))],
                                    ref_kcal=None, note='CO2: O (2 back, 1 bond) | C 1+1 halves | O (1 bond, 2 back)'))(
                                    float(o.get('R', 2.1921)), float(o.get('rcC', 0.8)), float(o.get('rcO', 0.5))),
+        # CO2 antisymmetric stretch (2026-12-07): O fixed at -R and +R, C displaced to z = dC; the plane through C moves
+        # with it and the two bond planes are free independently (no mirror).  Use hfixed=1 with R and dC multiples of h.
+        'co2_asym':   lambda: (lambda RR, dC, rcC, rcO: dict(
+                                   nuclei=[('O', -RR, 3, rcO), ('C', dC, 2, rcC), ('O', RR, 3, rcO)],
+                                   domains=[('OLback', 2), ('OLbond', 1), ('CL', 1), ('CR', 1), ('ORbond', 1), ('ORback', 2)],
+                                   planes=[(-RR, 'fixed'), (0.5 * (dC - RR), 'free'), (dC, 'fixed'), (0.5 * (dC + RR), 'free'), (RR, 'fixed')],
+                                   frags=[('C', 1, [('C', 0.0, 2, rcC)], [('Cb', 1), ('Cf', 1)], [(0.0, 'fixed')]),
+                                          ('O', 2, [('O', 0.0, 3, rcO)], [('Of', 1), ('Ob', 2)], [(0.0, 'fixed')])], nH=0,
+                                   hfix=RR, hface=True, Robs=2.1921, ref_kcal=None,
+                                   note='CO2 asym: O (2 back, 1 bond) | C 1+1 halves split at C | O (1 bond, 2 back), C at dC'))(
+                                   float(o.get('R', 2.1921)), float(o.get('dC', 0.0)), float(o.get('rcC', 0.8)), float(o.get('rcO', 0.5))),
         'hcn_r':      lambda: (lambda CH, CN, rcC, rcN: dict(
                                    nuclei=[('H', -CH, 1, 0), ('C', 0.0, 2, rcC), ('N', CN, 2, rcN)],
                                    domains=[('H', 1), ('CL', 1), ('CR', 1), ('Nbond', 1), ('Nback', 1)],
@@ -803,6 +831,7 @@ def run(name, o):
     mol = Linear(p['nuclei'], p['domains'], p['planes'], h=h, L=L, soft=soft, hfix=hfix, name=name, iface=iface,
                  hface=p.get('hface', False), beta=float(o.get('beta', 0)),
                  beta_thru=(float(o['bthru']) if 'bthru' in o else None), curved=o.get('curved') == '1',
+                 betawkb=o.get('betawkb') == '1',
                  cfree=([int(x) for x in o['cfree'].split(',')] if 'cfree' in o else None))
     Rm = max(abs(n['z']) for n in mol.nuclei)
     for i, md in enumerate(mol.pmode):
