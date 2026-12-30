@@ -24,11 +24,11 @@ def sphere_area(m):
 class BS(Linear):
     mode = 's'
     def robin_faces(self, M, beta_cell=None):
-        if self.mode in ('sp', 'wkb'): return Linear.robin_faces(self, M, beta_cell)   # s-node + evanescent plane
+        if self.mode in ('sp', 'wkb', 'nod'): return Linear.robin_faces(self, M, beta_cell)   # s-node + evanescent plane
         if self.mode != 'dir': return []
         return [2.0/self.g.h*sphere_area(self)*m for m in M]
     def eig(self, S, Veff, keep, u0, lam0=None):
-        if self.mode not in ('s', 'sp', 'wkb'): return Linear.eig(self, S, Veff, keep, u0, lam0)
+        if self.mode not in ('s', 'sp', 'wkb', 'nod'): return Linear.eig(self, S, Veff, keep, u0, lam0)
         A = (self.W @ (S + sp.diags(Veff*self.g.V)).tocsr() @ self.W).tocsr()[keep][:, keep]
         c = (sphere_area(self)*self.w)[keep]; c = c/np.linalg.norm(c); Pj = lambda x: x - c*(c @ x)
         op = LinearOperator(A.shape, matvec=lambda x: Pj(A @ Pj(x)) + 1e3*c*(c @ x), dtype=float)
@@ -38,7 +38,7 @@ class BS(Linear):
         return (-u if np.sum(u) < 0 else u), float(val[0])
 
 def build(R, h, mol, mode):
-    rcx = RNODE - (0.5*h if mode in ('s', 'sp', 'wkb') else 0.0)
+    rcx = RNODE - (0.5*h if mode in ('s', 'sp', 'wkb', 'nod') else 0.0)
     if mol: m = BS([('H', -R, 1, 0), ('Be', 0.0, 2, rcx), ('H', R, 1, 0)], [('BeHL', 2), ('BeHR', 2)], [(0.0, 'fixed')],
                    h=h, L=12.0, hfix=(0.0 if os.environ.get('FIXH') else R), name='beh2s')
     else:   m = BS([('Be', 0.0, 2, rcx)], [('Be', 2)], [], h=h, L=12.0, hfix=0.0, name='Be')
@@ -79,6 +79,11 @@ for R in [float(x) for x in sys.argv[3].split(',')]:
     elif mode == 'wkb':
         # agreed rule: PER-CELL beta = sqrt(2 max(V - eps, 0)) on the plane through Be. Nothing fitted.
         m = build(R, h, True, mode); m.betawkb = True; e = m.scf(); bsp = 0.0
+    elif mode == 'nod':
+        # NODAL bond|bond wall at z=0 through Be: u = 0, as the Robin term at beta = 2/h (he2_dir.py's rule).
+        # Average with mode 's' to test "one free and one nodal" between closed pairs. The Be atom reference is
+        # wall-free in every mode, so the average applies to the molecular wall alone.
+        m = build(R, h, True, mode); bD = 2.0 / m.h; m.beta = bD; m.beta_thru = bD; e = m.scf(); bsp = bD
     else: m = build(R, h, True, mode); e = m.scf(); bsp = 0.0
     ea = build(R, m.h, False, 's').scf()          # atom: no plane, so the s-node atom is the reference
     eH = Linear([('H', R, 1, 0)], [('H', 1)], [], h=m.h, L=12.0, hfix=(0.0 if os.environ.get('FIXH') else R), name='H').scf()['E']

@@ -8,7 +8,7 @@ MODE sp (2026-12-29): the same plane carries the evanescent Robin BETWEEN-PAIR w
 beta = sqrt(-2 eps_mean) (the be2_s.py scheme). The plane passes THROUGH X, so beta_thru is the one that acts.
 Applied to the ATOM as well as the molecule -- the atom carries the same back|front plane, which is why its
 energy is testable against -(sum of valence IEs) at all.
-usage: xh_s.py ELEMENT h R1,R2,... [s|sp]     ELEMENT: B (Z5, back 2, front 1)"""
+usage: xh_s.py ELEMENT h R1,R2,... [s|sp|wkb|nod]     ELEMENT: B (Z5, back 2, front 1)"""
 import os, sys, numpy as np, scipy.sparse as sp
 from scipy.sparse.linalg import eigsh, LinearOperator
 sys.path.insert(0, '/Users/cgjoh/Development/H2O/tools')
@@ -101,6 +101,15 @@ for R in [float(x) for x in sys.argv[3].split(',')]:
     if MODE == 'sp':
         e, bmol, hm = solve_sp(R, h, True)
         ea_e, batom, _ = solve_sp(R, hm, False); ea = ea_e['E']
+    elif MODE == 'nod':
+        # the NODAL wall (2026-12-30): u = 0 on the back|bond plane. he2_dir.py imposes u=0 half a cell out as a
+        # stiffness penalty of area/h on the wall face, which is this solver's Robin term 0.5*beta*A at beta = 2/h.
+        # Averaging E(free) and E(nodal) tests the He2 reading that RHF fills one even (Neumann-like) and one odd
+        # (Dirichlet-like) solution per spin, so a wall between closed pairs is ONE FREE AND ONE NODAL. The ATOM
+        # keeps its free plane: that plane divides a 2hom pair from a single electron, not two closed pairs.
+        m = build(p, R, h, True); bD = 2.0 / m.h; m.beta = bD; m.beta_thru = bD
+        e = solve(m); hm = m.h
+        ea = solve(build(p, R, hm, False))['E']; bmol = bD; batom = 0.0
     elif MODE == 'wkb':
         # the agreed rule: PER-CELL beta = sqrt(2 max(V - eps, 0)) on the back|bond plane. Nothing fitted,
         # no outer self-consistency loop -- scf updates it from its own V and eps each iteration.
