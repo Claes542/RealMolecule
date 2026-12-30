@@ -24,17 +24,41 @@ def parse(path):
     for ln in open(path, errors='replace'):
         if 'GENATOM' not in ln: continue
         f = dict(re.findall(r'(\w+)=([^\s"]+)', ln[ln.index('GENATOM'):]))
+        spt = int(f.get('spt', 14))
+        # spt 13 (the DEFAULT sp3 construction: water's O, ammonia's N, methane's C) has no per-cell direction: its
+        # four cells are the four sectors of ONE fitted frame (ax, hb, hl, tw), picked by index. Carry the frame and
+        # reconstruct the directions with the same formula the generator fits with (dirs13 in pairrule_gen.js).
+        fr = None if spt == 14 else (
+            [float(x) for x in f['ax'].split(',')], float(f['hb']), float(f['hl']), float(f['tw']))
         at[(f['el'], int(f['atom']))].append(
-            dict(idx=int(f['idx']), e=float(f['e']), share=float(f['share']), rc=float(f['rc']),
-                 pair=int(f['pair']), d=[float(x) for x in f['dir'].split(',')], kind=f.get('kind', '')))
+            dict(spt=spt, frame=fr, idx=int(f['idx']), e=float(f['e']), share=float(f['share']), rc=float(f['rc']),
+                 pair=int(f['pair']),
+                 d=[float(x) for x in f['dir'].split(',')] if spt == 14 else dirs13(*fr)[int(f['idx'])],
+                 kind=f.get('kind', '')))
     return at
+
+
+def dirs13(a, hb, hl, tw):
+    """the four type-13 sector directions, transcribed from pairrule_gen.js dirs13/g12 -- same formula, so the gate's
+    angles and the page's cells agree. a is the frame axis, hb the bond half-angle, hl the back half-angle, tw the
+    twist of the bond pair about a."""
+    nrm = lambda v: [c / math.sqrt(sum(x * x for x in v)) for c in v]
+    crs = lambda u, v: [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]]
+    a = nrm(a)
+    g1 = nrm([a[1], -a[0], 0] if abs(a[2]) < 0.9 else [0, a[2], -a[1]]); g2 = crs(a, g1)
+    c, s = math.cos(tw), math.sin(tw)
+    u1 = [c*g1[k] + s*g2[k] for k in range(3)]; u2 = crs(a, u1)
+    def mk(axis, half, perp, sg):
+        return nrm([math.cos(half)*axis[k] + sg*math.sin(half)*perp[k] for k in range(3)])
+    ma = [-x for x in a]
+    return [mk(a, hb, u1, +1), mk(a, hb, u1, -1), mk(ma, hl, u2, +1), mk(ma, hl, u2, -1)]
 
 def signature(cells):
     """what makes two atoms the SAME construction: element aside, the shares and the mutual angles."""
     ang = sorted(round(math.degrees(math.acos(max(-1.0, min(1.0,
             sum(a['d'][k] * b['d'][k] for k in range(3)))))), 1)
           for i, a in enumerate(cells) for b in cells[i + 1:])
-    return (tuple(sorted(c['share'] for c in cells)), tuple(ang),
+    return (cells[0]['spt'], tuple(sorted(c['share'] for c in cells)), tuple(ang),
             tuple(sorted(1 if c['pair'] else 0 for c in cells)))
 
 def query(el, cells):
@@ -42,8 +66,13 @@ def query(el, cells):
     pids, nxt = {}, 0
     for c in cells:                                   # renumber partner ids 1.. within this atom alone
         if c['pair'] and c['pair'] not in pids: nxt += 1; pids[c['pair']] = nxt
-    return ('mode=cells&mol=atom&el=%s&rc%s=%g&dirs=%s&occ=%s&share=%s&pair=%s' % (
+    # type 13 is handed back as the FRAME, not as directions: the page rebuilds the same four sectors from it, so the
+    # atom is solved in the frame the generator's own fit chose rather than in a re-derived direction list.
+    geom = ('frame13=%s,%.6f,%.6f,%.6f' % (','.join('%.6f' % x for x in cells[0]['frame'][0]),
+                                           *cells[0]['frame'][1:])) if cells[0]['spt'] == 13 else None
+    return ('mode=cells&mol=atom&el=%s&rc%s=%g&%s&occ=%s&share=%s&pair=%s' % (
         el, el, cells[0]['rc'],
+        geom or 'dirs=' +
         ';'.join('%.6f,%.6f,%.6f' % tuple(c['d']) for c in cells),
         ','.join('%g' % c['share'] for c in cells),      # the atom's OWN electrons = its kernel share
         ','.join('%g' % c['share'] for c in cells),
