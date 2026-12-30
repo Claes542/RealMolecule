@@ -129,7 +129,23 @@ def run(X, R, l, it_max=400, tol=1e-9):
         E = 2*(T + VK) + U12 + 1.0/R
         if it > 5 and abs(E - E_old) < tol: break
         E_old = E
-    return dict(E=E, eps=float(val[0]), it=it, T=T, VK=VK, U12=U12)
+    # 2026-12-30: THE WALL SURFACE INTEGRAL int_wall u^2 dS, RealQM's own measure of how much function meets the
+    # wall -- the native analogue of HL's overlap S, and exactly the factor a Robin/beta term multiplies.  The wall
+    # is the midplane; with the free (Neumann) condition du/dz = 0 there, u is flat across the last half-cell, so
+    # the first KEPT row estimates the face value to O(h^2).  Reported so that need/(int u^2 dS) can be tested for
+    # constancy: if it is constant, beta is DETERMINED, not fitted.
+    #   PARITY, and it bites: at l = 0 the midplane must sit on a cell FACE, which needs R an ODD multiple of h.
+    # Otherwise z = 0 is a cell CENTRE and ramp()'s `0.5*(z == 0)` term -- a float equality test on a COMPUTED
+    # coordinate -- makes that row's weight 0, 0.5 or 1 by round-off: R = 1.4 came out with no z = 0 row while
+    # R = 2.0-5.0 came out with one at w = 0.5.  That shifts the wall and perturbs the energy.  Note an odd multiple
+    # of 0.1 is always an EVEN multiple of 0.05, so NO R is legal at both h = 0.1 and h = 0.05: mesh-ladder x3
+    # (h = 1/30), not x2.  Checked at R = 1.5: D_e 0.270343 -> 0.270321, int u^2 dS 0.702080 -> 0.701912 (0.024 %).
+    W2d = (ramp(zc, l)*ok).reshape(g.nz, g.nr)
+    rows = np.where(W2d.max(axis=1) > 1e-10)[0]
+    k0 = rows[int(np.searchsorted(g.z[rows], 0.0))] if (g.z[rows] > 0).any() else rows[0]
+    u2d = u1.reshape(g.nz, g.nr)
+    wall = float(np.sum(u2d[k0]**2 * 2*np.pi*g.r*g.h))
+    return dict(E=E, eps=float(val[0]), it=it, T=T, VK=VK, U12=U12, wall=wall, zwall=float(g.z[k0]))
 
 
 if MODE == 'gate':
@@ -160,7 +176,8 @@ l = float(sys.argv[3]); X = sys.argv[4]; Rs = [float(x) for x in sys.argv[5].spl
 EA = atom(X)
 print('%s2, mixing width l = %.4f, r_c = %.2f, h = %.3f, E(atom) = %.6f'
       % (X, l, RC[X], h, EA))
-print('%-8s %-13s %-11s' % ('R', 'E', 'D_e'))
+print('%-8s %-13s %-11s %-12s %-9s %-8s' % ('R', 'E', 'D_e', 'int_wall u2', 'eps', 'kappa'))
 for R in Rs:
     r = run(X, R, l)
-    print('%-8.3f %-13.6f %-11.6f' % (R, r['E'], 2*EA - r['E']), flush=True)
+    print('%-8.3f %-13.6f %-11.6f %-12.6f %-9.5f %-8.4f'
+          % (R, r['E'], 2*EA - r['E'], r['wall'], r['eps'], (-2*r['eps'])**0.5), flush=True)
