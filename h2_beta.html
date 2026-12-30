@@ -772,6 +772,16 @@
       // has no pairId, so it is untouched.
       Z.push(e.Z); Znuc.push(e.Znuc); RC.push(e.rc); window.USER_PAIR_ID.push(q.get('nopart') === '1' ? 0 : (e.pairId || 0));
       var nG = atoms.length - 1;
+      // ?gendump=1 (2026-12-30): print the construction this generator built, one machine-readable line per entry.
+      // The free-atom symmetry gate (runs_cc/atom_gate.py) reads these lines to rebuild each heavy atom ALONE in the
+      // very partition the molecule gave it. The atom's own occupancy of a sector is its KERNEL SHARE, not the
+      // sector's electron count: a bond pair holds 2 e of which the partner supplies one, while a lone pair's 2 e
+      // are both the atom's, and the shares sum to the valence, so the rebuilt atom is neutral by construction.
+      if (q.get('gendump') === '1' && e.spt === 14)
+        console.log('GENATOM el=' + e.el + ' atom=' + e.atom + ' idx=' + e.idx + ' m=' + e.m + ' e=' + e.Z
+                    + ' share=' + e.Znuc + ' rc=' + e.rc + ' pair=' + (e.pairId || 0)
+                    + ' dir=' + e.dir.map(function (c) { return c.toFixed(6); }).join(',')
+                    + ' kind=' + (e.kind || '').replace(/ /g, '_'));
       if (q.get('betabond') === '1') (window.USER_BETA_BONDPAIR = window.USER_BETA_BONDPAIR || []), window.USER_BETA_BONDPAIR[nG] = e.Z === 2 && !/^LP/.test(e.kind || '') && !!e.kind;
       // ?betanolp=1 (2026-12-04): the factor on every pair of an atom WITH NO LONE PAIR (C in CH4, formaldehyde, methanol); atoms with
       // lone pairs (N, O) keep the full Pauli cost on all their pairs
@@ -853,6 +863,13 @@
     // electron that goes into the bond -- exactly what BH's cells become when H is removed, so r_c fitted here is
     // fitted on the same partition. Target -(IE1+IE2+IE3) = -2.6233.
     else if (CM === 'B') GR.push({ el: 'B', O: [0, 0, 0], Hs: [] });
+    // mol=atom (2026-12-30): ONE free atom in an EXPLICITLY GIVEN sector partition, for the free-atom symmetry gate.
+    // ?dirs=x,y,z;x,y,z;... the sector directions, ?occ= electrons per sector, ?share= kernel share per sector,
+    // ?pair= partner id per sector (0 = none), ?el= the element, ?rc<El>= its core radius. Nothing is placed or
+    // guessed: the gate copies all of it from the molecule's own ?gendump=1 lines, so the atom is solved in the
+    // very partition the molecule gave it. A free atom must have no dipole; any construction whose atom does is
+    // carrying that artefact into every molecular charge distribution built on it (BH, 2026-12-30).
+    else if (CM === 'atom') GR.push({ el: q.get('el') || 'O', O: [0, 0, 0], Hs: [] });
     else GR.push({ O: [0, 0, 0], Hs: [] });
     window.USER_SPLIT_CYL_ORG = window.USER_SPLIT_CYL_ORG || [];
     window.USER_PAIR_ID = atoms.map(function () { return 0; });
@@ -861,11 +878,21 @@
     var g0 = atoms.length;
     var Hs = G.Hs, OG = G.O;   // gI: group index (g is the Thomson gradient below)
     if (G.el === 'N' && !(q.get('lay') === 'tet' && q.get('lp2') === '1')) throw new Error('cells nh3: needs lay=tet&lp2=1 (else an N+6 kernel with 9 electrons is built)');
-    var XEL = G.el || 'O', RCg = XEL === 'N' ? parseFloat(q.get('rcN') || '0.82') : XEL === 'B' ? parseFloat(q.get('rcB') || '1.08') : RCc;
+    var XEL = G.el || 'O', RCg = q.get('rc' + XEL) ? parseFloat(q.get('rc' + XEL))
+      : XEL === 'N' ? 0.82 : XEL === 'B' ? 1.08 : RCc;
+    // the explicit partition, when given (mol=atom): directions, occupancies, kernel shares and partner ids
+    var AD = q.get('dirs') ? q.get('dirs').split(';').map(function (t) {
+      var v = t.split(',').map(Number), L = Math.hypot(v[0], v[1], v[2]);   // nrm is declared below this point
+      return [v[0] / L, v[1] / L, v[2] / L];
+    }) : null;
+    var AO = q.get('occ') ? q.get('occ').split(',').map(Number) : null;
+    var AS = q.get('share') ? q.get('share').split(',').map(Number) : null;
+    var AP = q.get('pair') ? q.get('pair').split(',').map(Number) : null;
     var nrm = function (v) { var L = Math.hypot(v[0], v[1], v[2]); return [v[0] / L, v[1] / L, v[2] / L]; };
     // ?bq=2 (2026-12-01): a bond cell holds TWO electrons, so it counts as charge bq in the Thomson placement (default 1)
     var MC = 6, fixedD = Hs.map(nrm), dirs, BQ = parseFloat(q.get('bq') || '1'), qc = function (a) { return a < fixedD.length ? BQ : 1; };
-    if (XEL === 'B' && !fixedD.length) { MC = 3; dirs = [0, 1, 2].map(function (cB) { var aB = 2 * Math.PI * cB / 3; return [Math.cos(aB), Math.sin(aB), 0]; }); }
+    if (AD) { dirs = AD; MC = AD.length; }
+    else if (XEL === 'B' && !fixedD.length) { MC = 3; dirs = [0, 1, 2].map(function (cB) { var aB = 2 * Math.PI * cB / 3; return [Math.cos(aB), Math.sin(aB), 0]; }); }
     else if (!fixedD.length) dirs = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
     else {
       var seed = 12345, rnd = function () { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
@@ -932,13 +959,14 @@
     // other reading: three independent valence electrons, 3-fold symmetric, no pair anywhere.
     if (q.get('nopart') === '1') bestM = [];
     var pid = {}; (bestM || []).forEach(function (pr, k) { pid[pr[0]] = k + 1 + 100 * gI; pid[pr[1]] = k + 1 + 100 * gI; });
+    if (AP) { pid = {}; AP.forEach(function (v, k) { if (v) pid[k] = v + 100 * gI; }); }
     var first = atoms.length;
     var BSPL = q.get('bsplit') === '1';
     for (var c = 0; c < MC; c++) {
-      var ne = c < nb ? (BSPL ? 1 : 2) : (LP2 ? 2 : 1);
+      var ne = AO ? AO[c] : c < nb ? (BSPL ? 1 : 2) : (LP2 ? 2 : 1);
       if (c < nb && BSPL) pid[c] = 50 + c + 100 * gI;   // partner of its H (below)
       atoms.push({ i: N2 + 0.5 + OG[0] / h, j: N2 + 0.5 + OG[1] / h, k: N2 + 0.5 + OG[2] / h, Z: ne, el: XEL + 'c' + c + (c < nb ? 'b' : pid[c] ? 'p' + pid[c] : 's') });
-      Z.push(ne); Znuc.push(c >= nb && LP2 ? 2 : 1); RC.push(RCg); window.USER_PAIR_ID.push(pid[c] || 0);
+      Z.push(ne); Znuc.push(AS ? AS[c] : (c >= nb && LP2 ? 2 : 1)); RC.push(RCg); window.USER_PAIR_ID.push(pid[c] || 0);
       var nC = atoms.length - 1; if (q.get('betabond') === '1') (window.USER_BETA_BONDPAIR = window.USER_BETA_BONDPAIR || []), window.USER_BETA_BONDPAIR[nC] = c < nb && ne === 2; SPT[nC] = 14; SPI[nC] = c; SPA[nC] = dirs[c]; SPR[nC] = 0; window.USER_SPLIT_CYL_ORG[nC] = [first, MC, 0];
       if (q.get('freesec') === '1') REL.push(nC);
     }
@@ -1543,7 +1571,7 @@
     var JAC = parseInt(q.get('jac') || '10');
     var cfg = (q.get('pot') === 'sic' ? '' : q.get('pot') === 'local' ? '_pl' + (q.get('lself') === '0' ? 'n' : '') + (q.get('locbox') === '1' ? 'c' + (q.get('locrhocut') || '1e-6') : '') : '_pd') + '_h' + h.toFixed(3) + '_j' + JAC + (q.get('mg') === '1' ? '_mg' + (q.get('mgcyc') || '') : '') + '_x' + BOX.toFixed(1) + '_f' + FIXED + (q.get('weak') ? '_w' + q.get('weak') : '') + (q.get('inner') ? '_i' : '') + (q.get('Hbare') === '1' ? '_Hb0' : '') + (q.get('bpair') === '1' ? '_bp' : '') + (q.get('betainter') === '1' ? '_bI' : '') + (q.get('betaiso') === '1' ? '_bIso' : '') + (q.get('betacore') === '1' ? '_bCore' : q.get('betacore') === '2' ? '_bCoreAll' : '') + (q.get('betad') ? '_bD' + q.get('betad').replace(/,/g, '-') : '') + (q.get('betanowall') === '1' ? '_bNW' : '') + (q.get('betawkb') === '1' ? '_bWKB' : '') + (q.get('betahalf') === '1' ? '_bHalf' : '') + (q.get('betabond') === '1' ? '_bBond' + (q.get('betabondf') || '0.5') : '') + (q.get('betanolp') === '1' ? '_bNoLP' + (q.get('betabondf') || '0.5') : '') + (q.get('betacx') ? '_bCX' + q.get('betacx') : '') + (q.get('betapf') ? '_bPF' + q.get('betapf') : '') + (q.get('freezeat') ? '_frz' + q.get('freezeat') : '') + (q.get('vlag') === '1' ? '_vlag' : '') + (q.get('rx') === '1' ? '_rx' + (q.get('rxrelax') || '20') + (q.get('rxrest') ? 'R' : '') + (q.get('rxall') === '1' ? 'A' : '') + (q.get('rxfollow') === '1' ? 'F' + (q.get('rxwall') || '50') : '') : '') + (q.get('md') === '1' ? '_md' + (q.get('mddt') || '10') + 'r' + (q.get('mdrelax') || '20') + (q.get('mdfree') === '1' ? 'f' : '') + (q.get('mddisp') ? 'd' + q.get('mddisp') : '') + (q.get('mdpre') ? 'p' + q.get('mdpre') : '') : '') + (q.get('shiftmol') ? '_shm' + q.get('shiftmol') + 'k' + (q.get('shiftk') || '1') : '') + (q.get('betasc') ? '_bSC' + q.get('betasc') : '') + (q.get('betamix') ? '_bmix' + q.get('betamix') : '') + (q.get('extq') ? '_xq' + q.get('extq').replace(/[^A-Za-z0-9]/g, '') : '') + (q.get('extpt') ? '_xpt' : '') + (q.get('dv') ? '_dv' + q.get('dv') : '') + (q.get('pc') ? '_pc' + q.get('pc') + (q.get('pcmg') === '1' ? 'mg' : '') : '') + (q.get('normint') ? '_ni' + q.get('normint') : '') + (q.get('cheb') === '1' ? '_cheb' : '') + (q.get('lobpcg') === '1' ? '_lobpcg' : '') + (q.get('snode') === '1' ? '_sn' : '') + (q.get('vpauli') === '1' ? '_vp' : '') + (q.get('fzeta') ? '_fz' + q.get('fzeta') : '') + (q.get('coreedge') ? '_ce' + q.get('coreedge') : '') + (q.get('nH') ? '_nH' + q.get('nH') : '') + (q.get('clp') === '1' ? '_clp' : '') + (q.get('cone') ? '_cone' + q.get('cone') : '') + (C2H !== null ? '_c2h' + C2H + 'n' + (q.get('nval') || '1') + 'u' + (q.get('unlock') || 'fix') : '');
     cfg += (MODE === 'he2' ? '_He2' : '') + ((MODE === 'o4' || MODE === 'o2t') ? '_O4t_rc' + RCX : '') + ((MODE === 'c2h4' || MODE === 'c2h2') ? '_' + MODE.toUpperCase() + '_CC' + (q.get('CC') || (MODE === 'c2h4' ? '2.530' : '2.273')) + (q.get('hch') ? '_hch' + q.get('hch') : '') + (q.get('twist') ? '_tw' + q.get('twist') : '') + (q.get('ccpair') === '1' ? '_ccp' : '') + '_rc' + RCX : '') + (MODE === 'alkane' ? '_alk' + (q.get('nC') || '3') + '_CC' + (q.get('CC') || '2.901') + (q.get('ccc') ? '_ccc' + q.get('ccc') + (q.get('follow') === '1' ? 'f' : '') : '') + '_rc' + RCX : '') + (MODE === 'frag' ? '_frag_' + (q.get('frag') || 'methanol') + (q.get('ROO') ? '_ROO' + q.get('ROO') : '') + (q.get('RCC') && MODE === 'frag' ? '_RCC' + q.get('RCC') : '') + (q.get('RFF') ? '_RFF' + q.get('RFF') : '') + (q.get('rcF') ? '_rcF' + q.get('rcF') : '') + (q.get('RO2') ? '_RO2' + q.get('RO2') : '') + (q.get('rcO') && MODE === 'frag' ? '_rcO' + q.get('rcO') : '') + (q.get('o2singlet') === '1' ? '_S' : '') : '') + (MODE === 'fa2' ? '_FA' + (q.get('form') || '1') + (q.get('freelp') === '1' ? 'flp' + (q.get('rel') || '500') : '') + '_tw' + (q.get('twist') || '0') + '_rc' + (q.get('rcC') || '1.0') + ',' + (q.get('rcO') || '0.71') + ',' + (q.get('rcN') || '0.82') : '') + (MODE === 'formamide' ? '_HCONH2_rc' + (q.get('rcC') || '1.0') + ',' + (q.get('rcO') || '0.71') + ',' + (q.get('rcN') || '0.81') : '') + (MODE === 'c2h6' ? '_C2H6_CC' + (q.get('CC') || '2.901') + '_rc' + RCX + (q.get('half') === '1' ? '_half' : '') + (q.get('ccpair') === '1' ? '_ccp' : '') + (q.get('c4hom') === '1' ? '_C4hom' : '') + (q.get('noH') === '1' ? '_noH' : '') : '') + (q.get('rsing') ? '_s' + q.get('rsing') : '') + ((MODE === 'c' || MODE === 'ch4') ? (q.get('c4hom') === '1' ? '_C4hom' : q.get('c4pair') === '1' ? '_C4pair' : q.get('alpha') ? '_C4free_a' + q.get('alpha') : q.get('planar') === '1' ? '_C4quad' : q.get('c2hom') === '1' ? '_C2hom' : q.get('c2split') === '1' ? '_C2split' : '_C4tet') + '_rc' + RCX : '') + ((MODE === 'n' || MODE === 'nh3') ? (q.get('n5') === '1' ? (q.get('nh4') === '1' ? '_NH4p' + (q.get('R4') || '1.946') : '_N5tet') : '_N3w') + '_rc' + RCX + '_a' + (q.get('ang') || '106.7') : '') + ((MODE === 'o' || MODE === 'h2o') ? (q.get('o3') === '1' ? '_O3w' + (q.get('relO') ? 'r' + q.get('relO') : '') : q.get('c2v') === '1' ? '_O6c2v_lp' + (q.get('lpang') || '109.47') : '_O6tet') + (q.get('half') === '1' ? '_half' : '') + '_rc' + RCX + '_a' + (q.get('ang') || '104.5') : '') + ((MODE === 'x' || MODE === 'xh' || MODE === 'xh2' || MODE === 'x2') ? '_' + ELX + ZX + 'rc' + RCX + (BB.length >= 2 ? '_bb' + BB.join('') : '') : '') + (q.get('bbax') ? '_bbax' + q.get('bbax') : '') + (q.get('relbb') === '1' ? '_relbb' + (q.get('rel') || '500') : '') + (q.get('ZnX') ? '_Zn' + q.get('ZnX') : '') + (q.get('ZH') ? '_ZH' + q.get('ZH') : '') + (q.get('val') === '1' ? '_val' : '') + (q.get('core2') === '1' ? '_c2r' + (q.get('rel') || '500') + (q.get('coreax') || '') : '') + (q.get('pairH') === '1' ? '_pH' + (q.get('relH') || 'fix') + (q.get('pairax') || '') : '') + (q.get('hback') === '1' ? '_hb' + (q.get('relHb') || 'fix') : '') + (XPL !== null ? '_xp' + XPL + (q.get('relX') ? 'r' + q.get('relX') : '') : '');
-    if (MODE === 'cells') cfg += '_CELLS_' + (q.get('mol') || 'O') + (q.get('nopart') === '1' ? '_nopart' : '') + (q.get('rcB') ? '_rcB' + q.get('rcB') : '') + '_rcO' + (q.get('rcO') || '0.71') + (q.get('R') ? '_R' + q.get('R') : '') + (q.get('bq') ? '_bq' + q.get('bq') : '') + (q.get('wmol') ? '_' + q.get('wmol') : '') + (q.get('lay') ? '_lay' + q.get('lay') + (q.get('ld') || '10') : '') + (q.get('bsplit') === '1' ? '_bspl' : '') + (q.get('lp2') === '1' ? '_lp2' : '') + (q.get('rcN') ? '_rcN' + q.get('rcN') : '') + (q.get('rcfree') === '1' ? '_rcfree_g' + parseFloat(q.get('rcgain') || '0.01') + '_e' + (q.get('rcevery') || '100') + '_f' + (q.get('rcfrom') || '500') : '') + (q.get('wabs') === '1' ? '_wabs' : '') + (q.get('freesec') === '1' ? '_fsec' + (q.get('rel') || '500') : '');
+    if (MODE === 'cells') cfg += '_CELLS_' + (q.get('mol') || 'O') + (q.get('nopart') === '1' ? '_nopart' : '') + (q.get('dirs') ? '_m' + q.get('dirs').split(';').length + 'occ' + (q.get('occ') || '') : '') + (q.get('rcB') ? '_rcB' + q.get('rcB') : '') + '_rcO' + (q.get('rcO') || '0.71') + (q.get('R') ? '_R' + q.get('R') : '') + (q.get('bq') ? '_bq' + q.get('bq') : '') + (q.get('wmol') ? '_' + q.get('wmol') : '') + (q.get('lay') ? '_lay' + q.get('lay') + (q.get('ld') || '10') : '') + (q.get('bsplit') === '1' ? '_bspl' : '') + (q.get('lp2') === '1' ? '_lp2' : '') + (q.get('rcN') ? '_rcN' + q.get('rcN') : '') + (q.get('rcfree') === '1' ? '_rcfree_g' + parseFloat(q.get('rcgain') || '0.01') + '_e' + (q.get('rcevery') || '100') + '_f' + (q.get('rcfrom') || '500') : '') + (q.get('wabs') === '1' ? '_wabs' : '') + (q.get('freesec') === '1' ? '_fsec' + (q.get('rel') || '500') : '');
     if (MODE === 'gen') cfg += '_GEN_' + (q.get('mol') || 'formamide') + '_' + (q.get('conj') || 'planar') + (q.get('freelp') === '1' ? '_flp' + (q.get('rel') || '500') : '') + (q.get('freesec') === '1' ? '_fsec' + (q.get('rel') || '500') : '') + (q.get('amideN') ? '_aN' + q.get('amideN') : '') + (q.get('sp2') ? '_sp2' + q.get('sp2') : '') + (q.get('nopart') === '1' ? '_nopart' : '') + (q.get('frame14') === '1' ? '_f14' : '') + (q.get('lpaxial') === '1' ? '_lpax' : '') + (q.get('lpsplit') === '1' ? '_lps' + (q.get('ld') || '') + (q.get('lprot') ? 'r' + q.get('lprot') : '') : '') + (q.get('hsplit') === '1' ? '_hsplit' + (q.get('hq') ? 'q' + q.get('hq') : '') : '') + ['B', 'C', 'N', 'O'].map(function (e) { return q.get('rc' + e) ? '_rc' + e + q.get('rc' + e) : ''; }).join('');
     var k = (MODE === 'h' || MODE === 'x' || MODE === 'o' || MODE === 'n' || MODE === 'c') ? (MODE + (ZA > 1 ? 'Z' + ZA : '') + cfg)
           : ('h2_R' + R.toFixed(2) + '_b' + BETA.toFixed(3) + '_c' + CURV.toFixed(2) + cfg);
