@@ -199,7 +199,14 @@
           [0, 1, 2].forEach(k => { const ph = 2 * Math.PI * k / 3;
             secs.push({ d: add(scl(d, -1 / 3), scl(add(scl(e1, Math.cos(ph)), scl(e2, Math.sin(ph))), Math.sqrt(8) / 3)), e: 2, s: 2, kind: 'LP ' + el }); });
         } else if (L > 3) throw new Error('atom ' + i + ': more than three lone pairs not covered');
-        if (secs.length !== 4) throw new Error('atom ' + i + ': sp3 atom has ' + secs.length + ' directions, needs 4');
+        // 2026-12-29: the type-13 frame fit below needs exactly four directions (an sp3 centre). frame14 does not
+        // use that frame -- each type-14 cell carries its own direction -- so for a centre with a different number
+        // of sectors (B: one bond + one lone pair = 2) skip the fit and keep the sectors in the order built.
+        // Every four-sector centre still goes through the fit exactly as before.
+        if (secs.length !== 4) {
+          if (!opts.frame14) throw new Error('atom ' + i + ': sp3 atom has ' + secs.length + ' directions, needs 4');
+          fr = { order: secs.map((_, k) => k), res: 0 }; S = secs.slice();
+        } else {
         let best = null;
         for (const [p0, p1] of [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]]) {
           const rest = [0, 1, 2, 3].filter(k => k !== p0 && k !== p1);
@@ -207,6 +214,7 @@
           if (!best || f.res < best.f.res - 1e-9) best = { f, ord: [p0, p1, rest[0], rest[1]] };
         }
         fr = best.f; S = best.ord.map(k => secs[k]);
+        }
       }
       S = fr.order.map(k => S[k]);                            // idx 2,3 in the order the frame assigns them
       resMax = Math.max(resMax, fr.res);
