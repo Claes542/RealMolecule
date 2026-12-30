@@ -57,8 +57,11 @@ def rel_den(m, i):
 
 class Linear:
     def __init__(self, nuclei, domains, planes, h=0.1, L=12.0, soft=0.0, hfix=None, name='mol', iface='hard', cores=None,
-                 hface=False, beta=0.0, beta_thru=None, curved=False, cfree=None, betawkb=False):
+                 hface=False, beta=0.0, beta_thru=None, curved=False, cfree=None, betawkb=False, wmix=None):
         self.name = name; self.iface = iface
+        # wmix: PARTIAL MIXING half-width l (bohr) for iface='weak' -- see wramp(). None (default) keeps the sharp
+        # 0/1 weights, so every existing caller is unaffected.
+        self.wmix = wmix
         # CURVED free boundaries: after the plane optimum, every free plane becomes a per-cell LABEL boundary (any
         # surface of revolution) moved cell by cell by local density continuity -- molecule.js's rule in (z, rho).
         # cfree: plane indices to curve (default: every 'free' plane).  lab = None means plane masks.
@@ -165,6 +168,39 @@ class Linear:
         if not inn.any() or not out.any(): return 0.0
         return float(np.sum(rho_in[inn] * V[inn]) / np.sum(V[inn]) - np.sum(rho_out[out] * V[out]) / np.sum(V[out]))
 
+    def wramp(self, M):
+        """PARTIAL MIXING as a phase field of PHYSICAL width (2026-12-30), the generalisation of
+        runs_cc/h2_phasefield.py from H2 to any planar X2 of this class. iface='weak' alone uses the sharp 0/1 masks
+        as weights; with wmix = l the weight of a planar domain ramps over +-l about each of its bounding planes by
+        the same smoothstep (t*t*(3-2t) on t = (z+l)/2l), so the weights of two neighbours still sum to 1 there.
+            l -> 0    sharp Neumann plane = 2split
+            l large   w -> 1/2 in the overlap = the shared pair (2hom/RHF at equilibrium)
+        Core domains keep their sharp masks: mixing is driven by kernels on BOTH sides, so it is a BOND-pair effect
+        (the balance stated with Claes on 2026-12-06); a core or lone pair sees one kernel and stays 2hom.
+        Plane masks only -- with curved/label boundaries there is no single z per plane to ramp about."""
+        # DO NOT USE -- 2026-12-30: this class normalises int u^2 dV = 1 (_eig, and P/energy follow), which equals
+        # int w u^2 dV only while w is a 0/1 MASK. With a smooth ramp the two differ, and the gate against
+        # runs_cc/h2_phasefield.py failed accordingly: l = 0.582 gave E(H2) = -0.888 and l = 30 gave -0.223, where the
+        # phase field gives -1.274 (2split) to -1.134 (RHF) -- E rose with l instead of falling to RHF. Supporting a
+        # smooth weight needs int w u^2 = 1 carried through _eig, P and energy, i.e. a change to the whole class.
+        # The working physical-width mix lives in runs_cc/h2_phasefield.py (H2) and its pseudo-kernel generalisation.
+        raise RuntimeError('wmix: unsupported here -- Linear normalises int u^2 dV, not int w u^2 dV; '
+                           'use runs_cc/h2_phasefield.py (see the comment above this line)')
+        if self.lab is not None: raise RuntimeError('wmix: not defined for curved/label boundaries')
+        l = float(self.wmix); z = self.zc
+        edges = [-np.inf] + [k * self.h for k in self.pk] + [np.inf]
+
+        def ramp(x):                                   # 0 at x = -l, 1 at x = +l; same form as h2_phasefield.ramp
+            if l <= 1e-9: return (x > 0).astype(float) + 0.5 * (x == 0)
+            t = np.clip((x + l) / (2 * l), 0, 1); return t * t * (3 - 2 * t)
+        W = []
+        for k in range(self.nplanar):
+            wk = np.ones(self.g.N)
+            if np.isfinite(edges[k]): wk = wk * ramp(z - edges[k])
+            if np.isfinite(edges[k + 1]): wk = wk * (1.0 - ramp(z - edges[k + 1]))
+            W.append(wk * self.ok)                     # excluded cells (hard cores) carry no weight
+        return W + [m.astype(float) for m in M[self.nplanar:]]
+
     def wstiff(self, w):
         """1/2 int w|grad u|^2 with FACE-AVERAGED w, mol_fast's u-update stencil (FW = (wa+wb)/2).
         Faces touching a hard core cell are omitted (true Neumann there, as in hard mode)."""
@@ -204,7 +240,7 @@ class Linear:
         for k, m in enumerate(M):
             if not m.any(): raise RuntimeError('domain %s empty at planes %s' % (self.domains[k]['label'], self.pk))
         if self.iface == 'weak':
-            Wd = [m.astype(float) for m in M]
+            Wd = self.wramp(M) if self.wmix else [m.astype(float) for m in M]
             SK = [self.wstiff(w) for w in Wd]; S = [x[0] for x in SK]; keep = [x[1] for x in SK]
         else:
             Wd = [np.ones(self.g.N)] * len(M)
