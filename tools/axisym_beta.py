@@ -43,7 +43,7 @@ np.seterr(all='ignore')
 SOFT = 1.0        # eps = h, matching mol_fast's convention (commensurate.py hardcodes 0.2846)
 _c = {}
 
-def solve_beta(h, L, D, beta, surf_op_factor=0.25):
+def solve_beta(h, L, D, beta, surf_op_factor=0.25, field=False):
     """H2 on the hard half-space construction with a Robin surface energy on the midplane.
 
     surf_op_factor multiplies A in the SCF OPERATOR; the ENERGY always gets (beta/2)*sum u^2 A.
@@ -51,6 +51,15 @@ def solve_beta(h, L, D, beta, surf_op_factor=0.25):
     stationarity condition by 2 as the other one-body terms are -- but it is VERIFIED, not trusted:
     see the perturbation-theory gate in the header.
     Returns (E, u, S_int) with S_int = INT_Gamma u^2 dS.
+
+    field=True replaces the CONSTANT beta by the GEOMETRIC FIELD (2026-12-30), with NOTHING fitted:
+        beta(r) = beta * kappa * cos(theta) = beta * kappa * (D/2)/sqrt((D/2)^2 + r^2),
+        kappa = sqrt(-2 eps) from the CURRENT eigenvalue, updated every SCF iteration.
+    Reason: beta is the OUTWARD logarithmic derivative -u'/u on the wall, and for a 1s centred a = D/2
+    off the plane that is kappa*cos(theta) -- kappa on the axis falling to 0 far off it.  So beta is a
+    FIELD, not a number, and a uniform beta averages over something that varies by its full range within
+    one wall.  Its u^2-weighted mean is analytic: <cos> = 2a/(2a+1) = D/(D+1).  `beta` then acts as a
+    pure SCALE, so beta = 1.0 IS THE ZERO-PARAMETER PREDICTION and anything else measures the shortfall.
     """
     nzh = int(round(L/h)); L = nzh*h
     gh = Grid(L, L, h, zmin=0.0); gf = Grid(L, L, h, zmin=-L)
@@ -72,20 +81,31 @@ def solve_beta(h, L, D, beta, surf_op_factor=0.25):
     A = np.zeros(gh.N)
     for j in range(gh.nr):
         A[gh.idx(0, j)] = 2*np.pi*gh.r[j]*h
+    # cos(theta) on Gamma, zero off it: the kernel sits a = D/2 from the plane, face j at radius r_j.
+    cosv = np.zeros(gh.N)
+    if field:
+        a = D/2.0
+        for j in range(gh.nr):
+            cosv[gh.idx(0, j)] = a/np.hypot(a, gh.r[j])
     w = 1.0/np.sqrt(gh.V); W = sp.diags(w); mir = np.arange(gh.nz)[::-1]
-    P1 = np.zeros(gh.N); u = None; Eo = None
+    P1 = np.zeros(gh.N); u = None; Eo = None; kappa = 1.0
     for it in range(120):
-        diag = (-K + P1)*gh.V + (beta*surf_op_factor)*A
+        bA = (beta*kappa)*(cosv*A) if field else beta*A
+        diag = (-K + P1)*gh.V + surf_op_factor*bA
         Aop = (W @ (S + sp.diags(diag)).tocsr() @ W).tocsr()
         val, vec = eigsh(Aop, k=1, which='SA', tol=1e-12, maxiter=400000,
                          v0=None if u is None else u/w)
         u = w*vec[:, 0]; u = u/np.sqrt(np.sum(u*u*gh.V))
+        if field: kappa = float(np.sqrt(max(-2.0*float(val[0]), 1e-12)))
         densf = np.zeros((gf.nz, gf.nr)); densf[gh.nz:, :] = (u*u).reshape(gh.nz, gh.nr)
         b = 4*np.pi*densf.ravel()*gf.V; b[bnd] = 1.0/rrf[bnd]
         P1 = solveP(b).reshape(gf.nz, gf.nr)[mir, :].ravel()
         T = float(u @ (S @ u)); VK = -float(np.sum(K*u*u*gh.V))
         U12 = float(np.sum(P1*u*u*gh.V)); S_int = float(np.sum(A*u*u))
-        E = 2*(T + VK) + U12 + 1.0/D + 0.5*beta*S_int
+        # surface energy = (1/2) INT beta(x) u^2 dS; bA already carries beta, so one expression covers
+        # both.  The uniform branch keeps the ORIGINAL form verbatim so gate 1 stays bit-identical.
+        E_surf = 0.5*float(np.sum(bA*u*u)) if field else 0.5*beta*S_int
+        E = 2*(T + VK) + U12 + 1.0/D + E_surf
         if Eo is not None and abs(E - Eo) < 1e-11: break
         Eo = E
     return E, u, S_int
