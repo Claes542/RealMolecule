@@ -82,3 +82,12 @@ for la, lb in ((1.0, 1.0), (3.0, 0.2)):
     Ei = (float(A@HA)*sB + float(B@HB)*sA + 2*sx*float(A@HB) + JJ + KK)/(sA*sB + sx*sx)
     print(f'    a -> {la}*a, b -> {lb}*b INDEPENDENTLY:  E = {Ei + 1/R:+.10f}  '
           f'S = {sx/np.sqrt(sA*sB):.6f}')
+
+# ---- is the denominator the NORM OF THE COMBINATION?  <Phi|Phi> for Phi = [a(1)b(2)+b(1)a(2)]/sqrt(2(s_a s_b+s^2))
+# <ab+ba|ab+ba> = s_a s_b + s^2 + s^2 + s_b s_a = 2(s_a s_b + s^2), so the stated normaliser is exactly right.
+lhs = 2*(sa*sb + s*s)
+print(f'\n  <ab+ba|ab+ba> = s_a s_b + 2 s^2 + s_b s_a = {sa*sb + 2*s*s + sb*sa:.10f}')
+print(f'  2 (s_a s_b + s^2)                        = {lhs:.10f}   <- the denominator of eq (1), times 2')
+print(f'  so <Phi|Phi> = 1 exactly, by ONE condition on the COMBINATION, not two on a and b.')
+print(f'  INT rho dV = {np.sum(rho_pair*Vc):.10f}  (two electrons)')
+print(f'  number of normalisation constraints: 1 (on Phi).  Individual norms s_a, s_b: FREE.')
