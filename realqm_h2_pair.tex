@@ -1,0 +1,317 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=2.6cm]{geometry}
+\usepackage{amsmath,amssymb,booktabs}
+\usepackage{xurl}
+\usepackage[hidelinks]{hyperref}
+
+\title{The Electron Pair is Settled and the Partition is Not:\\
+RealQM on H$_2$ and He$_2$}
+\author{Claes Johnson}
+\date{December 2026 \\[0.4em]
+\small\textit{Argument and claims by the author; numerical implementation, drafting and the cited computations prepared}\\
+\small\textit{with AI assistance (Claude, Anthropic), reviewed and verified by the author.}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+RealQM represents the electrons of a molecule by $N$ real one-electron functions on regions of $\mathbb R^3$, each
+carrying a one-electron Schr\"odinger kinetic energy, with Coulomb pairs counted once, and with no determinant, no
+basis and no spin. Earlier presentations of the model closed the construction by requiring the regions to be
+disjoint, and treated the placement of the interface between them as a variational unknown. This paper reports two
+measurements that together relocate the model's difficulty. On H$_2$ we replace disjointness by overlap and let the
+energy fix how much: the overlap parameter is then not chosen but determined at every separation, falling
+monotonically from $0.877$ at $0.8\,a_0$ to $0.384$ at $3.4\,a_0$, with no switch and nothing fitted. The resulting
+curve is scored, against marks fixed in advance, on measured rovibrational line positions rather than on a computed
+dissociation energy: the fundamental comes out at $-4.2\%$, the first overtone at $-4.3\%$, the rotational constant
+$B_0$ at $-3.5\%$ and the anharmonicity at $-0.6\%$, where the previous best treatment, whose one parameter was
+fitted to this very fundamental, reached $+0.08\%$ on the fundamental but only $-19.6\%$ on the anharmonicity. The
+single term that makes this possible, the electrostatic self-energy of the overlap density, is measured to be
+quadratic in the overlap where an interface term is linear, and to admit no local surrogate. On He$_2$ we then show
+an exact identity: on orthonormal localised orbitals the Hartree--Fock energy equals RealQM's own energy expression
+minus twice the inter-pair exchange integral. Since that integral is positive, the exchange term is attractive and
+cannot supply closed-shell repulsion. Evaluated on orbitals free to overlap, RealQM's expression gives
+$+0.137\,E_h$ at $R=2\,a_0$ against the exact $+0.115$, while the disjoint construction gives $-0.549$: the energy
+expression is right and the partition carries the entire error. We conclude that the electron pair is settled to
+spectroscopic accuracy without parameters, and that what remains open is not the functional but the partition --- a
+conclusion H$_2$ alone cannot reach, because H$_2$ has exactly one pair and therefore no partition at all.
+\end{abstract}
+
+\section{Introduction}
+
+The claim this paper does \emph{not} make is that H$_2$ is the basic model for molecules. It is worth saying first,
+because it is the natural claim to make from the results below and it is refuted by them. H$_2$ has exactly one
+electron pair. There are therefore no sectors that must meet, no boundary that must be placed, and no choice of
+which electron pairs with which. Every difficulty that this paper localises in the partition is \emph{structurally
+absent} in H$_2$, which is why H$_2$ comes out well, and why its coming out well predicts little. The record of the
+present programme contains two independent instances of exactly this trap: a boundary coefficient fitted on H$_2$
+was wrong by a factor of about three on LiH, NaH, Li$_2$ and Na$_2$, and a mixing width fitted on H$_2$ failed to
+transfer to Li$_2$ and Na$_2$. The construction that makes H$_2$'s bond is also, applied unchanged between two
+closed shells, the construction that binds He$_2$ by $0.55\,E_h$ where the truth is repulsion.
+
+This is why the paper reports two systems. H$_2$ settles what a pair is. He$_2$ --- two pairs, an interface, and no
+bond to form --- settles where the remaining error lives. Neither conclusion is available from one of them alone.
+
+\paragraph{Relation to earlier work.} This paper supersedes the author's \emph{RealQM for H$_2$ and He}
+\cite{twoelectrons} on its central device. That article presented H$_2$ in ``the two versions the interface admits''
+and reported a bracket --- one version placing the bond within $3.7\%$, the other the binding energy within $7.7\%$,
+the two differing by some sixty points of $D_e$ --- and declared the choice between them an open formulation
+question. The present measurements do not decide between those versions. They dissolve the dichotomy: there is a
+continuum between them, and the energy selects a point on it. That article's framing of the energy as minimised
+``over both $\Psi$ and the partition'' is likewise withdrawn here, for reasons given in \S7.
+
+\section{The construction}
+
+Let $a$ and $b$ be real one-electron functions on $\mathbb R^3$. The premise of the model, in the form adopted here,
+is that electrons are charge densities in three dimensions, with overlap permitted between two densities at a time.
+Overlap is then a continuous quantity rather than a prohibition, and the boundary of the model is three dimensions
+against $3N$, not overlap against non-overlap. Disjointness, as used in earlier presentations, is the extreme point
+of this scale and not a separate postulate.
+
+For one pair, writing $s_a=\langle a|a\rangle$, $s_b=\langle b|b\rangle$, $s=\langle a|b\rangle$ and $h$ for the
+one-electron operator,
+\begin{equation}
+E \;=\; \frac{h_{aa}s_b + h_{bb}s_a + 2s\,h_{ab} + J + K}{s_as_b + s^2} \;+\; \frac{1}{R},
+\label{eq:pair}
+\end{equation}
+with $J=\iint a^2(x)\,|x-y|^{-1}\,b^2(y)$ and
+\begin{equation}
+K \;=\; \int w\,P[w]\,dV, \qquad w = ab, \qquad -\nabla^2 P[w] = 4\pi w .
+\label{eq:K}
+\end{equation}
+Every ingredient of \eqref{eq:pair} is built from the one-electron functions, involves at most two densities at a
+time, and carries no independent amplitude. In particular $K$, the one term absent from previous RealQM
+constructions, is the \emph{electrostatic self-energy of the overlap density} $w=ab$: a Coulomb functional of a
+single real scalar field in three dimensions. Nothing in \eqref{eq:K} requires $a$ and $b$ to be interchangeable;
+it requires them to overlap.
+
+\paragraph{Numerics.} All computations use the axisymmetric finite-volume solver of the accompanying code
+\cite{code}, with kernels placed on cell faces, softening $\sigma = 0.285\,h$ calibrated so that the one-electron
+problem is exact, and a prefactorised Poisson solve with Dirichlet $q/r$ outer conditions. At $h=0.1$, $L=12$ the
+hydrogen control returns $E(\mathrm H) = -0.500217$, an error of $-0.043\%$. The functions are minimised directly by
+L-BFGS with analytic gradients; $b$ is the mirror image of $a$, so one function is optimised and the mirror symmetry
+of the energy supplies the rest.
+
+\section{The overlap is determined, not chosen}
+
+Minimising \eqref{eq:pair} freely at each separation gives
+
+\begin{center}
+\begin{tabular}{lcccccccc}
+\toprule
+$R$ ($a_0$) & 0.8 & 1.2 & 1.4 & 2.0 & 2.6 & 3.0 & 3.4 & 6.0 \\
+$S$ & 0.877 & 0.830 & 0.801 & 0.697 & 0.568 & 0.475 & 0.384 & 0.059 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent monotone throughout, with nothing imposed. Two consequences follow.
+
+First, the question of \emph{when} to use a shared pair and when to use two separated electrons --- posed in
+\cite{twoelectrons} as a formulation question and carried in the programme's notes as an open switch criterion ---
+does not arise. There is no switch. The two constructions are the endpoints $S=1$ and $S=0$ of one scale, and the
+interior of that scale is where the energy puts the solution. It is worth recording that the hand-made answer was
+close but wrong: the shared pair was taken to apply near equilibrium, i.e.\ $S=1$, whereas the determined value at
+$R_e$ is $0.80$.
+
+Second, the curve dissociates. At $R=6\,a_0$ the energy is $-0.9972$ against $2E(\mathrm H) = -1.0004$ on the same
+grid. This is the only construction in the present programme that dissociates correctly, and it does so because $S$
+is free to go to zero rather than because a limit was imposed.
+
+\paragraph{Mesh.} Halving the mesh moves $E$ at $R=1.4$ from $-1.152187$ to $-1.152156$, a shift of
+$3.1\times10^{-5}$, and $S$ from $0.8011$ to $0.8016$. The local decay rates agree to three decimals. The hydrogen
+control on the finer grid is $-0.500073$.
+
+\section{What the new term is, and what it is not}
+
+The programme's long-standing structural defect is an exponent. An interface term is built from one function at a
+surface and so inherits that function's decay, $e^{-\kappa R}$, whereas the binding it must balance decays as
+$e^{-2\kappa R}$. A coefficient cannot repair a mismatch of exponents, which is why a fitted boundary coefficient
+could work near one separation and nowhere else. The term \eqref{eq:K} is built instead from the \emph{product} of
+two functions, and the measurement confirms the consequence. Writing local logarithmic decay rates
+$-d\ln X/dR$:
+
+\begin{center}
+\begin{tabular}{lcccccc}
+\toprule
+$R$ window & 1.2--1.4 & 1.4--1.6 & 1.6--2.0 & 2.0--3.0 & 3.0--4.0 & 4.0--6.0 \\
+\midrule
+$S$ & 0.175 & 0.202 & 0.247 & 0.383 & 0.592 & 0.747 \\
+$K$ & 0.311 & 0.362 & 0.494 & 0.836 & 1.299 & 1.589 \\
+ratio & 1.78 & 1.80 & 2.00 & 2.18 & 2.19 & 2.13 \\
+midplane $\int u^2 dS$ & 0.582 & 0.575 & 0.578 & 0.647 & 0.825 & 0.926 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent $K$ decays at twice the rate of the overlap, where the surface quantity an interface condition would use
+decays at one. The two are in different exponent classes, and only the first is in the class the reference requires.
+
+$K$ also has no local substitute. The ratio $K/\int|w|^p\,dV$, which would be constant across $R$ if a local
+functional of the overlap density could stand in for the nonlocal Coulomb form, spreads by a factor $24.0$ at $p=1$,
+$2.7$ at $p=1.5$ (and non-monotonically), and $4.3$ at $p=2$. $K$ is therefore an \emph{energy term} and not an
+interface condition --- a larger change to what the energy is than any boundary law, and, under one pair per
+neighbour, almost free in what it costs: one additional Poisson solve on an already-factorised operator.
+
+\section{H$_2$ against measured line positions}
+
+A dissociation energy is a Born--Oppenheimer calculation, a bond length and a harmonic frequency are
+extrapolations to $v=-\tfrac12$, a state nothing occupies, and a potential curve is not a state at all. The only
+H$_2$ observables read off an instrument are transition frequencies. We therefore solve the nuclear problem on the
+computed curve and compare differences of eigenvalues, with Born--Oppenheimer appearing as our assumption on our
+side rather than inside the reference.
+
+The curve is computed at fourteen separations from $0.80$ to $3.40\,a_0$ and passed to a Numerov solver with
+node-counting shooting, $\mu = m_p/2$. The solver is validated first: against an analytic Morse potential its worst
+error over $v\le3$ is $0.1219\,\mathrm{cm}^{-1}$, and the RKR curve inverted from the measured Huber--Herzberg
+constants, run through the identical code, returns the measured fundamental to $-0.09\%$. That figure is the floor;
+anything below it is method, not model. The marks were fixed before any level was computed.
+
+\begin{center}
+\begin{tabular}{lrrrc}
+\toprule
+& model & measured & error & limit \\
+\midrule
+fundamental, $G(1)-G(0)$ & 3982.26 & 4158.53 & $-4.2\%$ & 5\% \\
+first overtone, $G(2)-G(0)$ & 7723.40 & 8074.38 & $-4.3\%$ & 5\% \\
+anharmonicity & 241.11 & 242.68 & $-0.6\%$ & 25\% \\
+$B_0$ & 57.267 & 59.322 & $-3.5\%$ & 5\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent in cm$^{-1}$, all four within their limits, with nothing fitted. For orientation, $R_e = 1.446\,a_0$
+($+3.2\%$) and $D_e = 0.15175\,E_h$ ($-13.0\%$).
+
+\paragraph{The anharmonicity is the result.} The previous best treatment of H$_2$ in this programme used a mixing
+width whose single parameter was fitted to the measured fundamental itself. It reached $+0.08\%$ on that line and
+$+0.7\%$ on the overtone, but $-19.6\%$ on the anharmonicity, and the finding recorded at the time was that every
+variant of it came out too harmonic. The present curve fits nothing, is accordingly worse on the line the other was
+fitted to, and is better by a factor of thirty on the one quantity the fit could not reach. Anharmonicity measures
+the shape of the curve away from its minimum. A width fixed once cannot get that shape right; an overlap the energy
+re-determines at every separation can. This is the difference between a parameter and a mechanism, and it is the
+paper's strongest single piece of evidence.
+
+\paragraph{One defect, not four.} The three marks that fall low do so by $4.2$, $4.3$ and $3.5$ percent, and
+accompany $R_e$ high by $3.2\%$ and $D_e$ low by $13\%$. These are one quantity: a well about four percent too soft
+in curvature and thirteen percent too shallow. No structural error is needed to account for them, and none of them
+is of the kind a change of mechanism would address.
+
+\section{He$_2$: the energy expression is right and the partition is wrong}
+
+He$_2$ is the smallest system with an interface between two pairs and no bond to form. It is also the case in which
+every interface law so far tried fails, and for a reason that is structural rather than numerical: the midplane
+between two \emph{equivalent} closed shells is a mirror plane, so the vanishing normal derivative that a free
+interface imposes is exactly what the symmetry already supplies. No boundary condition can act there, whatever it
+says. He$_2$ is therefore the sharpest available test of an ingredient that is an energy term rather than an
+interface condition.
+
+\paragraph{An exact identity.} For two orthonormal localised orbitals $a,b$, each doubly occupied, closed-shell
+Hartree--Fock is $2(h_{aa}+h_{bb}) + (2J_{aa}-K_{aa}) + (2J_{bb}-K_{bb}) + 2(2J_{ab}-K_{ab}) + Z^2/R$, and since
+$J_{aa}=K_{aa}$ for a single orbital this collapses to
+\begin{equation}
+E_{\mathrm{HF}} \;=\; \underbrace{\Big[\,2h_{aa} + 2h_{bb} + J_{aa} + J_{bb} + 4J_{ab} + \tfrac{Z^2}{R}\Big]}_{\text{RealQM's energy expression}} \;-\; 2K_{ab}.
+\label{eq:ident}
+\end{equation}
+The bracket is precisely the house counting: a one-electron energy per electron, the intra-pair repulsion counted
+once, the four cross pairs counted once each. On the \emph{same} orbitals, therefore, RealQM and Hartree--Fock
+differ by exactly the inter-pair exchange --- and $K_{ab}>0$, so that term is \emph{attractive}. Adding exchange
+cannot make He$_2$ repulsive; it makes it more bound. Whatever supplies closed-shell repulsion, it is not this.
+Equation \eqref{eq:ident} is verified numerically to better than $10^{-6}\,E_h$ at every separation below.
+
+\paragraph{Measurement.} Grid Hartree--Fock with exact nonlocal exchange, gated by $E(\mathrm{He^+}) = -2.001702$
+and by $E(\mathrm{He}) = -2.860359$ --- the latter reproducing the programme's recorded value for a single shared
+pair to six digits, as \eqref{eq:ident} requires at one pair. Interaction energies $\Delta E = E - 2E(\mathrm{He})$
+on one grid, in $E_h$:
+
+\begin{center}
+\begin{tabular}{lrrrrr}
+\toprule
+$R$ ($a_0$) & RealQM expr. & HF (this grid) & exact & $-2K_{ab}$ & disjoint, free interface \\
+\midrule
+2 & $+0.1367$ & $+0.1223$ & $+0.1149$ & $-0.0144$ & $-0.5485$ \\
+3 & $+0.0192$ & $+0.0161$ & $+0.0121$ & $-0.0033$ & $-0.1796$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Separations beyond $4\,a_0$ lie below this grid's floor of about $0.008\,E_h$ and are omitted; the
+$R=6$ row exceeds the $R=4$ row where the truth is essentially zero, which is how the floor was identified.
+
+Read against Hartree--Fock on the identical grid, where the discretisation error cancels, RealQM's expression is
+$11\%$ too repulsive at $R=2$ and $19\%$ at $R=3$ --- and that residual is exactly the attractive $2K_{ab}$ the
+counting omits, so it is accounted for rather than unexplained. Against this, the disjoint construction has the
+wrong sign and five times the magnitude.
+
+The conclusion is not that RealQM needs a new term for closed shells. It is that RealQM's energy expression was
+never the difficulty. For He$_2$ the partition carries the whole of the error.
+
+\section{The partition, and why energy minimisation does not supply it}
+
+The partition has two parts: which electrons are paired with which, and where the boundaries between regions lie.
+Earlier presentations treated both as determined by minimising the energy. That is withdrawn here, on three
+independent grounds recorded in the programme's notes. Free carbon boundaries in methane relax to a square rather
+than a tetrahedron, with forces and energy in agreement. Minimising over pairings maximises the number of pairs,
+with no analogue of Hund's rule. And for the series lithium to carbon, energy order is \emph{anti}-correlated with
+the physical configuration, so that the model is accurate conditional on the correct packing and cannot find that
+packing variationally.
+
+What the present results add is a measurement of how much is at stake. For He$_2$ it is everything. And they
+suggest where the resolution is not to be sought: not in a boundary law, since no boundary law can act across a
+mirror plane, and not in the exchange integral, since that is attractive.
+
+\paragraph{A direction, reported as preliminary.} Replacing disjointness by \emph{orthogonality}, $\int ab\,dV=0$,
+with overlap otherwise free and no boundary at all, is a weakening rather than a strengthening of the existing
+postulate, since disjoint support implies orthogonality. It is a condition on two real three-dimensional fields, it
+involves two densities at a time, and it introduces no amplitude. Unlike a free interface, it charges for exclusion:
+it forces a node, and a node costs kinetic energy. On He$_2$ it gives $+0.1358$ at $R=2$ and $+0.0192$ at $R=3$ with
+nothing fitted, against the exact $+0.1149$ and $+0.0121$; on the H$_2$ triplet it gives $+0.2631$, $+0.1238$,
+$+0.0362$, $+0.0114$ at $R=1.4,2,3,4$ against $0.2216$, $0.1076$, $0.0311$, $0.0094$, decaying at $1.26$, $1.23$,
+$1.16$ per bohr against the reference's $1.20$, $1.24$, $1.20$ --- that is, in the correct exponent class. In both
+systems it runs $11$--$21\%$ too repulsive, which is again the omitted attractive exchange.
+
+We report this as a direction and not as a result. It rests on two systems and one mesh; no mesh ladder has been
+run for it. Two objections are also open and should be stated. Orthogonality is a \emph{global} integral rather than
+a local boundary condition, so it weakens the locality that has been part of the model's appeal. And it is precisely
+the residue that an antisymmetric product leaves behind, so it may fairly be described as importing the one
+energetically consequential consequence of antisymmetry without the determinant. Set against both, it removes the
+placement of boundaries from the problem entirely, which is the half of the partition that the programme's
+free-atom consistency test has most clearly failed.
+
+\section{What this establishes, and what it does not}
+
+\paragraph{Established.} For a single electron pair, the overlap is a determined quantity and not a modelling
+choice; the construction reaches four measured rovibrational quantities within marks set in advance, with no fitted
+parameter, and in particular reaches the anharmonicity that a fitted treatment could not; the mechanism responsible
+is identified and measured, being quadratic in the overlap and irreducibly nonlocal; and, for two pairs, RealQM's
+energy expression differs from Hartree--Fock by exactly one attractive term, so that the model's qualitative failure
+on closed-shell contact is attributable in its entirety to the partition.
+
+\paragraph{Not established.} That H$_2$ is representative. That the $11$--$21\%$ excess repulsion of the house
+counting is acceptable at chemical accuracy, which it is not --- it is about $7$~kcal/mol at He$_2$'s contact
+distance. That orthogonality transfers beyond the two systems reported. And nothing whatever about systems in which
+the pairing itself, rather than the boundary, is the question.
+
+\paragraph{A methodological note.} In the course of these measurements the programme's recorded interface decay
+exponent, $0.742$ per bohr, was suspected of being an artefact of the finite box, on the strength of an exact
+exchange calculation returning a spurious $0.743$ in the same box over the same window. Direct replication of the
+original quantity at twice the box size refuted the suspicion: $0.674$, $0.748$ and $0.833$ against $0.687$,
+$0.792$ and $0.994$, the larger box if anything shallower. The coincidence of two numbers is not a replication, and
+is reported here because the suspicion reached a commit message before it reached a test.
+
+\begin{thebibliography}{9}
+\bibitem{twoelectrons}
+C.~Johnson, \emph{RealQM for H$_2$ and He}, companion article, superseded in part by the present paper.
+
+\bibitem{code}
+Source and the scripts reproducing every number above at
+\url{https://github.com/Claes542/RealMolecule}, with the gallery at
+\url{https://claes542.github.io/RealMolecule/gallery.html}. The H$_2$ pair curve and its decomposition are
+\texttt{runs\_cc/h2\_gvb\_levels.py} and the GVB decomposition script; the He$_2$ identity and interaction are
+\texttt{runs\_cc/he2\_K\_split.py}; the orthogonality variants are \texttt{runs\_cc/he2\_orth.py} and
+\texttt{runs\_cc/h2\_trip\_orth.py}; the box ladder is \texttt{runs\_cc/split2\_box.py}; the nuclear-level solver
+and its marks are \texttt{runs\_cc/h2\_levels.py}.
+\end{thebibliography}
+
+\end{document}
