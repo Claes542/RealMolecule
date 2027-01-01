@@ -1,0 +1,383 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{authblk}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+
+\newcommand{\TODO}[1]{\textbf{[TO MEASURE: #1]}}
+
+\title{A Level-Set Multiphase Free-Boundary Solver for\\ Real-Space Electronic Structure:\\ Algorithm and GPU Implementation}
+
+\author[1]{Claes Johnson}
+\affil[1]{KTH Royal Institute of Technology, Stockholm, Sweden \\
+\texttt{claesjohnson@gmail.com}}
+\date{\today \\[0.4em]
+\small\textit{Mathematical formulation by the author; implementation developed} \\
+\small\textit{with AI assistance (Claude, Anthropic).}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We describe the algorithm and GPU implementation of \textbf{RealQM}, a real-space
+solver for ground-state electronic structure formulated as a multiphase
+free-boundary problem in three dimensions. An $N$-electron state is represented
+as a sum $\Psi=\sum_i\psi_i$ of one-electron components, each carrying unit charge
+on a non-overlapping domain $\Omega_i\subset\mathbb{R}^3$ separated by Bernoulli
+free boundaries; the ground state minimises the standard Coulomb energy jointly
+over the components, the domain partition, and the nuclear positions. The
+mathematical formulation and its validation against experimental chemistry are
+established in a companion paper~\cite{Johnson-RealQM}; \emph{the present paper is
+concerned solely with the numerics}: the solution algorithm, its reduction to
+three coupled stencil-update kernels, the WebGPU compute-shader implementation,
+and the resulting convergence, throughput, and scaling behaviour.
+
+The solver reduces to three coupled time-evolution equations applied at every
+grid point and time step --- imaginary-time propagation of the one-electron
+operators, parabolic-relaxation Poisson solves for the per-electron Hartree
+potentials, and level-set evolution of the free boundaries --- each mapping to a
+single GPU compute dispatch. Because the method works throughout in physical 3D
+space, its cost scales with the number of grid points $N_g$ rather than with the
+dimension of an $N$-body configuration space. We report
+[i]~spatial-discretisation convergence of total energies under grid refinement,
+[ii]~iteration convergence of the imaginary-time relaxation,
+[iii]~wall-clock throughput on a consumer laptop GPU, and
+[iv]~empirical $\mathcal{O}(N_g)$ cost scaling, for representative atomic,
+molecular, and condensed-phase systems. The complete implementation is
+$\sim$8000 lines of JavaScript and WGSL, runs interactively in a web browser, and
+is publicly available.
+
+\medskip
+\noindent\textbf{Keywords:} real-space electronic structure; free-boundary
+problems; level-set methods; imaginary-time propagation; GPU computing; WebGPU;
+compute shaders; scientific software.
+\end{abstract}
+
+\section{Introduction}\label{sec:intro}
+
+Real-space methods for electronic structure discretise the wave function on a
+grid rather than in a basis set, trading dense linear algebra for local stencil
+operations that map naturally onto data-parallel hardware. This paper reports the
+algorithm and GPU implementation of one such method, \textbf{RealQM}, in which the
+electronic-structure problem is posed as a \emph{multiphase free-boundary problem}
+in three dimensions: an $N$-electron state is a sum of one-electron components on
+mutually non-overlapping spatial domains, and both the components and the domain
+partition are unknowns of a single energy minimisation.
+
+\paragraph{Scope of this paper.} The formulation of RealQM, its physical
+motivation, and its validation against experimental chemistry --- atomic total
+energies, covalent bonding, atomization energies, reaction geometries --- are
+presented in the companion paper~\cite{Johnson-RealQM}, to which we refer for all
+questions of accuracy and physical correctness. \emph{Here we treat the method
+purely as a numerical algorithm.} The contribution of the present paper is
+fourfold:
+\begin{enumerate}\setlength{\itemsep}{2pt}
+  \item a statement of the solver as three coupled time-evolution equations (the
+  ``three-line code'') and their reduction to GPU stencil kernels
+  (Section~\ref{sec:algorithm});
+  \item a description of the WebGPU compute-shader implementation and its data
+  layout (Section~\ref{sec:gpu});
+  \item measured spatial- and iteration-convergence of the scheme
+  (Section~\ref{sec:convergence}); and
+  \item measured throughput and empirical cost scaling on consumer hardware
+  (Section~\ref{sec:performance}).
+\end{enumerate}
+
+\paragraph{Relation to existing real-space and orbital-free methods.} RealQM sits
+alongside finite-difference and finite-element real-space electronic-structure
+solvers, and shares with orbital-free DFT the goal of avoiding the
+$\mathcal{O}(N^3)$ basis-set bookkeeping of standard quantum chemistry. Its
+distinguishing numerical feature is the explicit \emph{free boundary} between
+one-electron domains, evolved by a level-set method, which realises the
+spatial-exclusion constraint geometrically rather than through orthogonality of
+orbitals. The free-boundary structure is what couples a Hamilton--Jacobi
+level-set update to the otherwise standard imaginary-time / Poisson machinery, and
+it is the principal object of the numerical analysis below.
+
+\section{The multiphase free-boundary problem}\label{sec:problem}
+
+We summarise only what is needed to define the algorithm; derivations and physical
+justification are in~\cite{Johnson-RealQM}. The $N$-electron wave function is
+\begin{equation}\label{eq:Psi-sum}
+\Psi(\mathbf{x}) = \sum_{i=1}^{N} \psi_i(\mathbf{x}),
+\qquad \psi_i \in H^1(\Omega_i),
+\qquad \int_{\Omega_i} \psi_i^2 \, d\mathbf{x} = 1,
+\end{equation}
+on a partition of $\mathbb{R}^3$ into non-overlapping open domains $\Omega_i$ with
+free boundaries $\Gamma_i=\partial\Omega_i$. The total energy is the standard
+Coulomb functional
+\begin{equation}\label{eq:TE}
+TE(\Psi)=\underbrace{\tfrac12\sum_i\int_{\Omega_i}|\nabla\psi_i|^2}_{\text{kinetic}}
+\;+\;\underbrace{\int_{\mathbb{R}^3} W\,\Psi^2}_{\text{kernel--electron}}
+\;+\;\underbrace{\sum_i\int_{\Omega_i}\sum_{j\ne i}V_j\,\psi_i^2}_{\text{electron--electron}},
+\end{equation}
+with kernel potential $W(\mathbf{x})=-\sum_a Z_a/|\mathbf{x}-\mathbf{R}_a|$ and
+per-electron Hartree potentials
+$V_j(\mathbf{x})=\tfrac12\int_{\Omega_j}\psi_j^2(\mathbf{y})/|\mathbf{x}-\mathbf{y}|\,d\mathbf{y}$.
+Self-repulsion is excluded by construction ($j\ne i$ on disjoint domains).
+Stationarity in $\psi_i$ at fixed $\Omega_i$ gives the one-electron eigenproblem
+\begin{equation}\label{eq:Hi}
+\mathcal{H}_i\psi_i\equiv\Bigl(-\tfrac12\Delta + W + 2\!\sum_{j\ne i}V_j\Bigr)\psi_i = E_i\psi_i
+\ \text{ in }\Omega_i,
+\qquad \frac{\partial\psi_i}{\partial n}=0 \ \text{ on }\Gamma_i,
+\end{equation}
+and continuity of $\psi_i$ across the inter-electron interface together with the
+homogeneous Neumann condition~\eqref{eq:Hi} constitute the \textbf{Bernoulli
+free-boundary condition}. The numerical task is to solve the coupled system
+\eqref{eq:Psi-sum}--\eqref{eq:Hi} for $\{\psi_i\}$, $\{\Omega_i\}$, and
+$\{\mathbf{R}_a\}$ simultaneously.
+
+\input{realqm_basic_statement}
+
+
+\section{Algorithm: the three-line code}\label{sec:algorithm}
+
+The solver evolves three fields per electron to a joint steady state. For
+$i=1,\dots,N$, at every grid point and time step:
+\begin{align}
+\dot{\psi}_i + \mathcal{H}_i\,\psi_i &= 0 \quad\text{in }\Omega_i,\quad
+   \tfrac{\partial\psi_i}{\partial n}=0 \text{ on }\Gamma_i, \label{eq:line-psi}\\
+\dot{V}_i - \Delta V_i &= 2\pi\,\psi_i^2 \quad\text{in }\mathbb{R}^3, \label{eq:line-V}\\
+\dot{\chi}_i + \beta_i\,|\nabla\chi_i| &= 0 \quad\text{in }\mathbb{R}^3, \label{eq:line-chi}
+\end{align}
+with $\psi_i$ renormalised to $\int\psi_i^2=1$ after each step. The three lines are:
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item \eqref{eq:line-psi} \textbf{imaginary-time propagation (ITP)}: each $\psi_i$
+relaxes toward the lowest eigenfunction of $\mathcal{H}_i$ subject to the
+free-boundary Neumann condition. The non-self-consistent part of $\mathcal{H}_i$
+depends only on the kernel potential $W$ and the instantaneous Hartree potentials
+$V_j$ of the \emph{other} electrons.
+\item \eqref{eq:line-V} \textbf{Poisson solve} in parabolic-relaxation form for
+each per-electron Hartree potential $V_i$, sourced by $\psi_i^2$.
+\item \eqref{eq:line-chi} \textbf{level-set evolution} of the indicator $\chi_i$
+of $\Omega_i$; the interface speed $\beta_i$ is set by the local jump of $\psi_i^2$
+across the boundary, driving the front toward the Bernoulli condition. At
+convergence $\dot\chi_i=0$ and the partition is stationary.
+\end{itemize}
+Explicit time-stepping of \eqref{eq:line-psi}--\eqref{eq:line-chi} on a fixed
+real-space grid, with renormalisation each step, constitutes the entire solver.
+Each line becomes one stencil-update kernel on the GPU; nuclear forces, dipole
+moments, and diagnostics are post-processing.
+
+\paragraph{Level-set regularity as a computable observable.} Encoding $\Gamma_i$
+implicitly as the zero level set of $\chi_i$ converts the free-boundary regularity
+question into a property of $\chi_i$: where $\nabla\chi_i\ne0$ the interface is a
+smooth manifold, and singular points correspond exactly to $\nabla\chi_i=0$, which
+are detectable on the grid. The analytical theory of level-set evolution
+(viscosity solutions, Crandall--Lions~\cite{CrandallLions83};
+Osher--Sethian~\cite{OsherSethian88}) underwrites the boundary update.
+
+\paragraph{Outer loop.} The components, potentials, and boundaries are advanced
+together; nuclear positions are updated by a Hellmann--Feynman central difference
+of the converged kernel-plus-Hartree potential. Algorithm~\ref{alg:main}
+summarises one solver sweep.
+
+\begin{figure}[t]
+\hrule\vspace{4pt}
+\noindent\textbf{Algorithm 1}\quad One RealQM solver sweep (per time step).\label{alg:main}
+\vspace{2pt}\hrule\vspace{4pt}
+\begin{tabbing}
+xx\=xxxx\=xxxx\=\kill
+\textbf{for} each electron $i=1,\dots,N$ \textbf{in parallel:} \\
+\> 1. assemble $\mathcal{H}_i = -\tfrac12\Delta + W + 2\sum_{j\ne i}V_j$ on the grid \\
+\> 2. ITP half-step: $\psi_i \leftarrow \psi_i - \Delta\tau\,\mathcal{H}_i\psi_i$ \quad(eq.~\ref{eq:line-psi}) \\
+\> 3. renormalise: $\psi_i \leftarrow \psi_i / \|\psi_i\|_{L^2(\Omega_i)}$ \\
+\> 4. Poisson relax: $V_i \leftarrow V_i + \Delta\tau(\Delta V_i + 2\pi\psi_i^2)$ \quad(eq.~\ref{eq:line-V}) \\
+\> 5. boundary speed $\beta_i$ from jump of $\psi_i^2$ across $\Gamma_i$ \\
+\> 6. level-set update: $\chi_i \leftarrow \chi_i - \Delta\tau\,\beta_i|\nabla\chi_i|$ \quad(eq.~\ref{eq:line-chi}) \\
+\textbf{end for} \\
+7. (optional) nuclear step: $\mathbf{R}_a \leftarrow \mathbf{R}_a - \eta\,\nabla_{\mathbf{R}_a}TE$ \\
+8. test convergence: $\max_i\|\dot\psi_i\|,\ \max_i\|\dot\chi_i\| < \text{tol}$
+\end{tabbing}
+\hrule
+\end{figure}
+
+\section{GPU implementation}\label{sec:gpu}
+
+\paragraph{Discretisation.} The domain is a cubic box of side $L$ a.u.\ on an
+$n\times n\times n$ grid (typically $n=100$--$200$, $L=10$--$22$ a.u.,
+$h=L/n\approx0.1$ a.u.). Each electron's amplitude $\psi_i$ and potential $V_i$ are
+$n^3$ float arrays; the Laplacian uses a 7-point stencil. The number of grid
+points is $N_g=n^3$.
+
+\paragraph{Compute-shader structure.} The implementation
+(\texttt{mol\_fast.js}, \texttt{molecule.js}; WGSL compute shaders on a WebGPU
+device) maps each line of \eqref{eq:line-psi}--\eqref{eq:line-chi} to a stencil
+kernel dispatched over the grid. A typical step issues $\sim$10 dispatches: ITP
+update, Poisson relaxation, kinetic-energy reduction, normalisation, boundary
+speed, level-set update, and force evaluation. All fields remain resident in GPU
+buffers between steps; host--device transfer occurs only for diagnostics and
+rendering.
+
+\paragraph{Per-electron parallelism and kernel reduction.} For heavy atoms the
+inner shells are reduced to a pseudo-kernel $V_{\rm kernel}(r)=-Z_{\rm kernel}/r$
+for $r>r_c$ with smooth softening for $r\le r_c$, leaving only valence components
+explicit; angular sub-shell structure is represented by sector masks. This reduces
+the number of explicit $n^3$ fields without changing the kernel structure of the
+algorithm.
+
+\paragraph{Interactivity.} On a consumer laptop GPU ($\sim$10 TFLOPS) the solver
+sustains $30+$ steps per second for the systems in~\cite{Johnson-RealQM}, fast
+enough for interactive in-browser visualisation of convergence and dynamics.
+
+\section{Convergence}\label{sec:convergence}
+
+\paragraph{Spatial discretisation.} We measure the total energy
+$TE_h$ as a function of grid spacing $h$ for a sequence of refinements at fixed box
+size, and estimate the observed order of accuracy $p$ from
+$|TE_h-TE_{h/2}|\sim h^p$. Table~\ref{tab:hconv} reports this for the hydrogen
+atom (exact $E=-0.5$ Ha), helium, and H$_2$.
+
+\begin{table}[t]
+\centering
+\caption{Spatial-discretisation convergence of the total energy under grid
+refinement. \TODO{run $h$-refinement sweep; fill $TE_h$ and observed order $p$.}}
+\label{tab:hconv}
+\begin{tabular}{lccccc}
+\toprule
+System & $n$ & $h$ (a.u.) & $TE_h$ (Ha) & $|TE_h-TE_{h/2}|$ & order $p$ \\
+\midrule
+H atom  & 64/128/256 & --- & --- & --- & --- \\
+He atom & 64/128/256 & --- & --- & --- & --- \\
+H$_2$   & 64/128/256 & --- & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Imaginary-time iteration.} We measure the decay of the residual
+$\|\dot\psi_i\|$ and the energy error $|TE^{(k)}-TE^\star|$ versus iteration $k$,
+and report the empirical linear-convergence rate of the ITP relaxation, together
+with the additional iterations induced by the coupled level-set update relative to
+a fixed-partition solve. \TODO{plot residual and energy error vs iteration;
+report rate.}
+
+\paragraph{Free-boundary convergence.} We track $\max_i\|\dot\chi_i\|$ to steady
+state and verify that the converged interface satisfies the Bernoulli condition to
+tolerance (continuity of $\psi_i$ and vanishing normal derivative across
+$\Gamma_i$). \TODO{report interface residual and Bernoulli-condition error.}
+
+\section{Throughput and scaling}\label{sec:performance}
+
+\paragraph{Cost model.} Each of the three kernels is a local stencil sweep of cost
+$\mathcal{O}(N_g)$ per electron per step, so one solver sweep is
+$\mathcal{O}(N\,N_g)$ with $N_g=n^3$. We verify the predicted linear dependence on
+$N_g$ empirically and report absolute throughput.
+
+\begin{table}[t]
+\centering
+\caption{Wall-clock throughput on a consumer laptop GPU. \TODO{benchmark
+steps/s and ms/step for each system at fixed hardware; record GPU model.}}
+\label{tab:timing}
+\begin{tabular}{lccccc}
+\toprule
+System & electrons & $n$ & $N_g$ & steps/s & ms/step \\
+\midrule
+H$_2$              & 2   & --- & --- & --- & --- \\
+H$_2$O             & 10  & --- & --- & --- & --- \\
+water dimer        & 20  & --- & --- & --- & --- \\
+216-water cluster  & --- & --- & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\fbox{\parbox[c][3.2cm][c]{0.7\textwidth}{\centering\TODO{log--log plot of
+ms/step versus $N_g=n^3$ at fixed $N$, with a reference slope-1 line, demonstrating
+$\mathcal{O}(N_g)$ scaling; and a second curve of ms/step versus electron count
+$N$ at fixed $n$.}}}
+\caption{Empirical cost scaling of the solver.}\label{fig:scaling}
+\end{figure}
+
+\paragraph{Comparison.} For context, we note the implementation is $\sim$8000
+lines of JavaScript and WGSL, against $\sim$$2\times10^5$ lines (Quantum ESPRESSO)
+to $\sim$$3\times10^6$ lines (Gaussian, NWChem) for mainstream packages, the
+compression following from working directly in real space with no basis sets,
+two-electron integrals, or analytic-gradient machinery. A like-for-like timing
+comparison against an established real-space or plane-wave code on identical
+hardware is reported in Table~\ref{tab:compare}. \TODO{select a baseline code
+(e.g.\ a finite-difference DFT solver) and run matched-accuracy timing.}
+
+\begin{table}[t]
+\centering
+\caption{Matched-system timing against a baseline real-space/plane-wave solver.
+\TODO{populate.}}
+\label{tab:compare}
+\begin{tabular}{lccc}
+\toprule
+System & RealQM (this work) & baseline code & speedup \\
+\midrule
+water dimer geometry & --- & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Verification of the implementation.} As an end-to-end check that the
+implemented kernels solve \eqref{eq:Hi} correctly, Table~\ref{tab:verify}
+reproduces a small set of reference energies; the full physical validation across
+atoms, molecules, reactions, and condensed phases is reported
+in~\cite{Johnson-RealQM}.
+
+\begin{table}[t]
+\centering
+\caption{Implementation verification against reference values (subset; full
+validation in~\cite{Johnson-RealQM}). \TODO{fill converged $TE$ at finest grid.}}
+\label{tab:verify}
+\begin{tabular}{lccc}
+\toprule
+System & RealQM $TE$ (Ha) & reference & rel.\ error \\
+\midrule
+H atom & --- & $-0.5000$ & --- \\
+He atom & --- & $-2.9037$ & --- \\
+H$_2$ ($R=1.40$) & --- & $-1.1745$ (Ko\l os--Wolniewicz) & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Limitations of the numerical scheme}\label{sec:limitations}
+
+The present scheme is first-order in time (explicit ITP) and uses a low-order
+spatial stencil; higher-order time integration and stencils are natural
+extensions. The level-set update requires reinitialisation control to keep
+$|\nabla\chi_i|$ well-conditioned near the interface. The explicit time step is
+restricted by the diffusive stability limit $\Delta\tau\lesssim h^2$. Dispersion
+(van der Waals) interactions are absent from the energy
+functional~\eqref{eq:TE} and are discussed as a modelling, not numerical,
+limitation in~\cite{Johnson-RealQM}.
+
+\section{Code and reproducibility}\label{sec:code}
+
+The complete implementation, a validation suite, and an interactive gallery are
+publicly available:
+\begin{itemize}\setlength{\itemsep}{1pt}
+  \item Source code: \url{https://github.com/Claes542/RealMolecule}
+  \item Interactive gallery: \url{https://claes542.github.io/RealMolecule/}
+\end{itemize}
+Every figure and table in this paper is reproducible from the published source on
+the hardware stated in Section~\ref{sec:performance}.
+
+\begin{thebibliography}{9}
+\bibitem{Johnson-RealQM} C.~Johnson, \emph{Quantum Mechanics as Multiphase 3D
+Continuum Mechanics}, companion paper (under review); preprint available at the
+repository in Section~\ref{sec:code}.
+\bibitem{OsherSethian88} S.~Osher and J.~A.~Sethian, \emph{Fronts propagating with
+curvature-dependent speed: algorithms based on Hamilton--Jacobi formulations},
+J.\ Comput.\ Phys.\ \textbf{79} (1988) 12--49.
+\bibitem{CrandallLions83} M.~G.~Crandall and P.-L.~Lions, \emph{Viscosity
+solutions of Hamilton--Jacobi equations}, Trans.\ Amer.\ Math.\ Soc.\ \textbf{277}
+(1983) 1--42.
+\bibitem{Sethian99} J.~A.~Sethian, \emph{Level Set Methods and Fast Marching
+Methods}, Cambridge University Press, 1999.
+\bibitem{WebGPU} W3C, \emph{WebGPU} and \emph{WebGPU Shading Language (WGSL)},
+W3C Candidate Recommendation.
+\bibitem{KS65} W.~Kohn and L.~J.~Sham, \emph{Self-consistent equations including
+exchange and correlation effects}, Phys.\ Rev.\ \textbf{140} (1965) A1133.
+\bibitem{KW64} W.~Ko\l os and L.~Wolniewicz, \emph{Accurate adiabatic treatment of
+the ground state of the hydrogen molecule}, J.\ Chem.\ Phys.\ \textbf{41} (1964)
+3663.
+\end{thebibliography}
+
+\end{document}
