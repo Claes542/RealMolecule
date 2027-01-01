@@ -17,9 +17,30 @@ BH IS ALSO WHERE THE BASIC MODEL FAILS IRREPARABLY.  Every BH dipole in the reco
 1.324 / 1.141 D) was measuring the free ATOM, whose own dipole spans 90x across constructions while
 mu(BH) - mu(atom) stays in 0.124..0.337 D.  With a boron that passes the free-atom symmetry gate the
 basic model gives 0.250 D against a measured 1.27-1.385 D, too weakly polar by 4-6x, and the recorded
-verdict is that no change of ATOM model can repair it, since mu(BH) comes from BH alone.  Under the
-modification there are no walls, so the free-atom artefact cannot arise by construction: the dipole is
+verdict is that no change of ATOM model can repair it, since mu(BH) comes from BH alone.  The dipole is
 the declared test.
+
+A WRONG CLAIM, CORRECTED (2027-01-01).  This docstring first said that under the modification there are
+no walls, so the free-atom artefact cannot arise by construction.  THAT IS FALSE.  Measured here, free
+boron comes out at +1.021 D (h = 0.1; +1.281 at h = 0.2).  The artefact did not vanish, it CHANGED CAUSE:
+not a wall pooling charge, but AXISYMMETRY, which cannot place three valence electrons at 120 deg and
+forces the lone pair and the single electron onto the axis.  mu(BH) - mu(atom) is therefore still the
+quantity to read, exactly as in the basic model.
+
+RESULT (h = 0.1, L = 12; this file's own output)
+  R_e 2.3526 (+1.1 % vs CCSD(T)/aug-cc-pVTZ 2.3268) -- the best geometry the modification has given.
+  D_e 0.171434 Ha = 4.665 eV, +25.2 % over CCSD(T) 3.725 eV.  Against the run's OWN R = 9 point (which
+      sits 0.017971 Ha below E(B) + E(H), a box residual of the LiH kind) D_e = 0.1535 Ha = 4.176 eV,
+      +12.1 %.  So BH OVER-binds, where LiH under-bound by 20 %: the sign does not transfer.
+  mu +1.764 D at R_e, +23.8 % over CCSD(T) +1.4249 D -- but mu(BH) - mu(atom) = 1.764 - 1.021 = +0.743 D,
+      which is 2.2-3.0x the basic model's 0.124-0.337 D and of the right size against measured 1.27-1.385.
+  S 0.8338 at R_e, falling to 0.0406 at R = 9: the bond dissociates.
+  CAVEAT, the strong core: one electron on the bare Z = 5 kernel is +0.67 % at h = 0.1 (+6.53 % at h = 0.2)
+      and the B atom itself is 1.6 % above UCCSD(T) -24.606202.  Nothing below ~1 % in E is resolved.
+
+  VERDICT ON THE QUESTION ASKED.  A lone pair DOES sit orthogonal to a bond pair -- reading (a) is dead.
+  Linear water's failure is therefore the free azimuth of its two lone pairs, reading (b): the continuous
+  degeneracy, not the orthogonality.
 
 THE CONSTRUCTION (6 electrons, 4 functions)
   core c   B 1s, doubly used (2hom).
