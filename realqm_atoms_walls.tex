@@ -1,0 +1,362 @@
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{authblk}
+\usepackage[margin=1in]{geometry}
+\usepackage[hidelinks]{hyperref}
+
+\title{The Octet as One Shell of Eight Cells:\\ RealQM Atoms with Pair-Rule Walls}
+
+\author[1]{Claes Johnson}
+\affil[1]{KTH Royal Institute of Technology, Stockholm, Sweden \\
+\texttt{claesjohnson@gmail.com}}
+\date{Draft of 28 November 2026. \\[0.4em]
+\small\textit{Mathematical formulation by the author; implementation and numerical} \\
+\small\textit{experiments developed with AI assistance (Claude, Anthropic).}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+In RealQM an atom is a set of one-electron charge densities on non-overlapping domains. In spherical symmetry
+a shell of $n$ electrons is solved as one radial density. With free walls between electrons this basic model
+over-binds an octet carried as one shell, by $23\%$ in neon, and an earlier paper therefore carried the octet
+as two shells of four. Here a shell of $n$ is read as $n$ one-electron cells at one radius, the octet as a cube
+of eight, and the walls between electrons carry the cost of the pair rule: each electron has one partner, a
+partner wall costs a constant fitted on H$_2$, and every other wall costs $\sqrt{-2\varepsilon}$ from the
+electron's own eigenvalue. What the spherical average of the cells loses is put back in three terms computed
+once from the cell geometry. Nothing is fitted to atoms. On a converged mesh the total energies from lithium
+to argon fall within $3\%$ of exact, with mean error $1.7\%$; the valence ionisation energies have the right
+size and row pattern, with mean error $28\%$ against $50\%$ for the basic model. Helium, the alkali
+ionisation energies and the dips at boron and oxygen are not reproduced.
+\end{abstract}
+
+\section{Introduction}
+
+RealQM~\cite{realqm} models an atom as $Z$ one-electron charge densities $u_i^2$ on non-overlapping domains
+$\Omega_i$ around a point kernel $-Z/r$, interacting through Coulomb potentials without self-repulsion, with
+the domain walls placed where the density is continuous. In spherical symmetry the domains become radial
+shells and the model is one-dimensional. A companion paper~\cite{atoms} computes atoms this way from $Z$
+alone, with walls that cost nothing. It carries the octet as two radial shells of four, because one shell
+of eight over-binds strongly, and it explains why eight closes a shell by an inversion argument: a lone
+tetrahedron of four has no inversion centre, its dual completes the cube, and the cube is its own
+inversion~\cite{atoms}.
+
+Two things have changed since. First, a model of molecules built on the same partition needed a cost for
+two electrons meeting at a wall~\cite{forces}. It takes the form of a \emph{pair rule}: each electron has at
+most one partner, the electron it forms a bond or a closed pair with; a wall between partners costs one
+constant, fitted on H$_2$, and a wall between electrons of different pairs costs the decay rate
+$\beta=\sqrt{-2\varepsilon}$ of the tail it cuts off, with nothing fitted. Second, the spherical average of
+a shell can be corrected for what it loses. A shell of $n$ electrons is $n$ one-electron cells at one
+radius; averaging them into one density keeps only the monopole of their mutual repulsion, loses their
+angular separation, and cannot see their walls. All three can be put back as radial terms computed once
+from the geometry of the cells.
+
+This paper does both, with the octet as one shell of eight cells, the cube of the inversion argument. It
+asks one question: does the model, with the wall costs it needs for molecules, give atoms without anything
+fitted to atoms? Section~\ref{sec:model} states the model, Section~\ref{sec:numerics} the solver, and
+Section~\ref{sec:results} the results; Section~\ref{sec:discussion} says what is not reproduced.
+
+\section{The model}\label{sec:model}
+
+\subsection{The radial atom}
+The basic model~\cite{atoms} carries shell $s$, holding $N_s$ electrons, as one radial density
+$\rho_s = N_s u_s^2$ on an interval $[a_s, a_{s+1}]$, with $a_0 = 0$ and an outer box radius $D$. Each
+shell's amplitude solves
+\begin{equation}
+-\tfrac12\Delta u_s - \frac{Z}{r}u_s + \Bigl(P - \bigl(1-\tfrac{N_s-1}{N_s}\bigr)\Phi_s\Bigr)u_s
+= \varepsilon_s u_s \quad\text{on } (a_s, a_{s+1}),
+\label{eq:shell}
+\end{equation}
+where $P$ is the Hartree potential of all shells and $\Phi_s$ that of shell $s$, so that a shell feels
+$(N_s-1)/N_s$ of its own field: $N_s$ unit charges have $N_s(N_s-1)/2$ pairs, each counted once. The walls
+$a_s$ are free and placed by continuity of $u$. Nothing is adjusted.
+
+\subsection{The pair rule and the wall cost}
+A wall cost is a surface energy $\tfrac{\beta}{2}\int_\Gamma u^2\,dS$ on each side of a wall $\Gamma$; its
+natural boundary condition is the Robin law $\partial_n u + \beta u = 0$, which interpolates between the
+free wall ($\beta = 0$, Neumann) and a node ($\beta\to\infty$, Dirichlet). Under the pair
+rule~\cite{forces}:
+\begin{itemize}
+\item a wall between \emph{partners} costs $\beta_{\rm H_2} = 0.1548$, the value that makes the binding of
+H$_2$ exact in the axisymmetric solver at mesh $h = 0.05$~\cite{forces};
+\item a wall between electrons of \emph{different pairs} costs $\beta = \sqrt{-2\varepsilon}$, with
+$\varepsilon$ the eigenvalue of the electron's own domain: the decay rate of a bound state's tail, which the
+wall cuts off. Nothing is fitted here.
+\end{itemize}
+Which electrons are partners is an input, the Lewis pairing: in a shell of $n$ there are
+$\lfloor n/2\rfloor$ pairs. Shells are always different pairs, so every wall between shells is a Pauli wall.
+
+\paragraph{Which walls are the partner walls.} The pairing says how \emph{many} walls are free, not
+\emph{which}, and for most shells it need not. Only the length-weighted mean of $\beta$ over the walls
+enters the radial term, so two pairings that free the same total length cannot be told apart here.
+Computing the walls exactly as great-circle arcs (Table~\ref{tab:walls}) settles when that matters: the
+shells whose directions are vertex-transitive --- $n = 2, 3, 4, 6, 8$ --- have a \emph{single} wall
+class, so every admissible pairing frees the same length and the choice is vacuous. The octet is the
+cleanest case: twelve walls, each of length exactly $\pi/2$, and all nine perfect matchings of the cube
+free $2\pi$, one third of the total. The exceptions are the two bipyramids, $n = 5$ and $n = 7$, where
+an axial--equatorial wall is simply not the same object as an equatorial--equatorial one. There the
+free length ranges over $2.699$ to $3.544$ for $n = 5$ and $3.259$ to $3.670$ for $n = 7$
+(Figure~\ref{fig:partners}), a factor of $1.3$, and the assignment is a genuine undetermined input.
+Under the configuration rule used here those two shells are nitrogen and fluorine.
+
+\begin{table}[htbp]
+\centering
+\caption{Exact wall lengths of a shell of $n$ cells, as great-circle arcs on the unit sphere. ``Free
+length'' is the range of $\sum\beta$-weighting length over all admissible pairings; where it is a single
+number the choice of partner walls cannot affect anything.}
+\label{tab:walls}
+\begin{tabular}{llrrlrrl}
+\toprule
+$n$ & shape & walls & total $L$ & class lengths & pairs & pairings & free length \\
+\midrule
+1 & whole sphere         &  0 & ---     & ---                    & 0 & --- & --- \\
+2 & two hemispheres      &  1 & $2\pi$  & $6.2832$               & 1 &  1 & $6.2832$ \\
+3 & three lunes          &  3 & $3\pi$  & $3.1416$               & 1 &  3 & $3.1416$ \\
+4 & tetrahedron          &  6 & $11.4638$ & $1.9106$             & 2 &  3 & $3.8213$ \\
+5 & trigonal bipyramid   &  9 & $13.4148$ & $1.7722 \,/\, 0.9273$ & 2 & 12 & $2.6994$--$3.5443$ \\
+6 & octahedron           & 12 & $14.7715$ & $1.2310$             & 3 &  8 & $3.6929$ \\
+7 & pentagonal bipyramid & 15 & $16.2938$ & $1.3604 \,/\, 0.9492$ & 3 & 40 & $3.2588$--$3.6700$ \\
+8 & cube (the octet)     & 12 & $6\pi$  & $\pi/2$                & 4 &  9 & $2\pi$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig_partners.pdf}
+\caption[Where the partner choice bites]{The only two shells where the choice of partner walls changes
+the freed length. For $n = 5$ and $n = 7$ the walls fall into two classes, so pairing the cells through
+the long walls or the short ones frees different amounts; every other shell has one class and no such
+freedom. Dashed are the free walls of the pairing named.}
+\label{fig:partners}
+\end{figure}
+
+\subsection{A shell of $n$ as $n$ cells}
+A shell of $n$ electrons is $n$ one-electron cells at one radius, the Voronoi cells of $n$ points on the
+sphere: two antipodal points, an equilateral triangle, a tetrahedron, a trigonal bipyramid, an octahedron, a
+pentagonal bipyramid, and for $n = 8$ the cube. The radial problem stays one-dimensional; what the spherical
+average loses is put back in three terms.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{fig_shells.pdf}
+\caption[The shells $n = 1$ to $8$]{The shells. A shell of $n$ electrons is $n$ one-electron cells at
+one radius, the spherical Voronoi regions of $n$ directions; the walls drawn here are the exact
+great-circle arcs between them, computed as the arcs joining the Voronoi vertices. Tone gives the wall
+class: black the longest class, grey the shorter one where a shell has two. Dashed are the
+$\lfloor n/2\rfloor$ free partner walls of one admissible pairing; the far side of the sphere is drawn
+thin. Filled dots are cell centres in front, open circles behind.}
+\label{fig:shells}
+\end{figure}
+
+\paragraph{Separated cells.} With cell $k$ of solid angle $\Omega_k$ carrying one electron, the repulsion
+within the shell is $\tfrac12\sum_{\ell\ge0} A_\ell F_\ell$, where $F_\ell$ is the shell's radial Slater
+integral and
+\begin{equation}
+A_\ell = \frac{1}{n^2}\sum_{k\ne l}\frac{1}{\Omega_k\Omega_l}\int_{C_k}\!\int_{C_l} P_\ell(\cos\gamma)\,
+d\Omega\, d\Omega' .
+\end{equation}
+The monopole $A_0 = (n-1)/n$ is the basic model's rule; the higher terms are the cells' angular separation,
+and they lower the repulsion. The shell's potential gains $-\sum_{\ell\ge1}S_\ell\varphi_\ell$, with
+$S_\ell = -A_\ell$ and $\varphi_\ell(r) = r^{-\ell-1}\int_0^r\rho r'^\ell dr' + r^\ell\int_r^\infty\rho
+r'^{-\ell-1}dr'$. The sum is converged by $\ell = 20$. For helium, two hemispheres, this gives $-3.020$~Ha;
+the two-dimensional axisymmetric solver, which represents the two hemispheres exactly, gives $-3.026$.
+
+\paragraph{Angular walls.} Separation of variables in a cell with Robin walls adds the radial term
+\begin{equation}
+V_{\rm ang}(r) = \frac{\lambda_n(\beta_{\rm eff}\, r)}{2r^2},
+\end{equation}
+where $\lambda_n(\kappa)$ is the lowest eigenvalue of the Robin problem with parameter $\kappa$ on a
+spherical cap of the cell's mean solid angle $4\pi/n$, with $\kappa$ scaled by the ratio of the cell's mean
+perimeter to the cap's, so that the small-$\beta$ limit $\lambda\approx\kappa P/\Omega$ uses the true wall
+length. Of the shell's walls (1, 3, 6, 9, 12, 15, 12 for $n = 2,\dots,8$), $\lfloor n/2\rfloor$ are partner
+walls; $\beta_{\rm eff}$ is the mean of $\beta_{\rm H_2}$ and the Pauli value over the walls. For the cube
+that is 4 partner walls of 12.
+
+\paragraph{Radial walls.} The wall between shells $s$ and $s+1$ costs $\sqrt{-2\varepsilon_s}$ on its inner
+side and $\sqrt{-2\varepsilon_{s+1}}$ on its outer side.
+
+\subsection{What is supplied}
+The nuclear charge $Z$; the configuration, filled outward with capacities $2, 8, 8$ (so 2, $2{+}n$,
+$2{+}8{+}n$, $2{+}8{+}8{+}n$); the Lewis pairing within each shell; and $\beta_{\rm H_2}$ from H$_2$. Nothing
+is fitted to an atom. The cells are tabulated up to $n = 8$, so the model stops at calcium.
+
+\section{Numerics}\label{sec:numerics}
+Each shell's equation~\eqref{eq:shell}, with the added terms, is discretised in $f = ru$ with piecewise
+linear elements and lumped mass, which makes it a symmetric tridiagonal eigenproblem for its lowest state.
+It is solved directly, by Sturm bisection and inverse iteration, inside a self-consistent loop: densities
+mixed at $1/2$; walls moved towards continuity of $u$ by a step proportional to
+$\log(u_{\rm in}/u_{\rm out})$; the Pauli eigenvalues mixed at $0.3$, since undamped the feedback
+$\beta(\varepsilon)$ oscillates. Convergence is to $10^{-10}$~Ha with no wall moving. The box is
+$D = 12\,a_0$. The direct solver reproduces the time-stepping solver of~\cite{atoms} where both apply, and
+converges in under two seconds per atom at $N = 16000$ mesh points: the table below, helium to calcium, takes
+$24$~seconds. All values are at $N = 16000$; from $N = 4000$ to $16000$ no error moves by more than $0.24$
+percentage points (He--Ar).
+
+\section{Results}\label{sec:results}
+
+\begin{table}[ht]
+\centering
+\small
+\renewcommand{\arraystretch}{1.08}
+\caption{Total energies with all three terms, $N = 16000$, $D = 12\,a_0$, all converged. Error
+$(E-E_{\rm ref})/E_{\rm ref}$: negative means under-bound. References: near-exact nonrelativistic
+values~\cite{chakravorty} through argon, approximate for K and Ca. IE: valence eigenvalue $-\varepsilon$
+(eV), against experiment~\cite{nist}.}\label{tab:totals}
+\begin{tabular}{llcrrrrr}
+\toprule
+$Z$ & atom & config & RealQM (Ha) & reference (Ha) & error & IE & IE exp \\
+\midrule
+% rows generated into atoms_walls/tab_totals.tex from the run files
+2 & He & $2$ & $-2.768$ & $-2.904$ & $-4.7\%$ & $26.0$ & $24.59$ \\
+3 & Li & $2{+}1$ & $-7.273$ & $-7.478$ & $-2.7\%$ & $4.9$ & $5.39$ \\
+4 & Be & $2{+}2$ & $-14.407$ & $-14.667$ & $-1.8\%$ & $9.3$ & $9.32$ \\
+5 & B & $2{+}3$ & $-24.231$ & $-24.654$ & $-1.7\%$ & $11.7$ & $8.30$ \\
+6 & C & $2{+}4$ & $-37.481$ & $-37.845$ & $-1.0\%$ & $15.5$ & $11.26$ \\
+7 & N & $2{+}5$ & $-54.089$ & $-54.589$ & $-0.9\%$ & $18.0$ & $14.53$ \\
+8 & O & $2{+}6$ & $-75.166$ & $-75.067$ & $+0.1\%$ & $21.9$ & $13.62$ \\
+9 & F & $2{+}7$ & $-100.281$ & $-99.734$ & $+0.5\%$ & $24.1$ & $17.42$ \\
+10 & Ne & $2{+}8$ & $-131.587$ & $-128.938$ & $+2.1\%$ & $28.5$ & $21.57$ \\
+11 & Na & $2{+}8{+}1$ & $-162.669$ & $-162.255$ & $+0.3\%$ & $4.0$ & $5.14$ \\
+12 & Mg & $2{+}8{+}2$ & $-198.510$ & $-200.053$ & $-0.8\%$ & $6.5$ & $7.65$ \\
+13 & Al & $2{+}8{+}3$ & $-238.470$ & $-242.346$ & $-1.6\%$ & $8.2$ & $5.99$ \\
+14 & Si & $2{+}8{+}4$ & $-283.297$ & $-289.359$ & $-2.1\%$ & $10.6$ & $8.15$ \\
+15 & P & $2{+}8{+}5$ & $-332.441$ & $-341.259$ & $-2.6\%$ & $12.3$ & $10.49$ \\
+16 & S & $2{+}8{+}6$ & $-387.195$ & $-398.110$ & $-2.7\%$ & $14.7$ & $10.36$ \\
+17 & Cl & $2{+}8{+}7$ & $-446.562$ & $-460.148$ & $-3.0\%$ & $16.4$ & $12.97$ \\
+18 & Ar & $2{+}8{+}8$ & $-512.174$ & $-527.540$ & $-2.9\%$ & $18.9$ & $15.76$ \\
+19 & K & $2{+}8{+}8{+}1$ & $-577.089$ & $-599.230$ & $-3.7\%$ & $3.2$ & $4.34$ \\
+20 & Ca & $2{+}8{+}8{+}2$ & $-647.455$ & $-676.758$ & $-4.3\%$ & $4.8$ & $6.11$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Totals.} From lithium to argon every atom lies between $3.0\%$ under-bound and $2.1\%$ over-bound,
+mean error $1.7\%$ (Table~\ref{tab:totals}). The second row has a slight trend towards over-binding (Ne
+$+2.1\%$), the third a trend towards under-binding (Ar $-2.9\%$), continuing into the fourth (Ca $-4.3\%$).
+
+\paragraph{No one term does it.} Table~\ref{tab:ablation} switches the terms on in turn. The octet as one
+shell with free walls over-binds by $23$--$29\%$ from neon on. The separated cells alone lower the
+repulsion and over-bind more. With the angular walls the error falls to $4$--$8\%$, with the radial walls
+to $17$--$19\%$, and only all three together bring every atom within $3\%$.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Error of the total energy (positive: over-bound) as the terms are added; $N = 4000$.}\label{tab:ablation}
+\begin{tabular}{llrrrrr}
+\toprule
+atom & config & free walls & sep & sep + angular & sep + radial & all three \\
+\midrule
+% rows generated into atoms_walls/tab_ablation.tex from the run files
+Li & $2{+}1$ & $+0.6\%$ & $+4.2\%$ & $-1.4\%$ & $+2.7\%$ & $-2.8\%$ \\
+C & $2{+}4$ & $+8.4\%$ & $+12.4\%$ & $+3.5\%$ & $+6.2\%$ & $-1.0\%$ \\
+Ne & $2{+}8$ & $+22.7\%$ & $+28.7\%$ & $+8.3\%$ & $+17.2\%$ & $+2.2\%$ \\
+Na & $2{+}8{+}1$ & $+25.0\%$ & $+30.2\%$ & $+7.7\%$ & $+16.8\%$ & $+0.0\%$ \\
+Ar & $2{+}8{+}8$ & $+28.8\%$ & $+31.9\%$ & $+4.4\%$ & $+19.1\%$ & $-2.8\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Ionisation energies.} The valence eigenvalue is a one-shell quantity and not a difference of two
+totals, so it is free of the amplification that makes a difference of large energies unreliable. Its
+error is large in all three versions of the model (Table~\ref{tab:ie}). In the basic model with $4{+}4$
+packing the $p$-block values are about half the measured ones; with the octet as one shell and free walls
+they are too large, up to $2.3$ times (oxygen). With the walls they have the right size and the row pattern: rising across
+each row, dropping at each alkali, beryllium within $0.1$~eV. The mean error, lithium to argon, is $28\%$
+against $50\%$ for the basic model and $63\%$ for the one-shell octet with free walls.
+
+\begin{table}[ht]
+\centering
+\small
+\caption{Valence-eigenvalue ionisation energies (eV) and their errors, $N = 16000$: the basic model ($4{+}4$
+packing, free walls), the octet as one shell with free walls, and the model of this paper.}\label{tab:ie}
+\begin{tabular}{lrrrr}
+\toprule
+atom & exp. & basic, $4{+}4$ & one shell, free & one shell, walls \\
+\midrule
+% rows generated into atoms_walls/tab_ie.tex from the run files
+He & $24.59$ & $25.0$ ($+2\%$) & $25.0$ ($+2\%$) & $26.0$ ($+6\%$) \\
+Li & $5.39$ & $5.5$ ($+2\%$) & $5.5$ ($+2\%$) & $4.9$ ($-9\%$) \\
+Be & $9.32$ & $9.1$ ($-2\%$) & $9.1$ ($-2\%$) & $9.3$ ($0\%$) \\
+B & $8.30$ & $3.5$ ($-58\%$) & $13.5$ ($+63\%$) & $11.7$ ($+41\%$) \\
+C & $11.26$ & $5.2$ ($-54\%$) & $18.6$ ($+65\%$) & $15.5$ ($+38\%$) \\
+N & $14.53$ & $5.6$ ($-61\%$) & $24.6$ ($+69\%$) & $18.0$ ($+24\%$) \\
+O & $13.62$ & $7.8$ ($-43\%$) & $31.5$ ($+131\%$) & $21.9$ ($+60\%$) \\
+F & $17.42$ & $8.3$ ($-52\%$) & $39.4$ ($+126\%$) & $24.1$ ($+38\%$) \\
+Ne & $21.57$ & $10.8$ ($-50\%$) & $48.2$ ($+124\%$) & $28.5$ ($+32\%$) \\
+Na & $5.14$ & $3.2$ ($-37\%$) & $5.1$ ($-1\%$) & $4.0$ ($-23\%$) \\
+Mg & $7.65$ & $2.6$ ($-66\%$) & $7.5$ ($-2\%$) & $6.5$ ($-14\%$) \\
+Al & $5.99$ & $2.7$ ($-55\%$) & $10.1$ ($+69\%$) & $8.2$ ($+37\%$) \\
+Si & $8.15$ & $3.3$ ($-60\%$) & $12.9$ ($+58\%$) & $10.6$ ($+30\%$) \\
+P & $10.49$ & $3.4$ ($-68\%$) & $16.1$ ($+54\%$) & $12.3$ ($+18\%$) \\
+S & $10.36$ & $4.2$ ($-59\%$) & $19.5$ ($+88\%$) & $14.7$ ($+42\%$) \\
+Cl & $12.97$ & $4.4$ ($-66\%$) & $23.2$ ($+79\%$) & $16.4$ ($+26\%$) \\
+Ar & $15.76$ & $5.4$ ($-66\%$) & $27.2$ ($+73\%$) & $18.9$ ($+20\%$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}\label{sec:discussion}
+
+\paragraph{The octet over one radius.} The basic model needs the octet over two radii because eight
+electrons sharing one density with free walls over-bind; Table~\ref{tab:ablation} shows the same at $23\%$ in
+neon. Read as eight cells with walls between them the single shell is right to $2\%$. The two radii of the
+basic model therefore stand in for an angular separation that the cell model represents directly, and the
+cube, which in~\cite{atoms} was an argument about counts and symmetry, now enters the calculation through its
+multipoles and its twelve walls, four of them between partners. It still does not enter through an angular
+coordinate: the model remains one-dimensional.
+
+\paragraph{Helium.} Helium is $4.7\%$ under-bound. Its one wall is a partner wall at the H$_2$ constant, and
+that constant is too large for it. In the axisymmetric solver, with the two hemispheres represented exactly
+and the wall cost on the plane through the nucleus, the exact energy $-2.9037$ is reached at $\beta = 0.11$
+at $h = 0.1$ and $\beta = 0.087$ at $h = 0.05$, against $0.155$ for H$_2$ at $h = 0.05$: about half, and
+still moving with the mesh. One partner constant does not serve a pair at a nucleus and a pair between two
+nuclei; the molecules show the same non-transfer between bond types~\cite{forces}.
+
+\paragraph{The alkalis and the dips.} The walls lower the alkali ionisation energies by $10$--$22\%$
+(Na from $5.1$ to $4.0$~eV): the Pauli wall between the core and a single outer electron costs too much,
+as the partner wall does in helium. The dips at boron and oxygen, which in the orbital account come from a
+new subshell and from the first pairing in it, come from structure inside a shell that a radial average does
+not see; the $p$-block values remain up to $8$~eV high.
+
+\paragraph{What is and is not shown.} Shown: the wall costs needed for molecules, with no further fitting,
+give the total energies of the first twenty atoms to a few per cent with the octet as one shell, and
+ionisation energies of the right size. Not shown: that the configuration follows from the model (it is
+filled with the capacities $2, 8, 8$), that one partner constant serves all pairs (it does not), or anything
+beyond calcium, where a shell of ten would need cells the present tables do not have.
+
+\section{Conclusion}
+With the pair rule's wall costs, taken from H$_2$ and from each electron's own eigenvalue, and the shell of
+$n$ read as $n$ one-electron cells, the octet is one shell of eight, the cube, and the atoms from lithium to
+argon come within $3\%$ of their exact energies with nothing fitted to atoms. The same costs make the
+ionisation energies the right size. What remains is a wall law that serves a pair at a nucleus as well as a
+pair in a bond, and the structure inside a shell that the radial model cannot carry.
+
+\section*{Code}
+\begingroup\sloppy
+The model is the default of the Atom Simulator, \texttt{atom\_simulator.html} (direct solver, walls model;
+\texttt{?model=basic} gives the model of~\cite{atoms}), in the repository
+\url{https://github.com/Claes542/RealMolecule}. The tables are generated by
+\texttt{runs\_cc/oct\_shell\_1d.py}, \texttt{runs\_cc/angular\_walls\_1d.py} and
+\texttt{runs\_cc/cell\_multipoles8.py}; Table~\ref{tab:totals} is the page's own solver, run headless.
+\par\endgroup
+
+\begin{thebibliography}{9}
+\bibitem{realqm} C.\ Johnson, \emph{Quantum Mechanics as Multiphase 3D Continuum Mechanics} (RealQM),
+submitted to the \emph{Annales de la Fondation Louis de Broglie}.
+\bibitem{atoms} C.\ Johnson, \emph{A 3D Multiphase Continuum Model for Atoms and the Periodic Table},
+submitted to the \emph{International Journal of Quantum Chemistry}.
+\bibitem{forces} C.\ Johnson, \emph{RealQM for Molecules: Validation in Progress}, living document,
+\url{https://github.com/Claes542/RealMolecule}.
+\bibitem{chakravorty} S.\ J.\ Chakravorty, S.\ R.\ Gwaltney, E.\ R.\ Davidson, F.\ A.\ Parpia and
+C.\ Froese Fischer, Ground-state correlation energies for atomic ions with 3 to 18 electrons,
+\emph{Phys.\ Rev.\ A} \textbf{47}, 3649 (1993).
+\bibitem{nist} A.\ Kramida, Yu.\ Ralchenko, J.\ Reader and NIST ASD Team, \emph{NIST Atomic Spectra
+Database}, National Institute of Standards and Technology.
+\end{thebibliography}
+
+\end{document}
