@@ -1,0 +1,346 @@
+\documentclass[11pt]{article}
+
+\usepackage[a4paper, margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath, amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue, citecolor=blue}
+\usepackage{authblk}
+\usepackage{microtype}
+\usepackage{enumitem}
+\setlist[itemize]{leftmargin=1.4em}
+
+\title{RealQM in Basic Form}
+\author[1]{Claes Johnson}
+\affil[1]{KTH Royal Institute of Technology, Stockholm, Sweden \\
+\texttt{claesjohnson@gmail.com}}
+\date{\today \\[0.4em]
+\small\textit{Mathematical formulation by the author; implementation and measurement} \\
+\small\textit{carried out with AI assistance (Claude, Anthropic).}}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+RealQM computes ground-state electronic structure from real charge densities in three dimensions:
+$N$ real one-electron functions, a one-electron Schr\"odinger kinetic energy for each, and Coulomb
+interaction counted once per pair. There is no determinant, no antisymmetrisation, no basis set, no
+spin variable, and at no point a function on $\mathbb{R}^{3N}$. This note states the construction in
+its current, minimal form and separates what has been measured from what has not. Two claims are
+settled. First, the two-electron \emph{pair} is parameter-free: its internal overlap is not chosen but
+determined by the energy, through the electrostatic self-energy of the overlap density, and a
+hydrogen-molecule curve built this way reproduces four independently measured spectroscopic
+quantities with nothing fitted. Second, electron avoidance has two distinct geometric channels --
+radial and angular -- and a two-function pair realises exactly one of them, which is why atoms and
+molecules require different devices within one theory. What is \emph{not} settled is the partition:
+how electrons are assigned to groups and where those groups meet. Helium dimer, where the pair is
+exact by construction and only the partition is at issue, has no bound state in this construction at
+all. Earlier presentations of RealQM stated the premise as a sum of one-electron functions on
+non-overlapping domains with free boundaries; both of those are superseded here, and \S\ref{sec:super}
+says exactly how.
+\end{abstract}
+
+\section{The premise}
+\label{sec:premise}
+
+An $N$-electron state is $N$ real functions $\psi_1,\dots,\psi_N$ on $\mathbb{R}^3$. The energy is
+\begin{equation}
+E \;=\; \sum_i \int \tfrac{1}{2}|\nabla \psi_i|^2
+\;-\; \sum_{i,A} \int \frac{Z_A\,\psi_i^2}{|x - X_A|}
+\;+\; \sum_{i<j} \iint \frac{\psi_i^2(x)\,\psi_j^2(y)}{|x-y|}
+\;+\; \sum_{A<B} \frac{Z_A Z_B}{|X_A - X_B|},
+\label{eq:E}
+\end{equation}
+each electron contributing the kinetic energy of a single hydrogen-like Schr\"odinger problem, and
+each Coulomb pair counted once through the restriction $i \neq j$.
+
+The dividing line between this and standard quantum mechanics is \textbf{three dimensions against
+$3N$}. It is not overlap against non-overlap. Whether two of the $\psi_i$ share support is a
+quantitative question internal to the model, answered below by minimisation; the categorical claim is
+only that every object in \eqref{eq:E} is a field on $\mathbb{R}^3$.
+
+This matters because it is what makes the model computable, and therefore falsifiable. The cost of
+\eqref{eq:E} scales with the number of mesh points in three dimensions and with $N$, not with the
+dimension of a configuration space. Every number in \S\ref{sec:measured} was computed without a basis
+set, on a uniform mesh, and checked against a mesh twice as fine.
+
+\section{The pair, and why its overlap is not a choice}
+\label{sec:pair}
+
+Two electrons sharing a region are described by two functions $a$ and $b$ with overlap
+$s = \int ab$, and the energy
+\begin{equation}
+E_{\text{pair}} \;=\;
+\frac{h_{aa} s_b + h_{bb} s_a + 2 s\, h_{ab} + J + K}{s_a s_b + s^2},
+\qquad
+s_a = \int a^2,\quad s_b = \int b^2,
+\label{eq:pair}
+\end{equation}
+with $h$ the one-electron operator of \eqref{eq:E}, $J = \int a^2 P[b^2]$, and
+\begin{equation}
+K \;=\; \int w\, P[w]\,, \qquad w = ab, \qquad -\nabla^2 P[\rho] = 4\pi\rho .
+\label{eq:K}
+\end{equation}
+$K$ is the electrostatic self-energy of the overlap density $w$: a Coulomb functional of one real
+scalar field on $\mathbb{R}^3$, and therefore admissible under \S\ref{sec:premise}. The pair's
+one-particle density is
+\begin{equation}
+\rho \;=\; \frac{a^2 s_b + b^2 s_a + 2 s\, ab}{s_a s_b + s^2},
+\label{eq:rho}
+\end{equation}
+which is neither $a^2+b^2$ nor $(a+b)^2$. At the equilibrium separation of $\mathrm{H}_2$ the three
+terms of \eqref{eq:rho} contribute $0.609 + 0.609 + 0.782 = 2$: \emph{$39\,\%$ of the charge belongs
+to neither function individually}. Normalisation is a property of the combination, not of $a$ and $b$
+separately, and \eqref{eq:pair} is invariant under $a \to \alpha a$ and $b \to \beta b$ independently
+(verified to $10^{-14}$).
+
+\paragraph{$K$ selects the overlap.} Setting $b = a$ makes \eqref{eq:pair} the energy of one doubly
+used function, which is restricted Hartree--Fock identically; for $\mathrm{H}_2$ at $R = 1.4$ the two
+agree to $4.5\times10^{-5}$ Ha. Making $a$ and $b$ disjoint gives the other endpoint. \emph{Neither
+endpoint is imposed.} Minimising \eqref{eq:pair} freely, the normalised overlap
+$S = s/\sqrt{s_a s_b}$ comes out as a continuous, monotone function of the nuclear separation,
+$S = 0.877$ at $R = 0.8$ falling to $0.384$ at $R = 3.4$ with nothing prescribed. Delete $K$ and the
+minimiser runs to an endpoint instead. There is consequently no ``switching rule'' between a shared
+and a separated pair, and no discontinuity to manage.
+
+\paragraph{$K$ cannot be replaced by a boundary condition.} Across $R = 1.2$ to $6.0$, $K$ decays
+twice as fast as $S$ (local slope ratio $\to 2.0$, mesh-converged to three decimals between
+$h = 0.1$ and $h = 0.05$), whereas a surface term built from one function on an interface decays
+linearly in the same solutions. The configuration-interaction reference tail sits in the former
+class. Nor does $K$ admit a local surrogate: $K / \int |w|^p$ varies by factors of $2.7$ to $24$ over
+this range for every exponent $p$, non-monotonically. $K$ is therefore an \emph{energy term}, and
+adopting it changes the energy functional rather than the boundary conditions. This is a larger change
+to the construction than any wall law, and is declared as one.
+
+\section{Two channels of avoidance}
+\label{sec:channels}
+
+Two electrons can avoid each other in two geometrically distinct ways.
+
+\begin{description}[leftmargin=2em]
+\item[Radial, or in--out.] One function contracted, one diffuse, both centred on the same nucleus.
+\item[Angular, or left--right.] The two functions displaced to opposite sides of one centre -- the
+same relation that the two functions of a bond pair have to the two nuclei.
+\end{description}
+
+\noindent A pair built from \emph{two} functions realises exactly one of these at a time, and which
+one is decided by the energy, not by the modeller. Measured on helium with both channels available
+(\S\ref{sec:measured}): the pair takes the radial channel, by more than two to one, and the angular
+configuration is not even a local minimum once the radial direction is open. Angular avoidance within
+an atom therefore requires a \emph{partition into separate one-electron regions}, which is the device
+the atomic model uses, and radial avoidance requires a \emph{pair}, which is the device the molecular
+model uses. They are not competing accounts of the same thing. Neither can do the other's work, and
+an atom needs both.
+
+\section{Between groups: orthogonality}
+\label{sec:ortho}
+
+Where two groups of electrons meet -- two closed shells, a core and a valence electron, a core and a
+bond -- the construction imposes \emph{orthogonality} between their functions, and nothing else. No
+fitted wall parameter appears anywhere in this note.
+
+Orthogonality is preferable to an imposed boundary condition for a reason that can be checked rather
+than asserted: it \emph{pays} for the nodal structure instead of prescribing it. The $2s$ node of
+lithium is not put in; it emerges as the cheapest way to be orthogonal to the $1s$ core, and the
+resulting valence eigenvalue is $-0.1918$ against the measured ionisation energy $-0.1981$.
+
+It is also not optional. In the lithium dimer of \S\ref{sec:measured}, omitting core--core
+orthogonality -- on the apparently safe ground that two $1s$ cores $5\,a_0$ apart overlap by
+$10^{-5}$ -- let the minimiser drive the core overlap to $-1.0$, collapsing four core electrons into a
+single function and returning a dissociation energy of $+31.9$ eV. Nothing in \eqref{eq:E} forbids
+that collapse. Orthogonality between groups is the constraint that does.
+
+Homonuclear cases admit it exactly and without a multiplier: with $b$ the mirror image of $a$,
+$\int a\,b = (\|g\|^2 - \|u\|^2)/2$ for $a = (g+u)/\sqrt{2}$, so orthogonality is the statement that
+the symmetric and antisymmetric parts are equally normalised.
+
+\section{What has been measured}
+\label{sec:measured}
+
+All energies are in Hartree unless stated. Every entry was computed on a uniform mesh with no basis
+set, with a one-electron control on the same mesh, and compared against the same quantity computed on
+a mesh twice as fine. Comparisons to Hartree--Fock are made on the \emph{identical} mesh, because
+errors cancel within one composition and do not cancel across compositions.
+
+\subsection{Hydrogen molecule: settled, nothing fitted}
+
+The curve from \eqref{eq:pair}, with the overlap determined at each $R$ by free minimisation, was put
+through the nuclear Schr\"odinger equation and scored against measured line positions. The marks were
+fixed in advance. The solver itself returns the measured fundamental from an experimental
+Rydberg--Klein--Rees curve to $0.09\,\%$, which is the noise floor of the comparison.
+
+\begin{center}
+\begin{tabular}{lrrrl}
+\toprule
+ & model & measured & error & \\
+\midrule
+fundamental (cm$^{-1}$)      & 3982.26 & 4158.53 & $-4.2\,\%$ & pass ($5\,\%$) \\
+first overtone (cm$^{-1}$)   & 7723.40 & 8074.38 & $-4.3\,\%$ & pass ($5\,\%$) \\
+anharmonicity (cm$^{-1}$)    &  241.11 &  242.68 & $-0.6\,\%$ & pass ($25\,\%$) \\
+$B_0$ (cm$^{-1}$)            &  57.267 &  59.322 & $-3.5\,\%$ & pass ($5\,\%$) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent $D_e = 0.1518$ ($-13.0\,\%$), $R_e = 1.446$ ($+3\,\%$). The three failing-direction marks
+are \emph{one} defect, not three: the well is uniformly about $4\,\%$ too soft in curvature and
+$13\,\%$ too shallow. The previously best available variant, whose mixing width had been fitted to
+this very fundamental, reproduced it to $+0.08\,\%$ but missed the anharmonicity by $-19.6\,\%$. The
+unfitted construction is worse on the line the fit was fitted to and better on the one the fit could
+not reach, which is the behaviour a real mechanism should show.
+
+\subsection{Helium: the pair in an atom, and the one-channel limit}
+
+Applying \eqref{eq:pair} to helium with both functions free:
+
+\begin{center}
+\begin{tabular}{lrrl}
+\toprule
+ & $E$ & $S$ & \\
+\midrule
+doubly used single function ($S=1$) & $-2.861622$ & 1 & basis-set limit $-2.861680$ \\
+free pair, radial channel           & $-2.877940$ & $0.8789$ & radii $0.687 / 1.219\,a_0$ \\
+free pair, angular channel only     & $-2.867504$ & $0.9267$ & $\langle z\rangle = \pm 0.2047$ \\
+exact                               & $-2.903724$ &  & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent The pair leaves the $S=1$ endpoint of its own accord, by $10.24$ kcal/mol, recovering
+$38.8\,\%$ of the correlation energy; the result is independent of the starting point across several
+very different initial guesses, while a start placed exactly at $S=1$ remains there, that point being
+stationary. With the angular channel opened on a two-dimensional axisymmetric mesh, every start --
+\emph{including one begun in the angular configuration} -- converges to the radial pair, whose radii
+$0.683/1.220$ reproduce the one-dimensional calculation on an unrelated mesh. The recovered fraction
+is then $38.9\,\%$. The ceiling is therefore \emph{structural}, a consequence of
+\S\ref{sec:channels}: two functions supply one direction of avoidance, and the remainder would require
+a third function.
+
+\paragraph{Orthohelium.} The same functional with the two functions orthogonal, $Z=2$, and no nuclear
+repulsion term -- the united-atom limit of the triplet hydrogen molecule -- gives $-2.171887$ against
+the exact $-2.175229$, an error of $+2.10$ kcal/mol. This is the closest the construction comes to a
+measured energy anywhere, and the reason is instructive: the exchange integral it omits is worth only
+$1.37$ kcal/mol here, because orthogonality has already separated the functions.
+
+\subsection{Lithium: the core is a pair too}
+
+The grid is gated first: the construction's own expression for a doubly used core plus an orthogonal
+valence electron, \emph{minus} one exchange integral, is restricted Hartree--Fock for $1s^2 2s$
+identically, and returns $-7.432270$ against the published Hartree--Fock limit $-7.432727$
+($+0.0062\,\%$). Then
+
+\begin{center}
+\begin{tabular}{lrrl}
+\toprule
+ & $E$ & $S_{\text{core}}$ & \\
+\midrule
+doubly used core  & $-7.423639$ & 1 & \\
+free core pair    & $-7.437885$ & $0.9317$ & radii $0.458/0.700\,a_0$, $+8.94$ kcal/mol \\
+exact             & $-7.478060$ &  & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent Across the two-electron isoelectronic series the gain is nearly constant in absolute terms
+while the overlap climbs towards unity: $0.01632$ at $Z=2$ ($S = 0.879$), $0.01501$ at $Z=3$
+($0.928$), $0.01448$ at $Z=4$ ($0.949$), $0.01372$ at $Z=10$ ($0.981$). Relative to the total energy
+this is $0.56\,\%$ at helium, $0.20\,\%$ at lithium and below $0.04\,\%$ from carbon onwards.
+
+\subsection{Lithium dimer: a core pair and a bond pair together}
+
+Two doubly used cores, one bond pair from \eqref{eq:pair}, orthogonality throughout, all six electrons
+explicit, $Z=3$. Core--core overlap is zero to $10^{-17}$ by construction.
+
+\begin{center}
+\begin{tabular}{lrrl}
+\toprule
+ & $h = 0.2$ & $h = 0.1$ & measured \\
+\midrule
+$R_e$ ($a_0$)   & 5.379 & 5.386 & 5.051 \quad($+6.6\,\%$) \\
+$D_e$ (eV)      & 0.417 & 0.501 & 1.060 \quad($-53\,\%$) \\
+$S$ at $R_e$    & 0.75  & 0.734 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent \textbf{$R_e$ is mesh-converged} -- the two meshes agree to $0.007\,a_0$. \textbf{$D_e$ is
+not}: it moved $+20\,\%$ between the two meshes, towards experiment, so $0.501$ eV is a lower bound on
+what the construction gives and not its answer. A residual of $+0.006$ Ha remains between the
+computed curve at $R = 9.2$ and twice the atom on the same mesh, attributable to confinement of the
+diffuse valence density by the finite box; this caps the precision of $D_e$ at about $0.17$ eV. The
+construction \emph{under}-binds here, in contrast to the over-binding of disjoint-domain variants,
+and falls between Hartree--Fock and experiment.
+
+\subsection{Atoms}
+
+The atomic model -- a shell of $n$ electrons as $n$ one-electron angular regions, the separation of
+those regions accounted for in the interaction, and the radial structure solved on a fine
+one-dimensional mesh -- reproduces lithium through argon to within $-2.05$ to $+2.95\,\%$, mean
+absolute error $1.67\,\%$, with nothing fitted, and moves by at most $0.24\,\%$ under a fourfold mesh
+refinement. Valence ionisation energies come out the right size and with the right pattern across a
+period and at the alkali drop, while missing the boron and oxygen dips. Helium, where the model has
+no angular structure to use, fails at $+4.73\,\%$; the pair of \S\ref{sec:pair} reduces that to
+$+0.91\,\%$.
+
+\section{What is not settled}
+\label{sec:open}
+
+\paragraph{The partition.} Helium dimer isolates it. Evaluated on overlapping orbitals, the
+expression \eqref{eq:E} gives $+0.137$ at close approach where the exact value is $+0.115$: the pair
+is not at fault, the assignment of electrons to groups is. There is an exact identity on orthonormal
+localised orbitals,
+\[
+E_{\text{RHF}} \;=\; \big[\text{expression \eqref{eq:E}}\big] \;-\; 2 K_{ab},
+\]
+so between two \emph{closed shells} the omitted exchange term is attractive, not repulsive, and
+cannot play the role of a Pauli cost there. As a molecule, helium dimer is not reproduced at all:
+against a real well of $2.9\times10^{-5}$ Ha at $5.6\,a_0$, the construction is in error by $13.1$
+kcal/mol and has no bound state.
+
+\paragraph{The interface is not one class.} The natural hypothesis -- that the excess over
+same-mesh Hartree--Fock is a constant per \emph{type} of interface rather than per molecule -- is
+already contradicted. Pair meeting pair (helium dimer) gives an excess of $11$ to $21\,\%$; pair
+meeting a single electron (helium hydride) gives $27$ to $44\,\%$, outside that band at every
+separation tested. Either orthogonality alone is not the interface rule, or a further structural
+ingredient is missing. Deciding between those is the next measurement, not the next model.
+
+\paragraph{The two halves are not yet one code.} \S\ref{sec:channels} gives a principled reason why
+atoms use regions and molecules use pairs, but the atomic and molecular calculations in
+\S\ref{sec:measured} are separate implementations joined by an argument, not a single construction.
+This is stated rather than glossed.
+
+\section{What this supersedes}
+\label{sec:super}
+
+Earlier presentations, including \texttt{RealQM\_method.tex}, state the premise as
+$\Psi = \sum_i \psi_i$ on non-overlapping domains separated by free boundaries. Three corrections:
+
+\begin{enumerate}[leftmargin=2em]
+\item \textbf{A pair is not a sum.} $\Psi = \psi_1 + \psi_2$ does not describe two electrons; the
+two-electron object is a symmetrised product, and its one-particle density is \eqref{eq:rho}, not
+$\psi_1^2 + \psi_2^2$ and not $(\psi_1+\psi_2)^2$. The latter is a single doubly used function, i.e.
+restricted Hartree--Fock, which is one endpoint of the model rather than the model.
+\item \textbf{Non-overlap is an endpoint, not the premise.} Overlap is determined by minimisation
+(\S\ref{sec:pair}). Imposing disjoint domains on $\mathrm{H}_2$ over-binds by $61\,\%$.
+\item \textbf{Free boundaries are withdrawn as the basic rule.} A free interface between closed
+groups binds helium dimer and the triplet hydrogen molecule, both of which are repulsive. The basic
+construction uses orthogonality between groups (\S\ref{sec:ortho}).
+\end{enumerate}
+
+\noindent A fitted interface parameter was pursued and is closed: it does not transfer between
+interface types, its fitted width does not transfer between elements, and its sign reverses between
+the hydrogen and lithium dimers. It appears nowhere above, and should appear nowhere in a basic
+presentation.
+
+\section*{Summary}
+
+The pair is settled and parameter-free. The partition is the open problem. Electron avoidance has two
+geometric channels and a two-function pair supplies one of them, which is why one theory needs two
+devices. Geometry is reproduced better than energy -- $R_e$ to $+3\,\%$ in the hydrogen dimer and
+$+6.6\,\%$ in the lithium dimer, both mesh-converged, against dissociation energies $13\,\%$ and
+$53\,\%$ low -- and that ordering, rather than any single number, is the honest summary of where the
+construction stands.
+
+\end{document}
