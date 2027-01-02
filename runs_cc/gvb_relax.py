@@ -49,6 +49,32 @@ RESULT (2027-01-02, wp_pair2 = H2 R=1.4 h=0.1 box=12, --pair=0,1 --seed=hl --ite
   ramp start is a worse basin or steepest descent was simply too slow -- it only shows the HL + CG route
   works. If the ramp basin matters it should be rerun under CG before anything is concluded from it.
 
+RESULT, LiH (2027-01-02, wp_lih_pair = pseudo-Li +1 r_c 1.99 + H, R=2.85 h=0.1 BOX 12, ?pairid=1,1):
+  | 2hom (the settled model, solver)   | -0.778020 | S 1      |
+  | Hartree pair (solver) -- LOCALISED | -0.613728 | S 0.7068 |
+  | GVB relaxed (200 it)               | -0.785296 | S 0.8252 |
+  GVB beats 2hom by 0.007276 Ha = 4.57 kcal/mol (H2's gain was 10.68).
+  CAREFUL: the "GAIN over symmetric" line printed below is against the LOADED state, which for LiH is the
+  localised Hartree one, NOT a symmetric state. It read -62.21 kcal/mol and means nothing. Score against 2hom.
+  VALIDATION for LiH: the CPU functional's HARTREE energy on the dumped state, h_aa + h_bb + J + V_KK =
+  -0.614539 against the solver's -0.613728, i.e. 0.51 kcal/mol. (For H2 the check was the a = b collapse;
+  once a != b that one is unavailable, so this replaces it.)
+
+  THE UPGRADE DOES NOT TRANSFER. GVB always lowers the molecule, and LiH's fragments hold no pair (pseudo-Li's
+  valence is one electron, H is one, the frozen 1s^2 core cancels identically), so the gain lands wholly in D_e:
+      H2  D_e 0.1224 (-30 %) -> 0.1396 (-20 %)   IMPROVES
+      LiH D_e 0.0947 (+3 %)  -> ~0.1020 (+11 %)  DEGRADES
+  The two 2hom errors have OPPOSITE SIGNS, so one correction cannot fix both. LiH's +3 % was a CANCELLATION --
+  2hom's missing pair correlation offsetting something that over-binds, the frozen core with r_c fitted to the
+  IE being the obvious suspect. This was predicted before the run and confirmed.
+
+  OBSTACLE FOR A GPU PORT: the solver's inner iteration cannot reach 2hom for LiH through a pair domain at all.
+  It converges to a charge-LOCALISED Hartree fixed point (h_aa -0.565 vs h_bb -0.792, one function on Li and one
+  on H) 0.164 Ha ABOVE 2hom. Without exchange, Hartree lowers J by localising, and for a long polar bond the SCF
+  lands there; H2 at R = 1.4 stayed symmetric so it never showed. An SCF fixed point need not be a minimum. With
+  the GVB exchange present that fixed point would not exist -- an argument for putting GVB, not Hartree, in the
+  solver. S converges near 0.8 in both systems (H2 0.802, LiH 0.825).
+
 usage:
   python3 runs_cc/gvb_relax.py                      # gates only (small synthetic grid, seconds)
   python3 runs_cc/gvb_relax.py NAME DUMPDIR --pair=a,b [--iters=N] [--seed=hl|ramp] [--lam=0.2]
