@@ -4113,17 +4113,23 @@ async function initGPU() {
     // kernel K to `url`, for an energy recomputation independent of this solver (2026-11-14: the total-Poisson
     // + SIC path was found to under-count V_ee by 3 Ha in CH4). Three POSTs: ?part=psi|lab|K, raw little-endian.
     window.dumpState = async function (url) {
-      const readB = async function (src) {
-        const rb = device.createBuffer({ size: bs, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const readB = async function (src, nbytes) {
+        const sz = nbytes || bs;
+        const rb = device.createBuffer({ size: sz, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
         const enc = device.createCommandEncoder();
-        enc.copyBufferToBuffer(src, 0, rb, 0, bs);
+        enc.copyBufferToBuffer(src, 0, rb, 0, sz);
         device.queue.submit([enc.finish()]);
         await rb.mapAsync(GPUMapMode.READ);
         const a = rb.getMappedRange().slice(0); rb.unmap(); rb.destroy(); return a;
       };
       const parts = [['psi', U_buf[cur]], ['lab', labelBuf], ['K', K_buf]];
-      for (const [nm, b] of parts) {
-        const ab = await readB(b);
+      // WEAK path: also dump the PER-ELECTRON amplitudes and weights (NELEC * S^3 each). psi above is only the
+      // OWNER field, Uw[label[id]], which over a pair domain carries one member's amplitude per cell -- not
+      // enough to recompute a pair's energy, and the reason the force readout halves (see the PAIR DOMAINS note).
+      // With these two, tools/check_gvb.py can form s_a, s_b, s = INT ab, h_ab, J and K off-line.
+      if (WEAK && weak) { parts.push(['uw', weak.B.Uw[cur], NELEC * bs], ['w', weak.B.W, NELEC * bs]); }
+      for (const [nm, b, nb] of parts) {
+        const ab = await readB(b, nb);
         await fetch(url + (url.indexOf('?') >= 0 ? '&' : '?') + 'part=' + nm, { method: 'POST', body: ab });
       }
       // window.DUMP_TAG (2026-12-02): a dump taken BEFORE further work (shift sequence) must not print 'DUMPED' (run.sh stops on it)
