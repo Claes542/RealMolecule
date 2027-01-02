@@ -63,7 +63,21 @@ RESULT, LiH (2027-01-02, wp_lih_pair = pseudo-Li +1 r_c 1.99 + H, R=2.85 h=0.1 B
   THE UPGRADE DOES NOT TRANSFER. GVB always lowers the molecule, and LiH's fragments hold no pair (pseudo-Li's
   valence is one electron, H is one, the frozen 1s^2 core cancels identically), so the gain lands wholly in D_e:
       H2  D_e 0.1224 (-30 %) -> 0.1396 (-20 %)   IMPROVES
-      LiH D_e 0.0947 (+3 %)  -> ~0.1020 (+11 %)  DEGRADES
+      LiH D_e 0.1157 (+25.8 %) -> 0.1230 (+33.7 %)  DEGRADES      [box 12, see the box caveat]
+  BOX CAVEAT (corrected 2027-01-02, same day): LiH needs BOX 20, not 12. pseudo-Li at r_c 1.99 is -0.18021 at
+  box 12 against the record's box-20 -0.19777 -- box 12 loses 0.01756 Ha and inflates D_e by ~0.021, so the
+  box-20 D_e is 0.0947 (+3 %). An earlier note here read "+3 % -> +11 %", which applied this box-12 GAIN to the
+  box-20 BASELINE. The CONCLUSION survives either way (the gain is positive on both boxes, so GVB degrades LiH),
+  but the percentages are not quotable until LiH is rerun at box 20. H is unaffected (-0.48209, box-converged).
+
+  r_c DIAGNOSTIC (box 12, R=2.85, D_e = E(pLi) + E(H) - E(LiH), measured 0.092):
+      r_c 1.80 -> D_e 0.10571 | 1.99 -> 0.11572 | 2.20 -> 0.12285, i.e. dD_e/dr_c = +0.0428 per a0.
+  Absorbing the 0.0073 Ha gain needs r_c -0.17 -> 1.82, against the DETERMINED 1.98-2.05 (Li IE, and separately
+  the 1D all-electron core-valence interface). VERDICT: a qualified NO. The core is the right SIZE (8.5 % in
+  r_c), so the cancellation story is not absurd, but that is outside the range r_c's own determination fixes --
+  it would become a fitted parameter. And the required DIRECTION is a SMALLER core, opening the core region to
+  the valence, which is what r_c exists to prevent. So something STRUCTURAL is missing, most plausibly the
+  Pauli kinetic cost at the core wall -- already the suspect for the +5/+6 core over-binding.
   The two 2hom errors have OPPOSITE SIGNS, so one correction cannot fix both. LiH's +3 % was a CANCELLATION --
   2hom's missing pair correlation offsetting something that over-binds, the frozen core with r_c fitted to the
   IE being the obvious suspect. This was predicted before the run and confirmed.
