@@ -450,12 +450,84 @@ if (!USE_DIRECT_POTHER && !USE_LOCAL_POT) console.warn('molecule.js: NELEC=' + N
 // NOTE (axisym, 2026-11-11): with a ONE-cell ramp and density w u^2 this is identical to hard Neumann (the
 // overhang cell has zero weight and a free amplitude); the weak effect needs n >= 1 smoothing passes.
 // Requires the direct per-electron Poisson path; Chebyshev and LOBPCG are disabled.
-// USER_WEAK_W < 0 runs the weak path with ZERO smoothing passes (w = the sharp label indicator): the CONTROL,
-// which must reproduce hard Neumann.
+// USER_WEAK_W < 0 runs the weak path with ZERO smoothing passes (w = the sharp label indicator): the CONTROL.
+// It was claimed here that this "must reproduce hard Neumann". MEASURED 2027-01-02, H2 R=1.4 h=0.1 box=12:
+// it does NOT -- weak -1.207670 against hard -1.215319, off by 0.007649 Ha = 4.80 kcal/mol, less bound.
+// The cause is this path's own kinetic face weight w_face = (w_c + w_nb)/2: a sharp wall face joins w=1 to
+// w=0 and is therefore charged at 0.5, where true Neumann (masked_stiffness in the axisym work) OMITS such a
+// face entirely. Half the cut face is still paid for, which raises T and unbinds. Confirmed by the 2hom
+// control, which has NO interface: there weak = hard to 1e-5 (-1.08109 both). So the discrepancy is the
+// INTERFACE, not the outer boundary, and the weak path is a DIFFERENT wall model rather than a reproduction
+// of hard Neumann. It is self-consistent (update and energy share the weighting) and fine to build on, but
+// weak-path numbers must be compared with weak-path numbers.
 const WEAK_REQ = (typeof window !== 'undefined' && window.USER_WEAK_W) ? (window.USER_WEAK_W | 0) : 0;
 const WEAK_W = Math.max(0, WEAK_REQ);
 const WEAK = WEAK_REQ !== 0 && USE_DIRECT_POTHER && N_ELECTRONS > 1;
 if (WEAK_REQ !== 0) console.log('WEAK interface: ' + (WEAK ? ('ON, ' + WEAK_W + ' smoothing passes') : 'REQUESTED BUT OFF (needs the direct Poisson path and >1 electron)'));
+// PAIR DOMAINS on the WEAK path (2027-01-02, opt-in via USER_PAIR_ID + ?pairdom=1). The design settled
+// 2027-01-01: non-overlap BETWEEN domains, NO wall INSIDE a pair. The weak path is the only place this can be
+// built -- on the main path U_buf is ONE scalar field of size S^3 and a domain is a region of it (label), so two
+// functions on the same cells cannot be represented at all. Here each electron m already carries its own
+// full-grid amplitude Uw[m*SS3+id] and a weight w_m; non-overlap is carried by w, NOT by u, and the update
+// evolves u over the whole interior with no label mask. So a pair domain is exactly: give both members the
+// SAME weight, the union indicator, instead of splitting the unity between them.
+//   pairOf[n] = lowest electron index carrying the same USER_PAIR_ID > 0 (its own index when the id is 0).
+//   The weight and seed tests then read pairOf[label[id]] == pairOf[m] instead of label[id] == m.
+// GUARDED: with USER_PAIR_ID unset or all zero, pairOf[n] = n and both tests reduce EXACTLY to label[id] == m;
+// PAIR_DOM is then false and the pairOf binding is not even emitted, so the shaders are byte-identical to
+// today's. On a pair domain sum_m w_m = 2, which is CORRECT -- it holds two electrons; the partition of unity
+// goes on holding BETWEEN domains, which is the property the interface rule needs.
+// NOTE: this step alone is NOT yet GVB. Two independent amplitudes sharing a box, each feeling the other's full
+// Coulomb, is Hartree -- and for a 2-electron singlet Hartree IS RHF (K_aa = J_aa), i.e. 2hom. The GVB
+// denominator (s_a s_b + s^2) and the exchange K = INT w P[w] come next; this edit is the substrate for them.
+//
+// MEASURED, H2 at R=1.4, h=0.1, box=12 (?mode=h2, nmax=200 inner win=2000 conv=3e-5 normint=1):
+//           2split (basic, hard)  -1.215319      2split weak (?weak=-1)  -1.207670
+//           2hom  (one domain Z=2, ?mode=xh&ZX=2&ZnX=1&rcX=0&Hbare=1)    -1.081090  (hard AND weak, identical)
+//           PAIR  (?weak=-1&pairdom=1&pairid=1,1)                        -1.081250
+// The pair lands on 2hom to 0.00016 Ha = 0.10 kcal/mol, component by component (T 1.0332/1.0374, V_eK
+// -3.4686/-3.4747, V_ee 0.6400/0.6420) -- which is the gate this step had to pass, since Hartree for a
+// 2-electron singlet must BE 2hom. It also gives up 0.126420 Ha = 79.3 kcal/mol against the 2split weak
+// control: that is the unpaid free wall inside the pair being surrendered, the whole point of the change.
+// Against the dissociated reference on the same mesh (h2_R10 -0.958879) D_e goes 0.2564 (+47% over measured
+// 0.1745) -> 0.1224 (-30%), i.e. from over-binding on a free wall to RHF's honest missing correlation.
+// Do NOT score a pair against the HARD baseline: the weak path's own control misses hard Neumann by
+// 0.007649 Ha = 4.80 kcal/mol on 2split (line ~453 claims it "must reproduce hard Neumann" -- it does not).
+// The cause is the kinetic face weight w_face = (w_c + w_nb)/2: a sharp wall face joins w=1 to w=0 and so is
+// charged at 0.5, where true Neumann OMITS it. Confirmed by 2hom, where there is no interface and weak = hard
+// to 1e-5. The offset is common to weak-path runs and cancels weak-vs-weak; it does not cancel across paths.
+//
+// KNOWN READOUT BUG (not an energy bug): weakAssemble builds the owner field U[id] = Uw[label[id]*SS3 + id],
+// ONE member's amplitude per cell, so over a pair domain U carries one electron's worth over the union, not
+// two. The energy is computed from Uw and W directly and is unaffected, but every U-BASED readout under-counts
+// a pair by 2x -- measured on the force, el -0.239 against 2hom's -0.478 with the nuclear part unchanged at
+// 0.510 (a spurious Fr = 0.271). Forces and U-based densities must not be quoted for a pair until this is fixed.
+const _pairOf = (function () {
+  const pid = (typeof window !== 'undefined' && window.USER_PAIR_ID) || null;
+  const out = new Uint32Array(NELEC);
+  for (let n = 0; n < NELEC; n++) {
+    out[n] = n;
+    if (!pid || !(pid[n] > 0)) continue;
+    for (let q = 0; q < n; q++) if (pid[q] === pid[n]) { out[n] = out[q]; break; }
+  }
+  return out;
+})();
+const PAIR_REQ = (typeof window !== 'undefined') && new URLSearchParams(location.search).get('pairdom') === '1';
+const PAIR_DOM = PAIR_REQ && WEAK && _pairOf.some((v, n) => v !== n);
+if (PAIR_REQ) {
+  const grp = {};
+  for (let n = 0; n < NELEC; n++) (grp[_pairOf[n]] = grp[_pairOf[n]] || []).push(n);
+  const shared = Object.keys(grp).filter(k => grp[k].length > 1).map(k => '[' + grp[k].join('+') + ']');
+  console.log('PAIR DOMAINS: ' + (PAIR_DOM ? ('ON, ' + shared.length + ' shared domain(s) ' + shared.join(' '))
+    : 'REQUESTED BUT OFF (needs the weak path ?weak=n AND at least two electrons sharing a USER_PAIR_ID)'));
+  const bad = Object.keys(grp).filter(k => grp[k].length > 2).map(k => '[' + grp[k].join('+') + ']');
+  if (bad.length) console.warn('PAIR DOMAINS: ' + bad.length + ' domain(s) hold MORE THAN TWO electrons ' +
+    bad.join(' ') + ' -- the house rule is 1 electron or a 2hom pair per 3D domain, never 3hom/4hom.');
+}
+// The ownership test used by the weak weight and seed shaders. Guarded on label[id] < NEL because unlabelled
+// cells carry a sentinel (weakAssemble guards the same way); without it pairOf[] is indexed out of bounds.
+const pairDeclWGSL = (b) => PAIR_DOM ? `@group(0) @binding(${b}) var<storage, read> pairOf: array<u32>;` : '';
+const OWNS_WGSL = PAIR_DOM ? '(label[id] < NEL && pairOf[label[id]] == pairOf[m])' : 'label[id] == m';
 const SIC_INTERVAL = NELEC <= 15 ? 1 : NELEC <= 30 ? 5 : 999999;  // SIC in dynamics to remove self-interaction from wavefunction evolution
 const SIC_JACOBI = NELEC <= 15 ? 50 : 10;
 
@@ -1781,12 +1853,13 @@ const weakWinitWGSL = () => `
 @group(0) @binding(0) var<uniform> p: P;
 @group(0) @binding(1) var<storage, read> label: array<u32>;
 @group(0) @binding(2) var<storage, read_write> W: array<f32>;
+${pairDeclWGSL(3)}
 ${weakHeadWGSL()}
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let id = cellIdx(gid); if (id >= SS3 || p.NN == 0u) { return; }
   let m = gid.z;
-  W[m * SS3 + id] = select(0.0, 1.0, label[id] == m);
+  W[m * SS3 + id] = select(0.0, 1.0, ${OWNS_WGSL});
 }`;
 const weakBlurWGSL = () => `
 @group(0) @binding(0) var<uniform> p: P;
@@ -1807,12 +1880,14 @@ const weakSeedWGSL = () => `
 @group(0) @binding(1) var<storage, read> U0: array<f32>;
 @group(0) @binding(2) var<storage, read> label: array<u32>;
 @group(0) @binding(3) var<storage, read_write> Uw: array<f32>;
+${pairDeclWGSL(4)}
 ${weakHeadWGSL()}
 @compute @workgroup_size(256)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let id = cellIdx(gid); if (id >= SS3 || p.NN == 0u) { return; }
   let m = gid.z;
-  Uw[m * SS3 + id] = select(0.0, U0[id], label[id] == m);
+  // Both members of a pair are seeded on the UNION, so neither starts life confined to half of it.
+  Uw[m * SS3 + id] = select(0.0, U0[id], ${OWNS_WGSL});
 }`;
 const weakUpdateWGSL = () => `
 @group(0) @binding(0) var<uniform> p: P;
@@ -5437,6 +5512,15 @@ async function setupWeak(compileShader) {
   const big = NELEC * S3 * 4, st = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC;
   const mk = () => device.createBuffer({ size: big, usage: st });
   const B = { Uw: [mk(), mk()], W: mk(), Wt: mk(), Pd: mk() };
+  // PAIR DOMAINS: pairOf[] on the GPU, read by the weight and seed shaders. Created (and bound) only when
+  // PAIR_DOM, so with no pair the shaders compile without the binding and are byte-identical to today's.
+  let pairBuf = null;
+  if (PAIR_DOM) {
+    pairBuf = device.createBuffer({ size: Math.max(16, NELEC * 4),
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(pairBuf, 0, _pairOf);
+  }
+  const pb = (arr) => PAIR_DOM ? arr.concat([pairBuf]) : arr;
   const pl = async (name, code) => device.createComputePipelineAsync({ layout: 'auto',
     compute: { module: await compileShader(name, code), entryPoint: 'main' } });
   const P = {
@@ -5454,9 +5538,9 @@ async function setupWeak(compileShader) {
     device.queue.writeBuffer(d, 0, new Uint32Array([m, 0, 0, 0])); dom.push(d);
   }
   const G = {
-    winit: bg(P.winit, [paramsBuf, labelBuf, B.W]),
+    winit: bg(P.winit, pb([paramsBuf, labelBuf, B.W])),
     blur: [bg(P.blur, [paramsBuf, B.W, B.Wt]), bg(P.blur, [paramsBuf, B.Wt, B.W])],
-    seed: bg(P.seed, [paramsBuf, U_buf[cur], labelBuf, B.Uw[0]]),
+    seed: bg(P.seed, pb([paramsBuf, U_buf[cur], labelBuf, B.Uw[0]])),
     upd: [0, 1].map(c => bg(P.upd, [paramsBuf, B.Uw[c], B.Uw[1 - c], B.W, K_buf, B.Pd, atomBuf])),
     rho: [0, 1].map(c => dom.map(d => bg(P.rho, [paramsBuf, B.Uw[c], B.W, rhoTotalBuf, d, atomBuf]))),
     norm: [0, 1].map(c => bg(P.norm, [paramsBuf, B.Uw[c], B.W, normAtomicBuf])),
